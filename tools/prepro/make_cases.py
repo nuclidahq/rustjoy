@@ -122,8 +122,8 @@ CREATE = (' 0.0        0.0                 0          0   0  2\n'
           ' 1.0        2.0                 3          4   0  5\n'
           ' 0.0        0.0                 0          0\n'
           '\n')
-INSERT = (' 1.00000+5   0  0\n'
-          ' 2.53000-2   0  1\n'
+INSERT = (' 1.23456+5   0  0\n'
+          ' 3.21000-2   0  1\n'
           ' 1.50000+7   0102\n'
           '\n')
 RULES = ('    1    2  3  4  5 16 17 22 37 51 91 102 117\n'
@@ -138,7 +138,8 @@ RULES = ('    1    2  3  4  5 16 17 22 37 51 91 102 117\n'
 FIXUP = {
     'std': fixup_deck('10002111110001'),
     'def': None,
-    'all': fixup_deck('11112111111111', CREATE + INSERT),
+    'all': fixup_deck('11112111111111', RULES),
+    'full': fixup_deck('11102111111111', CREATE + INSERT),
     'grid': fixup_deck('10002111111110', INSERT),
     'rules': fixup_deck('10011111110001', RULES),
     'create': fixup_deck('10002000001101', CREATE),
