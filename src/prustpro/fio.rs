@@ -58,8 +58,15 @@ struct FmtUnit {
     nread: u64,
 }
 
+/// One unformatted record: a list of values, or whole REAL*8 arrays
+/// (stored without their trailing zeros, which a read puts back).
+enum Rec {
+    V(Vec<Val>),
+    A(Vec<Vec<f64>>),
+}
+
 struct Scratch {
-    recs: Vec<Vec<Val>>,
+    recs: Vec<Rec>,
     pos: usize,
 }
 
@@ -393,8 +400,50 @@ impl Units {
     pub fn uwrite(&mut self, u: i32, rec: Vec<Val>) {
         let s = self.scr(u);
         s.recs.truncate(s.pos);
-        s.recs.push(rec);
+        s.recs.push(Rec::V(rec));
         s.pos += 1;
+    }
+
+    /// Unformatted WRITE of whole arrays (`WRITE(u) XA,YA`).
+    pub fn uwrite_arrs(&mut self, u: i32, arrs: &[&[f64]]) {
+        let rec = arrs
+            .iter()
+            .map(|a| {
+                let n = a.iter().rposition(|x| x.to_bits() != 0).map_or(0, |k| k + 1);
+                a[..n].to_vec()
+            })
+            .collect();
+        let s = self.scr(u);
+        s.recs.truncate(s.pos);
+        s.recs.push(Rec::A(rec));
+        s.pos += 1;
+    }
+
+    /// Unformatted READ of whole arrays (`READ(u) XA,YA`); false at end
+    /// of file. A record may hold more arrays than are read.
+    pub fn uread_arrs(&mut self, u: i32, dst: &mut [&mut [f64]]) -> bool {
+        let s = self.scr(u);
+        if s.pos >= s.recs.len() {
+            return false;
+        }
+        s.pos += 1;
+        match &s.recs[s.pos - 1] {
+            Rec::A(a) if a.len() >= dst.len() => {
+                for (d, src) in dst.iter_mut().zip(a.iter()) {
+                    d[..src.len()].copy_from_slice(src);
+                    d[src.len()..].fill(0.0);
+                }
+                true
+            }
+            _ => runtime_error(u, "", "I/O past end of record on unformatted file"),
+        }
+    }
+
+    /// `uread_arrs` that must succeed.
+    pub fn uread_arrs_req(&mut self, u: i32, dst: &mut [&mut [f64]]) {
+        if !self.uread_arrs(u, dst) {
+            runtime_error(u, "", "End of file");
+        }
     }
 
     /// Unformatted READ; None at end of file.
@@ -404,7 +453,10 @@ impl Units {
             return None;
         }
         s.pos += 1;
-        Some(&s.recs[s.pos - 1])
+        match &s.recs[s.pos - 1] {
+            Rec::V(v) => Some(v),
+            Rec::A(_) => runtime_error(u, "", "Unformatted record of arrays read as values"),
+        }
     }
 
     /// Unformatted READ that must succeed.

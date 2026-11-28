@@ -112,7 +112,40 @@ LEGEND = {
     'fix2': legend_deck(' 5.0000E-03', 100, 1, 1, 2, 0, '  2000 4  2  3000 4  2'),
 }
 
-DECKS = {'legend': ('LEGEND.INP', LEGEND), 'linear': ('LINEAR.INP', LINEAR), 'dictin': ('DICTIN.INP', DICTIN),
+def fixup_deck(ops, rest=''):
+    return '%s\nENDFB.IN\nENDFB.OUT\n%s' % (ops, rest)
+
+CREATE = (' 0.0        0.0                 0          0   0  2\n'
+          ' 0.0        0.0                 0          0\n'
+          ' 0.0        0.0                 0          0   0  5\n'
+          ' 0.0        1.0+6               0          0\n'
+          ' 1.0        2.0                 3          4   0  5\n'
+          ' 0.0        0.0                 0          0\n'
+          '\n')
+INSERT = (' 1.00000+5   0  0\n'
+          ' 2.53000-2   0  1\n'
+          ' 1.50000+7   0102\n'
+          '\n')
+RULES = ('    1    2  3  4  5 16 17 22 37 51 91 102 117\n'
+         '    4   50 91\n'
+         '  103  600 649\n'
+         'D    102 102\n'
+         'R 207   18 102\n'
+         'P 208  102  2\n'
+         '   18   19 21 38 38\n'
+         '\n')
+
+FIXUP = {
+    'std': fixup_deck('10002111110001'),
+    'def': None,
+    'all': fixup_deck('11112111111111', CREATE + INSERT),
+    'grid': fixup_deck('10002111111110', INSERT),
+    'rules': fixup_deck('10011111110001', RULES),
+    'create': fixup_deck('10002000001101', CREATE),
+    'none': fixup_deck('00002000000000'),
+}
+
+DECKS = {'fixup': ('FIXUP.INP', FIXUP), 'legend': ('LEGEND.INP', LEGEND), 'linear': ('LINEAR.INP', LINEAR), 'dictin': ('DICTIN.INP', DICTIN),
          'activate': ('ACTIVATE.INP', DICTIN)}
 
 def link(case, name, src):
@@ -345,6 +378,8 @@ def mixer_cases(lin_dir, out):
         n += 1
     print(n, 'cases')
 
+MTDAT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'MT.DAT')
+
 def main():
     prog, endf_dir, out = sys.argv[1], sys.argv[2], sys.argv[3]
     if prog == 'mixer':
@@ -368,6 +403,8 @@ def main():
             if text is not None:
                 with open(os.path.join(case, inp_name), 'w') as h:
                     h.write(text)
+            if prog == 'fixup' and deck != 'none':
+                link(case, 'MT.DAT', MTDAT)
             n += 1
     print(n, 'cases')
 
