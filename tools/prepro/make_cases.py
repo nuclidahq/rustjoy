@@ -157,7 +157,55 @@ SIXPAK = {
     'bad': 'ENDFB.XX\n',
 }
 
-DECKS = {'sixpak': ('SIXPAK.INP', SIXPAK), 'fixup': ('FIXUP.INP', FIXUP), 'legend': ('LEGEND.INP', LEGEND), 'linear': ('LINEAR.INP', LINEAR), 'dictin': ('DICTIN.INP', DICTIN),
+SPECTRA = {
+    'std': """          0          0 0.0                 0
+ENDFB.IN
+ENDFB.OUT
+     0 0  0  999999999
+                        (BLANK CARD TERMINATES MAT REQUEST RANGES)
+ 0.0000E000 1.0000E-03
+                        (BLANK CARD TERMINATES FILE 3 ERROR LAW)
+""",
+    'def': None,
+    'law': """          0          1 1.0000E-10          1
+ENDFB.IN
+ENDFB.OUT
+     0 0  0  999999999
+                        (BLANK CARD TERMINATES MAT REQUEST RANGES)
+ 0.0000E-00 1.0000E-05
+ 1.0000E+00 1.0000E-05
+ 2.0000E+00 1.0000E-04
+ 2.0000E+07 1.0000E-02
+                        (BLANK CARD TERMINATES FILE 3 ERROR LAW)
+""",
+    'loose': """          0          0 1.0000E-03          0
+ENDFB.IN
+ENDFB.OUT
+     0 5  0  999915999
+                        (BLANK CARD TERMINATES MAT REQUEST RANGES)
+ 0.0000E-00 2.0000E-02
+""",
+    'za': """          1          0                     0
+ENDFB.IN
+ENDFB.OUT
+     1 0  0999999 0  0
+                        (BLANK CARD TERMINATES MAT REQUEST RANGES)
+ 0.0000E-00 1.0000E-04
+""",
+    'mf15': """          0          0                     0
+ENDFB.IN
+ENDFB.OUT
+     0 1451   0 1451
+     0 15 0   0 15999
+""",
+    'bad': """   x
+ENDFB.IN
+""",
+    'eof': """          0          0                     0
+""",
+}
+
+DECKS = {'spectra': ('SPECTRA.INP', SPECTRA), 'sixpak': ('SIXPAK.INP', SIXPAK), 'fixup': ('FIXUP.INP', FIXUP), 'legend': ('LEGEND.INP', LEGEND), 'linear': ('LINEAR.INP', LINEAR), 'dictin': ('DICTIN.INP', DICTIN),
          'activate': ('ACTIVATE.INP', DICTIN)}
 
 def link(case, name, src):

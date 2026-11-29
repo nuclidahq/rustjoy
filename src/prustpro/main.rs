@@ -24,6 +24,7 @@ mod mixer;
 mod numcheck;
 mod relabel;
 mod sixpak;
+mod spectra;
 
 /// The programs, in the order of the PREPRO verification run.
 const PROGRAMS: &[(&str, fn() -> !)] = &[
@@ -38,6 +39,7 @@ const PROGRAMS: &[(&str, fn() -> !)] = &[
     ("legend", legend::run),
     ("fixup", fixup::run),
     ("sixpak", sixpak::run),
+    ("spectra", spectra::run),
 ];
 
 fn usage() -> ! {
