@@ -69,6 +69,12 @@ const SQRTPI: f64 = 1.77245385090551602729816748334115e0;
 
 /// Complementary error function, as `erfc` in NJOY2016 mathm.f90.
 pub fn erfc(x: f64) -> f64 {
+    erfc_e(x, None)
+}
+
+/// `erfc`, with exp(-x*x) given when the caller has it (the same value that
+/// erfc would compute: |x|*|x| and x*x are the same number).
+pub fn erfc_e(x: f64, emx2: Option<f64>) -> f64 {
     let c = init();
     let one = 1.0f64;
     let zero = 0.0f64;
@@ -88,11 +94,11 @@ pub fn erfc(x: f64) -> f64 {
             y = y * y;
             if y <= 4.0 * one {
                 let xx = (8.0 / y - 5.0) / 3.0;
-                erfc = exp(-y) / x.abs() * (one / 2.0 + csevl(xx, &ERC2CS, c.nterc2));
+                erfc = emx2.unwrap_or_else(|| exp(-y)) / x.abs() * (one / 2.0 + csevl(xx, &ERC2CS, c.nterc2));
             }
             if y > 4.0 * one {
                 let xx = 8.0 / y - 1.0;
-                erfc = exp(-y) / x.abs() * (one / 2.0 + csevl(xx, &ERFCCS, c.nterfc));
+                erfc = emx2.unwrap_or_else(|| exp(-y)) / x.abs() * (one / 2.0 + csevl(xx, &ERFCCS, c.nterfc));
             }
             if x < zero {
                 erfc = 2.0 - erfc;

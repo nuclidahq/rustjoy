@@ -429,11 +429,7 @@ impl Ctx {
     }
 
     fn read_buf(&mut self, ntape: i32, buf: &mut [f64], nbuf: i32) {
-        self.io.read_rec_with(ntape, |r| {
-            for k in 0..nbuf as usize {
-                buf[k] = r.r();
-            }
-        });
+        self.io.read_rec_with(ntape, |r| r.rs(&mut buf[..nbuf as usize]));
     }
 
     /// `scana`: find the position of e in a buffered scratch tape.

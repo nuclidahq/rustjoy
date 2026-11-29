@@ -10,7 +10,7 @@ use crate::farr::{IV, RM, RV};
 use crate::ffmt;
 use crate::fio::{Kind, Val};
 use crate::fmath::{exp, nint, powi, sqrt};
-use crate::mathm::erfc;
+use crate::mathm::erfc_e;
 use crate::util::physics::{BK, PI};
 use crate::util::sigfig;
 
@@ -2592,7 +2592,8 @@ impl Broadr {
         }
         self.f[1] = 0.0;
         if a < alim {
-            self.f[1] = half * erfc(a);
+            // erfc(a) needs exp(-a*a) when |a| > 1: it is expo
+            self.f[1] = half * erfc_e(a, Some(expo));
         }
         expo = expo * resqpi;
         self.f[2] = half * expo;
