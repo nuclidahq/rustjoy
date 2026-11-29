@@ -9,12 +9,20 @@
 
 #[path = "../common/ffmt.rs"]
 mod ffmt;
+#[path = "../common/fmath.rs"]
+mod fmath;
+#[path = "../common/prefetch.rs"]
+mod prefetch;
 
 mod activate;
 mod convert;
 mod dictin;
 mod endf2c;
 mod endfio;
+// SIGMA1 and RECENT were a library module before: some of its parts are
+// not used now
+#[allow(dead_code)]
+mod endfio_sr;
 mod fio;
 mod fixup;
 mod groupie;
@@ -23,7 +31,10 @@ mod linear;
 mod merger;
 mod mixer;
 mod numcheck;
+#[allow(dead_code)]
+mod recent;
 mod relabel;
+mod sigma1;
 mod sixpak;
 mod spectra;
 mod virgin;
@@ -32,6 +43,8 @@ mod virgin;
 const PROGRAMS: &[(&str, fn() -> !)] = &[
     ("endf2c", endf2c::run),
     ("linear", linear::run),
+    ("recent", recent::main),
+    ("sigma1", sigma1::main),
     ("merger", merger::run),
     ("relabel", relabel::run),
     ("convert", convert::run),

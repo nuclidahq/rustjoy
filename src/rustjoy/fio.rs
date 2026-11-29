@@ -100,8 +100,10 @@ impl RecW {
         self
     }
     pub fn rs(&mut self, v: &[f64]) -> &mut Self {
-        for x in v {
-            self.b.extend_from_slice(&x.to_le_bytes());
+        let n = self.b.len();
+        self.b.resize(n + 8 * v.len(), 0);
+        for (d, x) in self.b[n..].chunks_exact_mut(8).zip(v) {
+            d.copy_from_slice(&x.to_le_bytes());
         }
         self
     }
@@ -129,6 +131,21 @@ impl<'a> RecR<'a> {
         let v = f64::from_le_bytes(self.b[self.off..self.off + 8].try_into().unwrap());
         self.off += 8;
         v
+    }
+    /// out.len() reals, as that many calls of `r` would read them.
+    pub fn rs(&mut self, out: &mut [f64]) {
+        let end = self.off + 8 * out.len();
+        if end > self.b.len() {
+            // the same error, after the reals that are there
+            for x in out.iter_mut() {
+                *x = self.r();
+            }
+            return;
+        }
+        for (x, s) in out.iter_mut().zip(self.b[self.off..end].chunks_exact(8)) {
+            *x = f64::from_le_bytes(s.try_into().unwrap());
+        }
+        self.off = end;
     }
 }
 

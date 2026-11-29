@@ -14,9 +14,11 @@ pub mod heatr;
 pub mod leapr;
 pub mod mixr;
 pub mod fio;
+#[path = "../common/fmath.rs"]
 pub mod fmath;
 pub mod mathm;
 pub mod moder;
+#[path = "../common/prefetch.rs"]
 pub mod prefetch;
 pub mod purr;
 pub mod thermr;

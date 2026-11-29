@@ -429,11 +429,7 @@ impl Ctx {
     }
 
     fn read_buf(&mut self, ntape: i32, buf: &mut [f64], nbuf: i32) {
-        self.io.read_rec_with(ntape, |r| {
-            for k in 0..nbuf as usize {
-                buf[k] = r.r();
-            }
-        });
+        self.io.read_rec_with(ntape, |r| r.rs(&mut buf[..nbuf as usize]));
     }
 
     /// `scana`: find the position of e in a buffered scratch tape.
@@ -520,20 +516,7 @@ pub fn fv(v: &mut [f64]) -> F<'_> {
     F(v)
 }
 
-/// Number of threads for the parallel prefetch (RECONR `resxs`, BROADR
-/// `broadn`): the environment variable `NJOY_THREADS` if set (1 turns the
-/// prefetch off), else the number of CPUs. The output does not depend on it.
-pub fn threads() -> usize {
-    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *N.get_or_init(|| {
-        if let Ok(v) = std::env::var("NJOY_THREADS") {
-            if let Ok(n) = v.trim().parse::<usize>() {
-                return n.max(1);
-            }
-        }
-        std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1)
-    })
-}
+pub use crate::prefetch::threads;
 
 /// `NJOY_PF_STATS` set: print prefetch hit/miss counts to standard error.
 pub fn pf_stats() -> bool {

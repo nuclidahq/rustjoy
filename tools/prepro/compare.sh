@@ -5,8 +5,9 @@
 #
 # usage: tools/prepro/compare.sh PROGRAM INPUT_DIR FORTRAN_BIN_DIR [WORK_DIR]
 #
-# Only the CPU times ("Total Execution Time ... Seconds") are masked:
-# they differ between any two runs.
+# Only the CPU times ("Total Execution Time ... Seconds", and the "... Sec."
+# column of the RECENT progress lines) are masked: they differ between any
+# two runs.
 set -u
 prog=$1
 inp=$2
@@ -24,7 +25,8 @@ cp -r "$inp"/. "$work/r/"
 (cd "$work/r" && "$rbin" "$prog" > ../r.stdout 2> ../r.stderr; echo $? > ../r.status)
 
 mask() {
-    sed -E 's/(Total Execution Time) +[0-9.*]+ Seconds/\1 X Seconds/' "$1"
+    sed -E -e 's/(Total Execution Time) +[0-9.*]+ Seconds/\1 X Seconds/' \
+        -e 's/ eV +[0-9.*]+ Sec\.$/ eV X Sec./' "$1"
 }
 
 bad=0

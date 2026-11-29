@@ -160,6 +160,39 @@ What changed (again, no floating-point operation or its order changes):
   one buffer. `ffmt_check` compares the new code with the old one on 20
   million extra cases.
 
+### Third round: THERMR, LEAPR and number routines
+
+Best of 2 runs, same machine, 4 threads. "Before" is commit `5c2457b` (the
+second round). The tapes are identical, byte for byte.
+
+| Case | Before | Now | Speed-up |
+| --- | ---: | ---: | ---: |
+| `examples/pu241-unresr` | 4.4 | **4.1** | 1.1x |
+| `examples/zrh-thermr` | 2.1 | **1.5** | 1.4x |
+| THERMR test 25 (3 temperatures) | 7.2 | **3.4** | 2.1x |
+| LEAPR test 80 | 16.9 | **15.3** | 1.1x |
+| `examples/sn119-purr` | 0.4 | **0.4** | 1.0x |
+
+What changed (no floating-point operation or its order changes):
+
+* **THERMR `sigl`.** The second pass visits the same midpoints, in the
+  same order, as the first pass. The port records the first pass's points
+  and uses them again; each one is checked bit for bit, else it is
+  calculated again. The alpha interpolation coefficients (`terpq`) are
+  calculated once for each S(α,β) cell, and the beta grid index is kept
+  while beta does not change.
+* **LEAPR `contin`.** The interpolated value for each beta is calculated
+  once and used again, not calculated again for each use.
+* **`exp` on Linux.** glibc's `exp` only calls `__exp_finite` and returns
+  its value unchanged (it only sets `errno`). The port calls
+  `__exp_finite` directly, and checks at start-up on 20,000 values that it
+  gives the same bits; else it uses `exp`. Other systems use `exp`.
+* **Number routines.** `sigfig` finds the power of ten from a table of
+  correctly rounded values (it uses the old `log10` method near a power of
+  ten), and `nint` rounds with exact integer steps. `ffmt_check` now
+  compares the new and old routines on 238,076,439 cases, including
+  ±3000 ulps around each power of ten (all identical).
+
 The check in `run_all.sh` compares 1 thread with 4 threads, byte for byte,
 for every THERMR, PURR and LEAPR case, and for their variants.
 
@@ -538,6 +571,26 @@ to an `njoy` program:
 ```bash
 NJOY=/path/to/njoy cargo test --release --test examples
 ```
+
+On macOS (or another platform), build NJOY2016 there and compare with it
+only: `RUSTJOY_LIVE_ONLY=1` skips the stored Linux checksums.
+
+```bash
+NJOY=/path/to/njoy RUSTJOY_LIVE_ONLY=1 cargo test --release --test examples
+```
+
+### Continuous integration
+
+* `.github/workflows/ci.yml` runs on each push and pull request. On Linux
+  x86-64, it builds the port, runs the examples against the stored results
+  (with the default threads and with one thread) and runs `ffmt_check`. On
+  macOS (Apple silicon), it builds NJOY2016 with gfortran and compares the
+  examples with it directly.
+* `.github/workflows/equivalence.yml` runs the full comparison with
+  NJOY2016, one job per module, with `tools/ci_module.sh`. It takes hours,
+  so it runs once a week, or by hand from the Actions tab (you can give a
+  list of modules). The script also runs locally:
+  `tools/ci_module.sh thermr /path/to/njoy2016 /new/work/dir`.
 
 The debug build (`cargo test`) gives the same results, but it is about
 six times slower. After a test passes, its work directory in `target/tmp` is

@@ -1458,6 +1458,9 @@ impl Heatr {
         let break2 = 2.0e6f64;
         let break3 = 5.0e6f64;
         let break4 = 20.0e6f64;
+        // sigfig is a pure function: the rounded breaks are the same at
+        // each energy, so they are found once
+        let (sf_break2, sf_break3, sf_break4) = (sigfig(break2, 9, 1), sigfig(break3, 9, 1), sigfig(break4, 9, 1));
         let step1 = 0.2e6f64;
         let step2 = 0.5e6f64;
         let step3 = 1.0e6f64;
@@ -1481,6 +1484,10 @@ impl Heatr {
         let mut bufn = vec![0.0f64; NBUF as usize];
         let mut cv = RV::new(30 + SLACK);
         let mut imt = [0i32; 31];
+        // sigfig(e, 9, 0) of the grid energies: each reaction reads the same
+        // energies again, so the result is kept by index and used only for
+        // the same input bits (sigfig is a pure function)
+        let mut sf_e: Vec<Option<(u64, f64)>> = Vec::new();
         let awfac = 1.0 / self.awr;
         let aw1fac = 1.0 / (self.awr + 1.0);
         let mut npkk = self.npk;
@@ -1948,7 +1955,20 @@ impl Heatr {
                     nn += 1;
                     c.finda(nn, &mut cv.0, npkk, *iold, &mut bufo, NBUF);
                     e = cv[1];
-                    e = sigfig(e, 9, 0);
+                    {
+                        let k = nn as usize;
+                        let eb = e.to_bits();
+                        match sf_e.get(k) {
+                            Some(Some((b, v))) if *b == eb => e = *v,
+                            _ => {
+                                e = sigfig(e, 9, 0);
+                                if sf_e.len() <= k {
+                                    sf_e.resize(k + 1, None);
+                                }
+                                sf_e[k] = Some((eb, e));
+                            }
+                        }
+                    }
                     if new6 == 1 {
                         cv[npkk] = 0.0;
                     }
@@ -1972,21 +1992,18 @@ impl Heatr {
                                 elst = 10.0 * xxx;
                             }
                         } else {
-                            let mut test = break4;
-                            test = sigfig(test, 9, 1);
+                            let mut test = sf_break4;
                             if e >= test {
                                 elst = step4 * int(e / step4 + up) as f64;
                             }
                             if e < test {
                                 elst = step3 * int(e / step3 + up) as f64;
                             }
-                            test = break3;
-                            test = sigfig(test, 9, 1);
+                            test = sf_break3;
                             if e < test {
                                 elst = step2 * int(e / step2 + up) as f64;
                             }
-                            test = break2;
-                            test = sigfig(test, 9, 1);
+                            test = sf_break2;
                             if e < test {
                                 elst = step1 * int(e / step1 + up) as f64;
                             }
@@ -5337,8 +5354,61 @@ impl Heatr {
     }
 }
 
+thread_local! {
+    // the parts of bacha that do not depend on e or ep, by (iza1i, iza2, izat)
+    static BACHA_S: std::cell::RefCell<std::collections::HashMap<(i32, i32, i32), (f64, f64, f64, f64, f64)>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
 /// `bacha`: the Kalbach a parameter.
 fn bacha(c: &mut Ctx, iza1i: i32, iza2: i32, izat: i32, e: f64, ep: f64) -> f64 {
+    let key = (iza1i, iza2, izat);
+    let (aa, ac, ab, sa, sb) = match BACHA_S.with(|m| m.borrow().get(&key).copied()) {
+        Some(v) => v,
+        None => {
+            let v = bacha_s(c, iza1i, iza2, izat);
+            BACHA_S.with(|m| m.borrow_mut().insert(key, v));
+            v
+        }
+    };
+    let mut iza1 = iza1i;
+    if iza1i == 0 {
+        iza1 = 1;
+    }
+    let brk1 = 130.0e0f64;
+    let brk2 = 41.0e0f64;
+    let half = 0.5e0f64;
+    let b1 = 0.04e0f64;
+    let b2 = 1.8e-6f64;
+    let b3 = 6.7e-7f64;
+    let tomev = 1.0e-6f64;
+    let ecm = aa * e / ac;
+    let ea = ecm * tomev + sa;
+    let eb = tomev * ep * ac / ab + sb;
+    let mut x1 = eb;
+    if ea > brk1 {
+        x1 = brk1 * eb / ea;
+    }
+    let mut x3 = eb;
+    if ea > brk2 {
+        x3 = brk2 * eb / ea;
+    }
+    let mut fa = 1.0f64;
+    if iza1 == 2004 {
+        fa = 0.0;
+    }
+    let mut fb = 1.0f64;
+    if iza2 == 1 {
+        fb = half;
+    }
+    if iza2 == 2004 {
+        fb = 2.0;
+    }
+    b1 * x1 + b2 * powi(x1, 3) + b3 * fa * fb * powi(x3, 4)
+}
+
+/// The separation energies of bacha, and the masses it uses: (aa, ac, ab, sa, sb).
+fn bacha_s(c: &mut Ctx, iza1i: i32, iza2: i32, izat: i32) -> (f64, f64, f64, f64, f64) {
     let third = 0.333333333e0f64;
     let twoth = 0.666666667e0f64;
     let fourth = 1.33333333e0f64;
@@ -5352,13 +5422,6 @@ fn bacha(c: &mut Ctx, iza1i: i32, iza2: i32, izat: i32, e: f64, ep: f64) -> f64 
     let s3 = 8.48e0f64;
     let s4 = 7.72e0f64;
     let s5 = 28.3e0f64;
-    let brk1 = 130.0e0f64;
-    let brk2 = 41.0e0f64;
-    let half = 0.5e0f64;
-    let b1 = 0.04e0f64;
-    let b2 = 1.8e-6f64;
-    let b3 = 6.7e-7f64;
-    let tomev = 1.0e-6f64;
     let zero = 0.0f64;
 
     let mut iza1 = iza1i;
@@ -5440,29 +5503,7 @@ fn bacha(c: &mut Ctx, iza1i: i32, iza2: i32, izat: i32, e: f64, ep: f64) -> f64 
     if iza2 == 2004 {
         sb -= s5;
     }
-    let ecm = aa * e / ac;
-    let ea = ecm * tomev + sa;
-    let eb = tomev * ep * ac / ab + sb;
-    let mut x1 = eb;
-    if ea > brk1 {
-        x1 = brk1 * eb / ea;
-    }
-    let mut x3 = eb;
-    if ea > brk2 {
-        x3 = brk2 * eb / ea;
-    }
-    let mut fa = 1.0f64;
-    if iza1 == 2004 {
-        fa = 0.0;
-    }
-    let mut fb = 1.0f64;
-    if iza2 == 1 {
-        fb = half;
-    }
-    if iza2 == 2004 {
-        fb = 2.0;
-    }
-    b1 * x1 + b2 * powi(x1, 3) + b3 * fa * fb * powi(x3, 4)
+    (aa, ac, ab, sa, sb)
 }
 
 impl Heatr {

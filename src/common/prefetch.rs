@@ -147,3 +147,18 @@ impl<R: Send + 'static> Drop for RunAhead<R> {
         }
     }
 }
+
+/// Number of threads for the parallel prefetch (RECONR `resxs`, BROADR
+/// `broadn`): the environment variable `NJOY_THREADS` if set (1 turns the
+/// prefetch off), else the number of CPUs. The output does not depend on it.
+pub fn threads() -> usize {
+    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *N.get_or_init(|| {
+        if let Ok(v) = std::env::var("NJOY_THREADS") {
+            if let Ok(n) = v.trim().parse::<usize>() {
+                return n.max(1);
+            }
+        }
+        std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1)
+    })
+}
