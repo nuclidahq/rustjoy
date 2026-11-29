@@ -4,6 +4,7 @@
 //! in the current directory and writes the same files, byte for byte.
 
 pub mod endfio;
+pub mod recent;
 pub mod sigma1;
 
 use std::sync::atomic::{AtomicPtr, Ordering};

@@ -1978,6 +1978,10 @@ impl Endf {
             self.tty(&t);
         }
     }
+    /// `TIMER1(SECONDS)`
+    pub fn timer1(&mut self) -> f32 {
+        Self::timeit() - self.timer_start
+    }
     /// `TIMEMAT`
     pub fn timemat(&mut self) {
         let tnow = Self::timeit();
