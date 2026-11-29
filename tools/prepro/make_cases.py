@@ -146,7 +146,18 @@ FIXUP = {
     'none': fixup_deck('00002000000000'),
 }
 
-DECKS = {'fixup': ('FIXUP.INP', FIXUP), 'legend': ('LEGEND.INP', LEGEND), 'linear': ('LINEAR.INP', LINEAR), 'dictin': ('DICTIN.INP', DICTIN),
+SIXPAK = {
+    'std': 'ENDFB.IN\n     1    1  9999  999\n',
+    'def': None,
+    'blank': '\n',
+    'zero': 'ENDFB.IN\n     0    0     0    0\n',
+    'mt5': 'ENDFB.IN\n     0    5     0    5\n',
+    'multi': 'ENDFB.IN\n     0    1  9999    5\n     0   16  9999   91\n     0  600  9999  999\n',
+    'mat': 'ENDFB.IN\n     1    1   300  999\n',
+    'bad': 'ENDFB.XX\n',
+}
+
+DECKS = {'sixpak': ('SIXPAK.INP', SIXPAK), 'fixup': ('FIXUP.INP', FIXUP), 'legend': ('LEGEND.INP', LEGEND), 'linear': ('LINEAR.INP', LINEAR), 'dictin': ('DICTIN.INP', DICTIN),
          'activate': ('ACTIVATE.INP', DICTIN)}
 
 def link(case, name, src):
