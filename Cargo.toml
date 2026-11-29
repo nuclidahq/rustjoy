@@ -13,6 +13,12 @@ path = "src/lib.rs"
 name = "rustjoy"
 path = "src/main.rs"
 
+# Ports of PREPRO codes (see src/prepro): drop-in replacements for the
+# Fortran programs of the same names.
+[[bin]]
+name = "sigma1"
+path = "src/bin/sigma1.rs"
+
 # Check programs for the numeric kernels (see tools/run_all.sh). They are
 # not usage examples: the examples are the NJOY input decks in examples/.
 [[example]]
