@@ -39,6 +39,46 @@ pub(crate) struct Res {
     pub(crate) resj: f64,
 }
 
+/// The resonances of one Reich-Moore section without fission widths, in
+/// the groups of equal J that SIGRM1 sums (resonances at E = 0, which it
+/// skips, left out), one array per value.
+#[derive(Default)]
+pub(crate) struct RmPack {
+    /// (GJ, first, end) of each group, into er/r3/r4
+    groups: Vec<(f64, usize, usize)>,
+    er: Vec<f64>,
+    r3: Vec<f64>,
+    r4: Vec<f64>,
+}
+
+impl RmPack {
+    pub(crate) fn build(res: &[Res], low: i32, lhi: i32) -> RmPack {
+        let mut p = RmPack::default();
+        let mut l = low;
+        while l <= lhi {
+            let gj = res[l as usize].t[2];
+            let ajnow = res[l as usize].resj;
+            let first = p.er.len();
+            let mut jr = l;
+            while jr <= lhi {
+                let r = &res[jr as usize];
+                if (ajnow - r.resj).abs() > 0.01 {
+                    break;
+                }
+                if !(r.enres.abs() <= 0.0) {
+                    p.er.push(r.enres);
+                    p.r3.push(r.t[3]);
+                    p.r4.push(r.t[4]);
+                }
+                jr += 1;
+            }
+            p.groups.push((gj, first, p.er.len()));
+            l = jr;
+        }
+        p
+    }
+}
+
 /// The parameters SIGMA uses and the state it keeps (COMMON/PARAMS/, LOW,
 /// LHI, ISECT, the energy dependent radii).
 #[derive(Clone, Default)]
@@ -69,6 +109,8 @@ pub(crate) struct Sx {
     pub(crate) nbtrho: Vec<i32>,
     pub(crate) intrho: Vec<i32>,
     pub(crate) res: Vec<Res>,
+    /// per section: the (L, J) groups of the Reich-Moore loop, packed
+    pub(crate) rmpack: Vec<Option<std::sync::Arc<RmPack>>>,
     // the state SIGMA leaves (COMMON/RANGER/, ISECT, COMMON/PARAMS/)
     pub(crate) low: i32,
     pub(crate) lhi: i32,
@@ -316,6 +358,49 @@ impl Sx {
         let pf = self.pf;
         let lhi = self.lhi;
         if self.lfwl[is] == 0 {
+            if let Some(pk) = self.rmpack.get(is).and_then(|p| p.clone()) {
+                // the same sums, in the same order: the terms of 8
+                // resonances at a time first (each one as in the loop below)
+                const CH: usize = 8;
+                for &(gj, a, b) in &pk.groups {
+                    let mut r11 = ZERO;
+                    let mut s11 = ZERO;
+                    let mut k = a;
+                    while k + CH <= b {
+                        let er: &[f64; CH] = pk.er[k..k + CH].try_into().unwrap();
+                        let r3: &[f64; CH] = pk.r3[k..k + CH].try_into().unwrap();
+                        let r4: &[f64; CH] = pk.r4[k..k + CH].try_into().unwrap();
+                        let (t1, t2) = rm_terms(pf, e, er, r3, r4);
+                        for q in 0..CH {
+                            r11 = r11 + t1[q];
+                            s11 = s11 + t2[q];
+                        }
+                        k += CH;
+                    }
+                    while k < b {
+                        let gamn = pf * pk.r3[k];
+                        let gamng2 = pk.r4[k];
+                        let de = pk.er[k] - e;
+                        let den = de * de + gamng2 * gamng2;
+                        let de2 = de / den;
+                        let gamng4 = gamng2 / den;
+                        r11 = r11 + gamng4 * gamn;
+                        s11 = s11 + de2 * gamn;
+                        k += 1;
+                    }
+                    let det = (r11 + ONE) * (r11 + ONE) + s11 * s11;
+                    let si11 = -s11 / det;
+                    let ri11 = -(r11 * (r11 + ONE) + s11 * s11) / det;
+                    let signg1 = -FOUR * gj * (ri11 + (ri11 * ri11 + si11 * si11));
+                    let a2 = sinps2 + TWO * ri11;
+                    let b2 = sin2ps + TWO * si11;
+                    self.signni = self.signni + gj * (a2 * a2 + b2 * b2);
+                    self.signgi = self.signgi + signg1;
+                }
+                self.low = lhi + 1;
+                self.signni = self.signni + self.addl[is] * sinps2;
+                return;
+            }
             loop {
                 let low = self.low;
                 let gj = self.rt(2, low);
@@ -1222,4 +1307,62 @@ fn gnrl3(gnx: f64, ggx: f64, gfx: f64, gxx: f64, mun: &mut i32, muf: &mut i32, m
         }
     }
     (rn, rc, rf, rx)
+}
+
+/// The SIGRM1 terms (GAMNG4*GAMN, DE2*GAMN) of 8 resonances, each computed
+/// with the operations of the scalar loop, two at a time (IEEE SIMD
+/// arithmetic gives the same results as scalar arithmetic).
+#[inline(always)]
+fn rm_terms(pf: f64, e: f64, er: &[f64; 8], r3: &[f64; 8], r4: &[f64; 8]) -> ([f64; 8], [f64; 8]) {
+    let mut t1 = [0.0f64; 8];
+    let mut t2 = [0.0f64; 8];
+    #[cfg(target_arch = "x86_64")]
+    unsafe {
+        use std::arch::x86_64::*;
+        let vpf = _mm_set1_pd(pf);
+        let ve = _mm_set1_pd(e);
+        let mut q = 0;
+        while q < 8 {
+            let gamn = _mm_mul_pd(vpf, _mm_loadu_pd(r3.as_ptr().add(q)));
+            let gamng2 = _mm_loadu_pd(r4.as_ptr().add(q));
+            let de = _mm_sub_pd(_mm_loadu_pd(er.as_ptr().add(q)), ve);
+            let den = _mm_add_pd(_mm_mul_pd(de, de), _mm_mul_pd(gamng2, gamng2));
+            let de2 = _mm_div_pd(de, den);
+            let gamng4 = _mm_div_pd(gamng2, den);
+            _mm_storeu_pd(t1.as_mut_ptr().add(q), _mm_mul_pd(gamng4, gamn));
+            _mm_storeu_pd(t2.as_mut_ptr().add(q), _mm_mul_pd(de2, gamn));
+            q += 2;
+        }
+    }
+    #[cfg(target_arch = "aarch64")]
+    unsafe {
+        use std::arch::aarch64::*;
+        let vpf = vdupq_n_f64(pf);
+        let ve = vdupq_n_f64(e);
+        let mut q = 0;
+        while q < 8 {
+            let gamn = vmulq_f64(vpf, vld1q_f64(r3.as_ptr().add(q)));
+            let gamng2 = vld1q_f64(r4.as_ptr().add(q));
+            let de = vsubq_f64(vld1q_f64(er.as_ptr().add(q)), ve);
+            // no fused multiply-add: the products are rounded first, as in Fortran
+            let den = vaddq_f64(vmulq_f64(de, de), vmulq_f64(gamng2, gamng2));
+            let de2 = vdivq_f64(de, den);
+            let gamng4 = vdivq_f64(gamng2, den);
+            vst1q_f64(t1.as_mut_ptr().add(q), vmulq_f64(gamng4, gamn));
+            vst1q_f64(t2.as_mut_ptr().add(q), vmulq_f64(de2, gamn));
+            q += 2;
+        }
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    for q in 0..8 {
+        let gamn = pf * r3[q];
+        let gamng2 = r4[q];
+        let de = er[q] - e;
+        let den = de * de + gamng2 * gamng2;
+        let de2 = de / den;
+        let gamng4 = gamng2 / den;
+        t1[q] = gamng4 * gamn;
+        t2[q] = de2 * gamn;
+    }
+    (t1, t2)
 }

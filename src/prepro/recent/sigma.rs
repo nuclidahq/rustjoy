@@ -81,6 +81,13 @@ impl Recent {
             res,
             ..Default::default()
         };
+        let mut packs = vec![None; n + 2];
+        for i in 1..=n {
+            if self.mode[i].abs() == 3 && self.lfwl[i] == 0 {
+                packs[i] = Some(std::sync::Arc::new(super::sx::RmPack::build(&self.sx.res, self.nlow[i], self.nhigh[i])));
+            }
+        }
+        self.sx.rmpack = packs;
         self.pfmap = HashMap::new();
     }
 

@@ -5,6 +5,7 @@
 
 use super::endfio::{in9, incore10, out9, terpit, zaholm, Card, Endf, InFile, OutFile, L};
 use crate::fmath::{acos, exp, log, sqrt};
+use std::sync::Arc;
 
 const MAXSAVE: usize = 12000;
 const MAXPAGE: i32 = 120000;
@@ -21,23 +22,21 @@ const DC: usize = 4 * MAXPAGT3;
 const XCH: usize = 5 * MAXPAGT3;
 const PAD: usize = 8;
 
-/// The tabulated erfc of TABERFC (COMMON/ERFCCOM/).
+/// The tabulated erfc of TABERFC (COMMON/ERFCCOM/): for each IX2, the
+/// row (ERFCX(IX2), F0, F1, F2, F3) in one place.
+#[derive(Clone)]
 struct Erfc {
-    x: Vec<f64>,
-    f0: Vec<f64>,
-    f1: Vec<f64>,
-    f2: Vec<f64>,
-    f3: Vec<f64>,
+    t: Vec<[f64; 5]>,
 }
 
 impl Erfc {
     /// erfc(arg) from the table (the cubic of statement 10 of BROADL etc.)
-    #[inline]
+    #[inline(always)]
     fn val(&self, arg: f64, expv: f64) -> f64 {
         let ix2 = (1.0e3 * arg) as i32;
-        let i = ix2 as usize;
-        let z = arg - self.x[(ix2 + 1) as usize];
-        expv * (((self.f3[i] * z + self.f2[i]) * z + self.f1[i]) * z + self.f0[i])
+        let r = &self.t[ix2 as usize];
+        let z = arg - r[0];
+        expv * (((r[4] * z + r[3]) * z + r[2]) * z + r[1])
     }
 }
 
@@ -298,7 +297,11 @@ fn taberfc() -> Erfc {
         f1[i] = (d * d) * (2.0 * e1[i] - e2[i] - 2.0 * e3[i] - e4[i]);
         f0[i] = 2.0 * d * d * d * e2[i];
     }
-    Erfc { x, f0, f1, f2, f3 }
+    let mut t = vec![[0.0f64; 5]; 10001];
+    for i in 0..=10000usize {
+        t[i] = [x[i + 1], f0[i], f1[i], f2[i], f3[i]];
+    }
+    Erfc { t }
 }
 
 /// A Fortran unformatted scratch file (records of reals).
@@ -337,7 +340,7 @@ impl Scratch {
 /// All the COMMON blocks and SAVEd local values of SIGMA1.
 pub struct Sigma1 {
     e: Endf,
-    erfc: Erfc,
+    erfc: Arc<Erfc>,
     scr: Scratch,
     b: Vec<f64>,
     esave: Vec<f64>,
@@ -525,7 +528,7 @@ impl Sigma1 {
     fn new() -> Sigma1 {
         Sigma1 {
             e: Endf::new(b"SIGMA1  "),
-            erfc: Erfc { x: vec![], f0: vec![], f1: vec![], f2: vec![], f3: vec![] },
+            erfc: Arc::new(Erfc { t: vec![] }),
             scr: Scratch::default(),
             b: vec![0.0; 6 * MAXPAGT3 + 2 * PAD],
             esave: vec![0.0; MAXSAVE + 1],
@@ -657,7 +660,7 @@ impl Sigma1 {
         self.ehighest = 10.1e6;
         self.emillion = 1.0e6;
         self.e.timer();
-        self.erfc = taberfc();
+        self.erfc = Arc::new(taberfc());
         self.fileio();
         let mut matnow = 0i32;
         self.hotsy1 = 8.0;
@@ -1825,14 +1828,28 @@ impl Sigma1 {
         }
     }
 
-    fn broad(&mut self, y: f64, sigy: f64, heatm1: i32, heatm2: i32) -> f64 {
-        if y <= self.hotsy1 {
-            self.broadl(y, sigy, heatm1, heatm2)
-        } else if y <= self.hotsy2 {
-            self.broadh(y, sigy, heatm1, heatm2)
-        } else {
-            self.broads(y, sigy, heatm1, heatm2)
+    fn kern(&self) -> Kern<'_> {
+        let a = PAD + YC;
+        let b = PAD + XCC;
+        let c = PAD + DC;
+        Kern {
+            yc: &self.b[a..a + MAXPAGT3 + 1],
+            xcc: &self.b[b..b + MAXPAGT3 + 1],
+            dc: &self.b[c..c + MAXPAGT3 + 1],
+            erfc: &self.erfc,
+            hiheat: self.hiheat,
+            loheat: self.loheat,
+            cold1p: self.cold1p,
+            ovpi: self.ovpi,
+            ovpi2: self.ovpi2,
+            atop: self.atop,
+            hotsy1: self.hotsy1,
+            hotsy2: self.hotsy2,
         }
+    }
+
+    fn broad(&mut self, y: f64, sigy: f64, heatm1: i32, heatm2: i32) -> f64 {
+        self.kern().broad(y, sigy, heatm1, heatm2)
     }
 
     /// `BROADN`: broaden the points of the current page.
@@ -2199,321 +2216,6 @@ impl Sigma1 {
                 }
             }
         }
-    }
-
-    /// `BROADL`: broadening for y <= 8 (both tails of the kernel).
-    fn broadl(&mut self, y: f64, sigy: f64, heatm1: i32, heatm2: i32) -> f64 {
-        let (zero, half, one, two, four) = (0.0f64, 0.5f64, 1.0f64, 2.0f64, 4.0f64);
-        let (ovpi, ovpi2, atop) = (self.ovpi, self.ovpi2, self.atop);
-        let y2 = y + y;
-        let yy = y * y;
-        let yya = yy + half;
-        let mut dummy1 = zero;
-        let (expy2, erfcy2);
-        if y2 <= atop {
-            expy2 = exp(-y2 * y2);
-            erfcy2 = self.erfc.val(y2, expy2);
-        } else {
-            expy2 = zero;
-            erfcy2 = zero;
-        }
-        let mut f2a = yya * (one - erfcy2) + ovpi2 * y;
-        let mut siga = sigy;
-        let hiheat = self.hiheat;
-        let mut heater = heatm2;
-        let mut early = false;
-        while heater <= hiheat + 1 {
-            let (mut b, mut bmy, mut sigb);
-            if heater > hiheat {
-                b = y + atop;
-                bmy = atop;
-                sigb = siga;
-            } else {
-                b = self.g(YC, heater + 1);
-                sigb = self.g(XCC, heater + 1);
-                bmy = b - y;
-                if bmy > atop {
-                    let yh = self.g(YC, heater);
-                    let xxa = yh * yh;
-                    let xxb = b * b;
-                    bmy = atop;
-                    b = y + atop;
-                    let bs = b * b;
-                    sigb = ((bs - xxb) * siga + (xxa - bs) * sigb) / (xxa - xxb);
-                }
-            }
-            let expbm = exp(-bmy * bmy);
-            let erfcbm = self.erfc.val(bmy, expbm);
-            let bpy = b + y;
-            let f2b;
-            if bpy > atop {
-                f2b = yya * erfcbm + ovpi * bpy * expbm;
-            } else {
-                let expbp = exp(-bpy * bpy);
-                let erfcbp = self.erfc.val(bpy, expbp);
-                f2b = yya * (erfcbm - erfcbp) + ovpi * (b * (expbm - expbp) + y * (expbm + expbp));
-            }
-            dummy1 = dummy1 + (siga + sigb) * (f2a - f2b);
-            if bmy >= atop {
-                early = true;
-                break;
-            }
-            f2a = f2b;
-            siga = sigb;
-            heater += 1;
-        }
-        let _ = early;
-        // 70
-        let cold1p = self.cold1p;
-        if heatm1 <= cold1p {
-            // 120
-            let adder = self.g(XCC, cold1p) * self.g(YC, cold1p) * two * (y * (one - erfcy2) - ovpi * (one - expy2));
-            if adder > 0.0 {
-                dummy1 = dummy1 + adder;
-            }
-            return dummy1 / (four * yy);
-        }
-        let mut f2b = yya * (one + erfcy2) - ovpi2 * y;
-        let mut sigb = sigy;
-        let mut heater = heatm1;
-        let (mut erfcam, mut erfcap, mut expam, mut expap) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
-        let mut ll = self.loheat;
-        while ll <= heatm1 {
-            heater -= 1;
-            let mut a = self.g(YC, heater);
-            let mut siga = self.g(XCC, heater);
-            let mut yma = y - a;
-            if yma > atop {
-                let yh = self.g(YC, heater + 1);
-                let xxb = yh * yh;
-                let xxa = a * a;
-                yma = atop;
-                a = y - atop;
-                let as_ = a * a;
-                siga = ((as_ - xxb) * siga + (xxa - as_) * sigb) / (xxa - xxb);
-            }
-            expam = exp(-yma * yma);
-            erfcam = self.erfc.val(yma, expam);
-            let ypa = y + a;
-            let f2a;
-            if ypa > atop {
-                expap = zero;
-                erfcap = zero;
-                f2a = yya * erfcam - ovpi * ypa * expam;
-            } else {
-                expap = exp(-ypa * ypa);
-                erfcap = self.erfc.val(ypa, expap);
-                f2a = yya * (erfcam + erfcap) - ovpi * (a * (expam - expap) + y * (expam + expap));
-            }
-            dummy1 = dummy1 + (siga + sigb) * (f2b - f2a);
-            if yma >= atop {
-                return dummy1 / (four * yy);
-            }
-            f2b = f2a;
-            sigb = siga;
-            ll += 1;
-        }
-        let adder = self.g(XCC, cold1p) * self.g(YC, cold1p) * two * (y * (erfcam - erfcap) - ovpi * (expam - expap));
-        if adder > 0.0 {
-            dummy1 = dummy1 + adder;
-        }
-        dummy1 / (four * yy)
-    }
-
-    /// `BROADH`: broadening for 8 < y <= 1000 (one tail).
-    fn broadh(&mut self, y: f64, sigy: f64, heatm1: i32, heatm2: i32) -> f64 {
-        let (zero, half, quart3, onep5, two, twop5) = (0.0f64, 0.5f64, 0.75f64, 1.5f64, 2.0f64, 2.5f64);
-        let (ovpi, ovpi2, atop) = (self.ovpi, self.ovpi2, self.atop);
-        let yy = y * y;
-        let yya = yy + half;
-        let yyb = twop5 * yy + quart3;
-        let yyc = ovpi2 * y;
-        let yyd = yyc * (yy + two);
-        let mut dummy1 = zero;
-        let mut dummy2 = zero;
-        let mut a = y;
-        let mut siga = sigy;
-        let mut f2a = yya + yyc;
-        let mut f4a = yyb + yyd;
-        let hiheat = self.hiheat;
-        let mut heater = heatm2;
-        while heater <= hiheat + 1 {
-            let (b, bmy);
-            if heater > hiheat {
-                bmy = atop;
-                b = y + atop;
-            } else {
-                let b0 = self.g(YC, heater + 1);
-                let bmy0 = b0 - y;
-                if bmy0 > atop {
-                    bmy = atop;
-                    b = y + atop;
-                } else {
-                    bmy = bmy0;
-                    b = b0;
-                }
-            }
-            let bb1p5 = b * b + onep5;
-            let bpy = b + y;
-            let expbm = exp(-bmy * bmy);
-            let erfcbm = self.erfc.val(bmy, expbm);
-            let f2b = yya * erfcbm + ovpi * bpy * expbm;
-            let mut yymaa = (y - a) * (y + a);
-            dummy1 = dummy1 + siga * (f2a - f2b);
-            if heater <= hiheat {
-                let f4b = (yya * yymaa + yyb) * erfcbm + ovpi * (bpy * (bb1p5 + yymaa) + y) * expbm;
-                dummy2 = dummy2 + self.g(DC, heater) * (f4a - f4b);
-            }
-            if bmy >= atop {
-                break;
-            }
-            a = b;
-            siga = self.g(XCC, heater + 1);
-            f2a = f2b;
-            yymaa = (y - a) * (y + a);
-            f4a = (yya * yymaa + yyb) * erfcbm + ovpi * (bpy * (bb1p5 + yymaa) + y) * expbm;
-            heater += 1;
-        }
-        // 30
-        let cold1p = self.cold1p;
-        if heatm1 <= cold1p {
-            let adder = self.g(XCC, cold1p) * self.g(YC, cold1p) * (y - ovpi);
-            if adder > 0.0 {
-                dummy1 = dummy1 + adder;
-            }
-            return half * (dummy1 + dummy2) / yy;
-        }
-        let mut b = y;
-        let mut sigb = sigy;
-        let mut f2b = yya - yyc;
-        let mut f4b = yyb - yyd;
-        let mut heater = heatm1;
-        let (mut erfcam, mut expam) = (0.0f64, 0.0f64);
-        let mut ll = self.loheat;
-        while ll <= heatm1 {
-            heater -= 1;
-            let mut a = self.g(YC, heater);
-            let mut yma = y - a;
-            if yma > atop {
-                yma = atop;
-                a = y - atop;
-            }
-            let aa1p5 = a * a + onep5;
-            let ypa = y + a;
-            expam = exp(-yma * yma);
-            erfcam = self.erfc.val(yma, expam);
-            let f2a = yya * erfcam - ovpi * ypa * expam;
-            let mut yymbb = (y - b) * (y + b);
-            let f4a = (yya * yymbb + yyb) * erfcam - ovpi * (ypa * (aa1p5 + yymbb) + y) * expam;
-            dummy1 = dummy1 + sigb * (f2b - f2a);
-            dummy2 = dummy2 + self.g(DC, heater) * (f4b - f4a);
-            if yma >= atop {
-                return half * (dummy1 + dummy2) / yy;
-            }
-            b = a;
-            sigb = self.g(XCC, heater);
-            f2b = f2a;
-            yymbb = (y - b) * (y + b);
-            f4b = (yya * yymbb + yyb) * erfcam - ovpi * (ypa * (aa1p5 + yymbb) + y) * expam;
-            ll += 1;
-        }
-        let adder = self.g(XCC, cold1p) * self.g(YC, cold1p) * (y * erfcam - ovpi * expam);
-        if adder > 0.0 {
-            dummy1 = dummy1 + adder;
-        }
-        half * (dummy1 + dummy2) / yy
-    }
-
-    /// `BROADS`: broadening for y > 1000.
-    fn broads(&mut self, y: f64, sigy: f64, heatm1: i32, heatm2: i32) -> f64 {
-        let (zero, half, one, twop5) = (0.0f64, 0.5f64, 1.0f64, 2.5f64);
-        let (ovpi, ovpi2, atop) = (self.ovpi, self.ovpi2, self.atop);
-        let yy = y * y;
-        let yya = ovpi2 * y;
-        let mut dummy1 = zero;
-        let mut dummy2 = zero;
-        let mut a = y;
-        let mut siga = sigy;
-        let mut erfcam = one;
-        let mut f4a = twop5 + yya;
-        let hiheat = self.hiheat;
-        let mut heater = heatm2;
-        while heater <= hiheat + 1 {
-            let (b, bmy);
-            if heater > hiheat {
-                bmy = atop;
-                b = y + atop;
-            } else {
-                let b0 = self.g(YC, heater + 1);
-                let bmy0 = b0 - y;
-                if bmy0 > atop {
-                    bmy = atop;
-                    b = y + atop;
-                } else {
-                    bmy = bmy0;
-                    b = b0;
-                }
-            }
-            let expbm = exp(-bmy * bmy);
-            let erfcbm = self.erfc.val(bmy, expbm);
-            let f2b = ovpi * (b + y) * expbm;
-            dummy1 = dummy1 + siga * (erfcam - erfcbm);
-            if heater <= hiheat {
-                let f4b = ((y - a) * (y + a) + twop5) * erfcbm + f2b;
-                dummy2 = dummy2 + self.g(DC, heater) * (f4a - f4b);
-            }
-            if bmy >= atop {
-                break;
-            }
-            a = b;
-            siga = self.g(XCC, heater + 1);
-            erfcam = erfcbm;
-            f4a = ((y - a) * (y + a) + twop5) * erfcbm + f2b;
-            heater += 1;
-        }
-        let cold1p = self.cold1p;
-        if heatm1 <= cold1p {
-            let adder = self.g(XCC, cold1p) * self.g(YC, cold1p) * (y - ovpi) / yy;
-            if adder > 0.0 {
-                dummy1 = dummy1 + adder;
-            }
-            return half * (dummy1 + dummy2);
-        }
-        let mut b = y;
-        let mut sigb = sigy;
-        let mut erfcbm = one;
-        let mut f4b = twop5 - yya;
-        let mut heater = heatm1;
-        let (mut erfcam, mut expam) = (0.0f64, 0.0f64);
-        let mut ll = self.loheat;
-        while ll <= heatm1 {
-            heater -= 1;
-            let mut a = self.g(YC, heater);
-            let mut yma = y - a;
-            if yma > atop {
-                yma = atop;
-                a = y - atop;
-            }
-            expam = exp(-yma * yma);
-            erfcam = self.erfc.val(yma, expam);
-            let f2a = ovpi * (y + a) * expam;
-            let f4a = ((y - b) * (y + b) + twop5) * erfcam - f2a;
-            dummy1 = dummy1 + sigb * (erfcbm - erfcam);
-            dummy2 = dummy2 + self.g(DC, heater) * (f4b - f4a);
-            if yma >= atop {
-                return half * (dummy1 + dummy2);
-            }
-            b = a;
-            sigb = self.g(XCC, heater);
-            erfcbm = erfcam;
-            f4b = ((y - b) * (y + b) + twop5) * erfcam - f2a;
-            ll += 1;
-        }
-        let adder = self.g(XCC, cold1p) * self.g(YC, cold1p) * (y * erfcam - ovpi * expam) / yy;
-        if adder > 0.0 {
-            dummy1 = dummy1 + adder;
-        }
-        half * (dummy1 + dummy2)
     }
 
     fn page_write(&mut self, page: i32) {
@@ -3418,3 +3120,364 @@ fn read_2i11(r: &[u8]) -> Option<(i32, i32)> {
     };
     Some((g(0)?, g(11)?))
 }
+
+/// The broadening kernels (BROADL, BROADH, BROADS) on the cold page: they
+/// read only the cold arrays and the constants, so worker threads can call
+/// them on a copy.
+pub(crate) struct Kern<'a> {
+    yc: &'a [f64],
+    xcc: &'a [f64],
+    dc: &'a [f64],
+    erfc: &'a Erfc,
+    hiheat: i32,
+    loheat: i32,
+    cold1p: i32,
+    ovpi: f64,
+    ovpi2: f64,
+    atop: f64,
+    hotsy1: f64,
+    hotsy2: f64,
+}
+
+impl<'a> Kern<'a> {
+    #[inline(always)]
+    fn yc(&self, i: i32) -> f64 {
+        self.yc[(i - 1) as usize]
+    }
+    #[inline(always)]
+    fn xcc(&self, i: i32) -> f64 {
+        self.xcc[(i - 1) as usize]
+    }
+    #[inline(always)]
+    fn dc(&self, i: i32) -> f64 {
+        self.dc[(i - 1) as usize]
+    }
+
+    fn broad(&self, y: f64, sigy: f64, heatm1: i32, heatm2: i32) -> f64 {
+        if y <= self.hotsy1 {
+            self.broadl(y, sigy, heatm1, heatm2)
+        } else if y <= self.hotsy2 {
+            self.broadh(y, sigy, heatm1, heatm2)
+        } else {
+            self.broads(y, sigy, heatm1, heatm2)
+        }
+    }
+
+    /// `BROADL`: broadening for y <= 8 (both tails of the kernel).
+    fn broadl(&self, y: f64, sigy: f64, heatm1: i32, heatm2: i32) -> f64 {
+        let (zero, half, one, two, four) = (0.0f64, 0.5f64, 1.0f64, 2.0f64, 4.0f64);
+        let (ovpi, ovpi2, atop) = (self.ovpi, self.ovpi2, self.atop);
+        let y2 = y + y;
+        let yy = y * y;
+        let yya = yy + half;
+        let mut dummy1 = zero;
+        let (expy2, erfcy2);
+        if y2 <= atop {
+            expy2 = exp(-y2 * y2);
+            erfcy2 = self.erfc.val(y2, expy2);
+        } else {
+            expy2 = zero;
+            erfcy2 = zero;
+        }
+        let mut f2a = yya * (one - erfcy2) + ovpi2 * y;
+        let mut siga = sigy;
+        let hiheat = self.hiheat;
+        let mut heater = heatm2;
+        let mut early = false;
+        while heater <= hiheat + 1 {
+            let (mut b, mut bmy, mut sigb);
+            if heater > hiheat {
+                b = y + atop;
+                bmy = atop;
+                sigb = siga;
+            } else {
+                b = self.yc(heater + 1);
+                sigb = self.xcc(heater + 1);
+                bmy = b - y;
+                if bmy > atop {
+                    let yh = self.yc(heater);
+                    let xxa = yh * yh;
+                    let xxb = b * b;
+                    bmy = atop;
+                    b = y + atop;
+                    let bs = b * b;
+                    sigb = ((bs - xxb) * siga + (xxa - bs) * sigb) / (xxa - xxb);
+                }
+            }
+            let expbm = exp(-bmy * bmy);
+            let erfcbm = self.erfc.val(bmy, expbm);
+            let bpy = b + y;
+            let f2b;
+            if bpy > atop {
+                f2b = yya * erfcbm + ovpi * bpy * expbm;
+            } else {
+                let expbp = exp(-bpy * bpy);
+                let erfcbp = self.erfc.val(bpy, expbp);
+                f2b = yya * (erfcbm - erfcbp) + ovpi * (b * (expbm - expbp) + y * (expbm + expbp));
+            }
+            dummy1 = dummy1 + (siga + sigb) * (f2a - f2b);
+            if bmy >= atop {
+                early = true;
+                break;
+            }
+            f2a = f2b;
+            siga = sigb;
+            heater += 1;
+        }
+        let _ = early;
+        // 70
+        let cold1p = self.cold1p;
+        if heatm1 <= cold1p {
+            // 120
+            let adder = self.xcc(cold1p) * self.yc(cold1p) * two * (y * (one - erfcy2) - ovpi * (one - expy2));
+            if adder > 0.0 {
+                dummy1 = dummy1 + adder;
+            }
+            return dummy1 / (four * yy);
+        }
+        let mut f2b = yya * (one + erfcy2) - ovpi2 * y;
+        let mut sigb = sigy;
+        let mut heater = heatm1;
+        let (mut erfcam, mut erfcap, mut expam, mut expap) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+        let mut ll = self.loheat;
+        while ll <= heatm1 {
+            heater -= 1;
+            let mut a = self.yc(heater);
+            let mut siga = self.xcc(heater);
+            let mut yma = y - a;
+            if yma > atop {
+                let yh = self.yc(heater + 1);
+                let xxb = yh * yh;
+                let xxa = a * a;
+                yma = atop;
+                a = y - atop;
+                let as_ = a * a;
+                siga = ((as_ - xxb) * siga + (xxa - as_) * sigb) / (xxa - xxb);
+            }
+            expam = exp(-yma * yma);
+            erfcam = self.erfc.val(yma, expam);
+            let ypa = y + a;
+            let f2a;
+            if ypa > atop {
+                expap = zero;
+                erfcap = zero;
+                f2a = yya * erfcam - ovpi * ypa * expam;
+            } else {
+                expap = exp(-ypa * ypa);
+                erfcap = self.erfc.val(ypa, expap);
+                f2a = yya * (erfcam + erfcap) - ovpi * (a * (expam - expap) + y * (expam + expap));
+            }
+            dummy1 = dummy1 + (siga + sigb) * (f2b - f2a);
+            if yma >= atop {
+                return dummy1 / (four * yy);
+            }
+            f2b = f2a;
+            sigb = siga;
+            ll += 1;
+        }
+        let adder = self.xcc(cold1p) * self.yc(cold1p) * two * (y * (erfcam - erfcap) - ovpi * (expam - expap));
+        if adder > 0.0 {
+            dummy1 = dummy1 + adder;
+        }
+        dummy1 / (four * yy)
+    }
+
+    /// `BROADH`: broadening for 8 < y <= 1000 (one tail).
+    fn broadh(&self, y: f64, sigy: f64, heatm1: i32, heatm2: i32) -> f64 {
+        let (zero, half, quart3, onep5, two, twop5) = (0.0f64, 0.5f64, 0.75f64, 1.5f64, 2.0f64, 2.5f64);
+        let (ovpi, ovpi2, atop) = (self.ovpi, self.ovpi2, self.atop);
+        let yy = y * y;
+        let yya = yy + half;
+        let yyb = twop5 * yy + quart3;
+        let yyc = ovpi2 * y;
+        let yyd = yyc * (yy + two);
+        let mut dummy1 = zero;
+        let mut dummy2 = zero;
+        let mut a = y;
+        let mut siga = sigy;
+        let mut f2a = yya + yyc;
+        let mut f4a = yyb + yyd;
+        let hiheat = self.hiheat;
+        let mut heater = heatm2;
+        while heater <= hiheat + 1 {
+            let (b, bmy);
+            if heater > hiheat {
+                bmy = atop;
+                b = y + atop;
+            } else {
+                let b0 = self.yc(heater + 1);
+                let bmy0 = b0 - y;
+                if bmy0 > atop {
+                    bmy = atop;
+                    b = y + atop;
+                } else {
+                    bmy = bmy0;
+                    b = b0;
+                }
+            }
+            let bb1p5 = b * b + onep5;
+            let bpy = b + y;
+            let expbm = exp(-bmy * bmy);
+            let erfcbm = self.erfc.val(bmy, expbm);
+            let f2b = yya * erfcbm + ovpi * bpy * expbm;
+            let mut yymaa = (y - a) * (y + a);
+            dummy1 = dummy1 + siga * (f2a - f2b);
+            if heater <= hiheat {
+                let f4b = (yya * yymaa + yyb) * erfcbm + ovpi * (bpy * (bb1p5 + yymaa) + y) * expbm;
+                dummy2 = dummy2 + self.dc(heater) * (f4a - f4b);
+            }
+            if bmy >= atop {
+                break;
+            }
+            a = b;
+            siga = self.xcc(heater + 1);
+            f2a = f2b;
+            yymaa = (y - a) * (y + a);
+            f4a = (yya * yymaa + yyb) * erfcbm + ovpi * (bpy * (bb1p5 + yymaa) + y) * expbm;
+            heater += 1;
+        }
+        // 30
+        let cold1p = self.cold1p;
+        if heatm1 <= cold1p {
+            let adder = self.xcc(cold1p) * self.yc(cold1p) * (y - ovpi);
+            if adder > 0.0 {
+                dummy1 = dummy1 + adder;
+            }
+            return half * (dummy1 + dummy2) / yy;
+        }
+        let mut b = y;
+        let mut sigb = sigy;
+        let mut f2b = yya - yyc;
+        let mut f4b = yyb - yyd;
+        let mut heater = heatm1;
+        let (mut erfcam, mut expam) = (0.0f64, 0.0f64);
+        let mut ll = self.loheat;
+        while ll <= heatm1 {
+            heater -= 1;
+            let mut a = self.yc(heater);
+            let mut yma = y - a;
+            if yma > atop {
+                yma = atop;
+                a = y - atop;
+            }
+            let aa1p5 = a * a + onep5;
+            let ypa = y + a;
+            expam = exp(-yma * yma);
+            erfcam = self.erfc.val(yma, expam);
+            let f2a = yya * erfcam - ovpi * ypa * expam;
+            let mut yymbb = (y - b) * (y + b);
+            let f4a = (yya * yymbb + yyb) * erfcam - ovpi * (ypa * (aa1p5 + yymbb) + y) * expam;
+            dummy1 = dummy1 + sigb * (f2b - f2a);
+            dummy2 = dummy2 + self.dc(heater) * (f4b - f4a);
+            if yma >= atop {
+                return half * (dummy1 + dummy2) / yy;
+            }
+            b = a;
+            sigb = self.xcc(heater);
+            f2b = f2a;
+            yymbb = (y - b) * (y + b);
+            f4b = (yya * yymbb + yyb) * erfcam - ovpi * (ypa * (aa1p5 + yymbb) + y) * expam;
+            ll += 1;
+        }
+        let adder = self.xcc(cold1p) * self.yc(cold1p) * (y * erfcam - ovpi * expam);
+        if adder > 0.0 {
+            dummy1 = dummy1 + adder;
+        }
+        half * (dummy1 + dummy2) / yy
+    }
+
+    /// `BROADS`: broadening for y > 1000.
+    fn broads(&self, y: f64, sigy: f64, heatm1: i32, heatm2: i32) -> f64 {
+        let (zero, half, one, twop5) = (0.0f64, 0.5f64, 1.0f64, 2.5f64);
+        let (ovpi, ovpi2, atop) = (self.ovpi, self.ovpi2, self.atop);
+        let yy = y * y;
+        let yya = ovpi2 * y;
+        let mut dummy1 = zero;
+        let mut dummy2 = zero;
+        let mut a = y;
+        let mut siga = sigy;
+        let mut erfcam = one;
+        let mut f4a = twop5 + yya;
+        let hiheat = self.hiheat;
+        let mut heater = heatm2;
+        while heater <= hiheat + 1 {
+            let (b, bmy);
+            if heater > hiheat {
+                bmy = atop;
+                b = y + atop;
+            } else {
+                let b0 = self.yc(heater + 1);
+                let bmy0 = b0 - y;
+                if bmy0 > atop {
+                    bmy = atop;
+                    b = y + atop;
+                } else {
+                    bmy = bmy0;
+                    b = b0;
+                }
+            }
+            let expbm = exp(-bmy * bmy);
+            let erfcbm = self.erfc.val(bmy, expbm);
+            let f2b = ovpi * (b + y) * expbm;
+            dummy1 = dummy1 + siga * (erfcam - erfcbm);
+            if heater <= hiheat {
+                let f4b = ((y - a) * (y + a) + twop5) * erfcbm + f2b;
+                dummy2 = dummy2 + self.dc(heater) * (f4a - f4b);
+            }
+            if bmy >= atop {
+                break;
+            }
+            a = b;
+            siga = self.xcc(heater + 1);
+            erfcam = erfcbm;
+            f4a = ((y - a) * (y + a) + twop5) * erfcbm + f2b;
+            heater += 1;
+        }
+        let cold1p = self.cold1p;
+        if heatm1 <= cold1p {
+            let adder = self.xcc(cold1p) * self.yc(cold1p) * (y - ovpi) / yy;
+            if adder > 0.0 {
+                dummy1 = dummy1 + adder;
+            }
+            return half * (dummy1 + dummy2);
+        }
+        let mut b = y;
+        let mut sigb = sigy;
+        let mut erfcbm = one;
+        let mut f4b = twop5 - yya;
+        let mut heater = heatm1;
+        let (mut erfcam, mut expam) = (0.0f64, 0.0f64);
+        let mut ll = self.loheat;
+        while ll <= heatm1 {
+            heater -= 1;
+            let mut a = self.yc(heater);
+            let mut yma = y - a;
+            if yma > atop {
+                yma = atop;
+                a = y - atop;
+            }
+            expam = exp(-yma * yma);
+            erfcam = self.erfc.val(yma, expam);
+            let f2a = ovpi * (y + a) * expam;
+            let f4a = ((y - b) * (y + b) + twop5) * erfcam - f2a;
+            dummy1 = dummy1 + sigb * (erfcbm - erfcam);
+            dummy2 = dummy2 + self.dc(heater) * (f4b - f4a);
+            if yma >= atop {
+                return half * (dummy1 + dummy2);
+            }
+            b = a;
+            sigb = self.xcc(heater);
+            erfcbm = erfcam;
+            f4b = ((y - b) * (y + b) + twop5) * erfcam - f2a;
+            ll += 1;
+        }
+        let adder = self.xcc(cold1p) * self.yc(cold1p) * (y * erfcam - ovpi * expam) / yy;
+        if adder > 0.0 {
+            dummy1 = dummy1 + adder;
+        }
+        half * (dummy1 + dummy2)
+    }
+
+}
+
+
