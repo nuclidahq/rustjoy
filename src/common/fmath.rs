@@ -59,6 +59,16 @@ fn exp_init() -> unsafe extern "C" fn(f64) -> f64 {
         fn dlvsym(handle: *mut std::ffi::c_void, symbol: *const std::ffi::c_char, version: *const std::ffi::c_char) -> *mut std::ffi::c_void;
     }
     unsafe extern "C" fn libm_exp(x: f64) -> f64 { c::exp(x) }
+    // the test values raise floating-point exceptions (NaN, overflow,
+    // underflow): keep the flags as they were before the test, so that a
+    // Fortran STOP note (prustpro) does not list them
+    #[cfg(target_arch = "x86_64")]
+    let mut mxcsr: u32 = 0;
+    // SAFETY: stmxcsr only stores the control/status word.
+    #[cfg(target_arch = "x86_64")]
+    unsafe {
+        std::arch::asm!("stmxcsr [{}]", in(reg) &mut mxcsr, options(nostack));
+    }
     let mut f: unsafe extern "C" fn(f64) -> f64 = libm_exp;
     // RTLD_DEFAULT is a null handle on glibc
     let p = unsafe { dlvsym(std::ptr::null_mut(), c"__exp_finite".as_ptr(), c"GLIBC_2.15".as_ptr()) };
@@ -85,6 +95,11 @@ fn exp_init() -> unsafe extern "C" fn(f64) -> f64 {
         if ok {
             f = g;
         }
+    }
+    // SAFETY: ldmxcsr loads the word stored above.
+    #[cfg(target_arch = "x86_64")]
+    unsafe {
+        std::arch::asm!("ldmxcsr [{}]", in(reg) &mxcsr, options(nostack));
     }
     EXP_FN.store(f as *mut (), std::sync::atomic::Ordering::Relaxed);
     f

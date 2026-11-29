@@ -789,6 +789,7 @@ impl Sigma1 {
                         self.e.tty(&t);
                         self.e.lst(&t);
                         self.e.flush();
+                        crate::fio::fpe_note();
                         std::process::exit(0);
                     }
                     self.e.maxie1(h.mat, h.mf, h.mt);

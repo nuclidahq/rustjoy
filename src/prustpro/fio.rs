@@ -142,7 +142,7 @@ pub fn runtime_error(unit: i32, path: &str, msg: &str) -> ! {
 /// x87 status word, as libgfortran reads them): bit 0 invalid,
 /// 1 denormal, 2 divide by zero, 3 overflow, 4 underflow.
 #[cfg(target_arch = "x86_64")]
-fn fpe_flags() -> u32 {
+pub fn fpe_flags() -> u32 {
     let mut mxcsr: u32 = 0;
     let mut sw: u16 = 0;
     // SAFETY: stmxcsr and fnstsw only store the control/status words.
@@ -154,9 +154,26 @@ fn fpe_flags() -> u32 {
 }
 
 #[cfg(not(target_arch = "x86_64"))]
-fn fpe_flags() -> u32 {
+pub fn fpe_flags() -> u32 {
     0
 }
+
+/// Clear the floating-point exception flags of this thread.
+#[cfg(target_arch = "x86_64")]
+pub fn fpe_clear() {
+    let mut mxcsr: u32 = 0;
+    // SAFETY: only the sticky exception bits (0-5) of MXCSR are cleared,
+    // and fnclex clears the x87 exception bits.
+    unsafe {
+        std::arch::asm!("stmxcsr [{}]", in(reg) &mut mxcsr, options(nostack));
+        mxcsr &= !0x3f;
+        std::arch::asm!("ldmxcsr [{}]", in(reg) &mxcsr, options(nostack));
+        std::arch::asm!("fnclex", options(nostack));
+    }
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+pub fn fpe_clear() {}
 
 /// Fortran STOP: flush everything and exit with status 0. As libgfortran
 /// does, a note on standard error lists the floating-point exceptions
@@ -164,7 +181,14 @@ fn fpe_flags() -> u32 {
 pub fn stop(units: &mut Units) -> ! {
     units.close_all();
     flush_stdout();
-    let f = fpe_flags();
+    fpe_note();
+    std::process::exit(0);
+}
+
+/// The note of a Fortran STOP on standard error: the floating-point
+/// exceptions that are signalling (all but inexact), if any.
+pub fn fpe_note() {
+    let f = fpe_flags() | WORKER_FPE.load(std::sync::atomic::Ordering::SeqCst);
     if f != 0 {
         let mut s = String::from("Note: The following floating-point exceptions are signalling:");
         for (bit, name) in [
@@ -180,8 +204,11 @@ pub fn stop(units: &mut Units) -> ! {
         }
         eprintln!("{s}");
     }
-    std::process::exit(0);
 }
+
+/// Exception flags raised by work done on other threads for the main
+/// program (they count as if the main program had raised them).
+pub static WORKER_FPE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 impl Default for Units {
     fn default() -> Self {

@@ -546,7 +546,7 @@ impl Recent {
     }
 
     /// `WARNRRR` / `WARNURR`
-    fn warn_rr(&mut self, ereslast: f64, unres: bool) {
+    pub(crate) fn warn_rr(&mut self, ereslast: f64, unres: bool) {
         if ereslast >= self.ehx {
             return;
         }
@@ -2268,10 +2268,11 @@ impl Recent {
             self.e.ld.mt = mt;
             let mut t = L::new();
             t.b(&line).i(mat, 4).i(mf, 2).i(mt, 3);
-            if self.e.otape_unit > 0 {
-                if let Some(o) = self.e.otape.as_mut() {
-                    o.line(&t.0);
-                }
+            // WRITE(OTAPE,...) without the OTAPE <= 0 test: with IMEDIT=2
+            // (OTAPE = 0) the output file is open on unit 0, so the line
+            // is written all the same
+            if let Some(o) = self.e.otape.as_mut() {
+                o.line(&t.0);
             }
             if mt <= 0 {
                 return;

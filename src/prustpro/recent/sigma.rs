@@ -96,6 +96,10 @@ impl Recent {
         if let Some(v) = self.pfmap.get(&e.to_bits()) {
             let n = self.nreact as usize;
             signow[1..=n].copy_from_slice(&v[1..=n]);
+            let f = v[0].to_bits() as u32;
+            if f != 0 {
+                crate::fio::WORKER_FPE.fetch_or(f, std::sync::atomic::Ordering::SeqCst);
+            }
             return;
         }
         let mut sx = std::mem::take(&mut self.sx);
@@ -119,6 +123,8 @@ impl Recent {
         self.rm.npp = self.npptab[is];
         self.ngr1 = self.ngrtab[is][1];
         self.ngr2 = self.ngrtab[is][2];
+        self.rm.low = self.nlow[is];
+        self.rm.lhi = self.nhigh[is];
         self.sigrml(e);
         for j in 1..=self.nreact as usize {
             signow[j] = self.rm.rmlsigma[j];

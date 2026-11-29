@@ -837,6 +837,9 @@ pub struct InFile {
     data: Vec<u8>,
     pos: usize,
     pub unit: i32,
+    path: String,
+    /// A READ found the end of the file (gfortran's EOF marker)
+    eof: bool,
 }
 
 impl InFile {
@@ -844,11 +847,20 @@ impl InFile {
         let mut f = File::open(path.trim_end()).ok()?;
         let mut data = Vec::new();
         f.read_to_end(&mut data).ok()?;
-        Some(InFile { data, pos: 0, unit })
+        Some(InFile { data, pos: 0, unit, path: path.trim_end().to_string(), eof: false })
     }
-    /// The next record, or None at the end of the file.
+    /// The next record, or None at the end of the file. A READ after the
+    /// end of the file was found is a gfortran run-time error (an END=
+    /// branch does not catch it).
     pub fn next(&mut self) -> Option<&[u8]> {
         if self.pos >= self.data.len() {
+            if self.eof {
+                fatal(&format!(
+                    "At line 0 of file endfio.f (unit = {}, file = '{}')\nFortran runtime error: Sequential READ or WRITE not allowed after EOF marker, possibly use REWIND or BACKSPACE",
+                    self.unit, self.path
+                ));
+            }
+            self.eof = true;
             return None;
         }
         let start = self.pos;
@@ -2029,12 +2041,14 @@ impl Endf {
     pub fn endit(&mut self) -> ! {
         self.timer();
         self.flush();
+        crate::fio::fpe_note();
         std::process::exit(0);
     }
     /// `ENDERROR`: as ENDIT after an error.
     pub fn enderror(&mut self) -> ! {
         self.timeerr();
         self.flush();
+        crate::fio::fpe_note();
         std::process::exit(0);
     }
 
