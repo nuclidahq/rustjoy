@@ -205,7 +205,45 @@ ENDFB.IN
 """,
 }
 
-DECKS = {'spectra': ('SPECTRA.INP', SPECTRA), 'sixpak': ('SIXPAK.INP', SIXPAK), 'fixup': ('FIXUP.INP', FIXUP), 'legend': ('LEGEND.INP', LEGEND), 'linear': ('LINEAR.INP', LINEAR), 'dictin': ('DICTIN.INP', DICTIN),
+def groupie_deck(l1, ops, rng='     1 1  1  999999999\n', extra='', sig=''):
+    return l1 + '\n' + sig + 'ENDFB.IN\nENDFB.OUT\n' + ops + '\nGroupie test\n' + rng + '\n' + extra
+
+SIG0 = """ 1.0000E+05 5.0000E+04 2.0000E+04 1.0000E+04 5.0000E+03 2.0000E+03
+ 1.0000E+03 5.0000E+02 2.0000E+02 1.0000E+02 5.0000E+01 2.0000E+01
+ 1.0000E+01 5.0000E+00 2.0000E+00 1.0000E+00 5.0000E-01 2.0000E-01
+ 1.0000E-01 5.0000E-02 2.0000E-02
+"""
+
+def g1(modget, mgroup, methodb, mspect, err='', mysig=0):
+    """GROUPIE.INP line 1: FORMAT(4I11,11A1,I11,I4)."""
+    return '%11d%11d%11d%11d%11s%11d' % (modget, mgroup, methodb, mspect, err, mysig)
+
+
+def gops(o1, o2, o3, o4, o5, tmin=''):
+    """GROUPIE.INP option line: FORMAT(5I11,11A1)."""
+    return '%11d%11d%11d%11d%11d%11s' % (o1, o2, o3, o4, o5, tmin)
+
+
+GROUPIE = {
+    # the PREPRO test input
+    'std': groupie_deck(g1(0, -11, 2, 0, ' 1.0000E-03'), gops(0, 0, 0, 0, 1)),
+    'all': groupie_deck(g1(0, -11, 2, 0, ' 1.0000E-03'), gops(1, 1, 1, 1, 1)),
+    'ri': groupie_deck(g1(0, -11, 2, 0, ' 1.0000E-02'), gops(2, 1, 1, 2, 2)),
+    'tart': groupie_deck(g1(0, 0, 0, -1), gops(1, 0, 0, 1, 1)),
+    'maxw': groupie_deck(g1(0, -3, 2, -2), gops(1, 1, 1, 1, 1, ' 1.0000E-01')),
+    'sig0': groupie_deck(g1(0, -6, 0, 0, '', -1), gops(1, 0, 0, -1, 1), sig=SIG0),
+    'input': groupie_deck(g1(0, 5, 0, 3), gops(1, 0, 0, 1, 2),
+                          extra=' 1.0000E-05 1.0000E+00 1.0000E+02 1.0000E+04 1.0000E+06 2.0000E+07\n 1.0000E-05 1.0000E+00 1.0000E+06 2.0000E+00 2.0000E+07 1.0000E+00\n'),
+    'za': groupie_deck(g1(1, -16, 2, 0), gops(0, 1, 1, 0, 0), rng='     1 0  0999999 0  0\n'),
+    'nomf2': groupie_deck(g1(0, -13, 0, 0), gops(1, 0, 0, 1, 0), rng='     1 3  1  999999999\n'),
+    'ukaea': groupie_deck(g1(0, -19, 0, 0), gops(0, 0, 0, 1, 1)),
+    'gam': groupie_deck(g1(0, -8, 2, -1), gops(0, 0, 1, 2, 0)),
+    'def': None,
+    'bad': 'xx\n',
+    'ngbad': groupie_deck(g1(0, 25000, 0, 0), gops(0, 0, 0, 1, 1)),
+}
+
+DECKS = {'groupie': ('GROUPIE.INP', GROUPIE), 'spectra': ('SPECTRA.INP', SPECTRA), 'sixpak': ('SIXPAK.INP', SIXPAK), 'fixup': ('FIXUP.INP', FIXUP), 'legend': ('LEGEND.INP', LEGEND), 'linear': ('LINEAR.INP', LINEAR), 'dictin': ('DICTIN.INP', DICTIN),
          'activate': ('ACTIVATE.INP', DICTIN)}
 
 def link(case, name, src):

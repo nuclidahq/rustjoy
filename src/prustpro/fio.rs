@@ -138,10 +138,48 @@ pub fn runtime_error(unit: i32, path: &str, msg: &str) -> ! {
     std::panic::panic_any(RuntimeError(m));
 }
 
-/// Fortran STOP: flush everything and exit with status 0.
+/// The floating-point exception flags that are set (SSE MXCSR and the
+/// x87 status word, as libgfortran reads them): bit 0 invalid,
+/// 1 denormal, 2 divide by zero, 3 overflow, 4 underflow.
+#[cfg(target_arch = "x86_64")]
+fn fpe_flags() -> u32 {
+    let mut mxcsr: u32 = 0;
+    let mut sw: u16 = 0;
+    // SAFETY: stmxcsr and fnstsw only store the control/status words.
+    unsafe {
+        std::arch::asm!("stmxcsr [{}]", in(reg) &mut mxcsr, options(nostack));
+        std::arch::asm!("fnstsw [{}]", in(reg) &mut sw, options(nostack));
+    }
+    (mxcsr | sw as u32) & 0x1f
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+fn fpe_flags() -> u32 {
+    0
+}
+
+/// Fortran STOP: flush everything and exit with status 0. As libgfortran
+/// does, a note on standard error lists the floating-point exceptions
+/// that are signalling (all but inexact).
 pub fn stop(units: &mut Units) -> ! {
     units.close_all();
     flush_stdout();
+    let f = fpe_flags();
+    if f != 0 {
+        let mut s = String::from("Note: The following floating-point exceptions are signalling:");
+        for (bit, name) in [
+            (0, " IEEE_INVALID_FLAG"),
+            (2, " IEEE_DIVIDE_BY_ZERO"),
+            (3, " IEEE_OVERFLOW_FLAG"),
+            (4, " IEEE_UNDERFLOW_FLAG"),
+            (1, " IEEE_DENORMAL"),
+        ] {
+            if f & (1 << bit) != 0 {
+                s.push_str(name);
+            }
+        }
+        eprintln!("{s}");
+    }
     std::process::exit(0);
 }
 

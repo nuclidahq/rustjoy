@@ -17,6 +17,7 @@ mod endf2c;
 mod endfio;
 mod fio;
 mod fixup;
+mod groupie;
 mod legend;
 mod linear;
 mod merger;
@@ -38,6 +39,7 @@ const PROGRAMS: &[(&str, fn() -> !)] = &[
     ("activate", activate::run),
     ("legend", legend::run),
     ("fixup", fixup::run),
+    ("groupie", groupie::run),
     ("sixpak", sixpak::run),
     ("spectra", spectra::run),
 ];
