@@ -11,7 +11,9 @@
 mod file3;
 mod readers;
 mod rml;
+mod prefetch;
 mod sigma;
+mod sx;
 mod times;
 
 use super::endfio::{in9, incore10, out9, seterror, zaholm, Card, Endf, ErrorCom, InFile, OutFile, L};
@@ -347,6 +349,8 @@ pub struct Recent {
     // the other parts
     pub(crate) rd: readers::ReadSave,
     pub(crate) sg: sigma::SigmaSave,
+    pub(crate) sx: sx::Sx,
+    pub(crate) pfmap: std::collections::HashMap<u64, [f64; MAXNREACT + 1]>,
     pub(crate) rm: rml::Rml,
 }
 
@@ -528,6 +532,8 @@ impl Recent {
             miner2: 2,
             rd: readers::ReadSave::default(),
             sg: sigma::SigmaSave::default(),
+            sx: sx::Sx::default(),
+            pfmap: std::collections::HashMap::new(),
             rm: rml::Rml::new(),
         })
     }
@@ -1364,67 +1370,9 @@ impl Recent {
 
     /// `ERROK2`: the uncertainty at energy e.
     pub(crate) fn errok2(&mut self, e: f64) {
-        let ener3 = &self.ener3;
-        let er3 = &self.er3;
-        let maxer3 = self.maxer3;
-        if e <= ener3[1] {
-            self.ec.errxc3 = er3[1];
-            self.miner2 = 2;
-            return;
-        }
-        let mut now2 = self.miner2;
-        let mut found = false;
-        while now2 <= maxer3 {
-            if e < ener3[now2 as usize] {
-                found = true;
-                break;
-            }
-            if e == ener3[now2 as usize] {
-                self.ec.errxc3 = er3[now2 as usize];
-                self.miner2 = now2;
-                return;
-            }
-            now2 += 1;
-        }
-        if !found {
-            self.ec.errxc3 = er3[maxer3 as usize];
-            self.miner2 = maxer3;
-            return;
-        }
-        let mut now1 = now2 - 1;
-        if e == ener3[now1 as usize] {
-            self.ec.errxc3 = er3[now1 as usize];
-            self.miner2 = now1;
-            if self.miner2 <= 1 {
-                self.miner2 = 2;
-            }
-            return;
-        }
-        if !(e > ener3[now1 as usize]) {
-            let mut found = false;
-            now2 = 2;
-            while now2 <= maxer3 {
-                if e < ener3[now2 as usize] {
-                    found = true;
-                    break;
-                }
-                if e == ener3[now2 as usize] {
-                    self.ec.errxc3 = er3[now2 as usize];
-                    self.miner2 = now2;
-                    return;
-                }
-                now2 += 1;
-            }
-            if !found {
-                self.ec.errxc3 = er3[maxer3 as usize];
-                self.miner2 = maxer3;
-                return;
-            }
-            now1 = now2 - 1;
-        }
-        let (n2, n1) = (now2 as usize, now1 as usize);
-        self.ec.errxc3 = ((ener3[n2] - e) * er3[n1] + (e - ener3[n1]) * er3[n2]) / (ener3[n2] - ener3[n1]);
-        self.miner2 = now2;
+        let mut m = self.miner2;
+        self.ec.errxc3 = errok2_val(e, &self.ener3, &self.er3, self.maxer3, &mut m);
+        self.miner2 = m;
     }
 
     /// The first page of ETAB2/SIG2 as the record of WRITE(ISCR2) ETAB2X,SIG2X.
@@ -1516,6 +1464,7 @@ impl Recent {
         for ir in 1..=self.nreact as usize {
             self.nthres[ir] = if self.mtreact[ir] > 102 { 0 } else { 1 };
         }
+        self.build_sx();
         self.npoint = 0;
         self.kpoint = 0;
         let mut kptp1 = 1i32;
@@ -1560,9 +1509,16 @@ impl Recent {
                 }
             }
             let nreg = 1 + ir + 2 * iu;
+            self.sx.mode.clone_from(&self.mode);
             let node1 = self.nodlow[irange as usize] + 1;
             let node2 = self.nodhi[irange as usize];
+            let mut ra = self.start_prefetch(node1, node2);
             for knode in node1..=node2 {
+                if let Some(r) = ra.as_mut() {
+                    if let Some(m) = r.take((knode - node1) as usize) {
+                        self.pfmap = m;
+                    }
+                }
                 self.enodm = self.b[x_enode(knode - 1)];
                 self.widm = self.b[x_widnod(knode - 1)];
                 self.enodp = self.b[x_enode(knode)];
@@ -1770,6 +1726,8 @@ impl Recent {
                     }
                 }
             }
+            drop(ra);
+            self.pfmap.clear();
             // after the nodes of this range
             if irange >= nrange {
                 if self.kpoint >= self.npage {
@@ -1926,4 +1884,60 @@ fn read_2i11(r: &[u8]) -> Option<(i32, i32)> {
         crate::ffmt::read_i(&b).ok()
     };
     Some((g(0)?, g(11)?))
+}
+
+/// `ERROK2` as a function: the uncertainty at e (miner2: the saved search start).
+pub(crate) fn errok2_val(e: f64, ener3: &[f64], er3: &[f64], maxer3: i32, miner2: &mut i32) -> f64 {
+    if e <= ener3[1] {
+        *miner2 = 2;
+        return er3[1];
+    }
+    let mut now2 = *miner2;
+    let mut found = false;
+    while now2 <= maxer3 {
+        if e < ener3[now2 as usize] {
+            found = true;
+            break;
+        }
+        if e == ener3[now2 as usize] {
+            *miner2 = now2;
+            return er3[now2 as usize];
+        }
+        now2 += 1;
+    }
+    if !found {
+        *miner2 = maxer3;
+        return er3[maxer3 as usize];
+    }
+    let mut now1 = now2 - 1;
+    if e == ener3[now1 as usize] {
+        *miner2 = now1;
+        if *miner2 <= 1 {
+            *miner2 = 2;
+        }
+        return er3[now1 as usize];
+    }
+    if !(e > ener3[now1 as usize]) {
+        let mut found = false;
+        now2 = 2;
+        while now2 <= maxer3 {
+            if e < ener3[now2 as usize] {
+                found = true;
+                break;
+            }
+            if e == ener3[now2 as usize] {
+                *miner2 = now2;
+                return er3[now2 as usize];
+            }
+            now2 += 1;
+        }
+        if !found {
+            *miner2 = maxer3;
+            return er3[maxer3 as usize];
+        }
+        now1 = now2 - 1;
+    }
+    let (n2, n1) = (now2 as usize, now1 as usize);
+    *miner2 = now2;
+    ((ener3[n2] - e) * er3[n1] + (e - ener3[n1]) * er3[n2]) / (ener3[n2] - ener3[n1])
 }
