@@ -476,12 +476,141 @@ def mixer_cases(lin_dir, out):
         n += 1
     print(n, 'cases')
 
+def endf_float(f):
+    """An ENDF 11-column number (for example ' 9.223800+4')."""
+    t = f.replace(' ', '')
+    for k in range(len(t) - 1, 0, -1):
+        if t[k] in '+-' and t[k - 1] not in 'eE':
+            t = t[:k] + 'E' + t[k:]
+            break
+    return float(t)
+
+def endf_scan(p):
+    """ZA of the first material and the MT numbers of MF=3 and MF=23."""
+    za, mts = None, {3: [], 23: []}
+    with open(p, 'rb') as h:
+        for n, l in enumerate(h):
+            mf, mt = l[70:72].strip(), l[72:75].strip()
+            if not mf.isdigit() or not mt.isdigit():
+                continue
+            mf, mt = int(mf), int(mt)
+            if za is None and n > 0 and mt > 0:
+                za = int(endf_float(l[0:11].decode('latin-1')))
+            if mf in mts and mt > 0 and (not mts[mf] or mts[mf][-1] != mt):
+                mts[mf].append(mt)
+    return za, mts
+
+def vnum(x):
+    return '%11s' % x
+
+def vdeck(f, title, l4, l5, thick='', groups='', spec=''):
+    return '%s\n%s\nsecond title line %s\n%s\n%s\n%s%s%s' % (f, title, title, l4, l5, thick, groups, spec)
+
+def v4(za, mt, d, zr, mtr, dr, nth, ngr, nsp, out='1110'):
+    return '%6d%5d%s%6d%5d%s%6d%5d%5d %s' % (za, mt, vnum(d), zr, mtr, vnum(dr), nth, ngr, nsp, out)
+
+def v5(temp='', fn='', sn='', imflat=0):
+    return '%s%s%s%11d' % (vnum(temp), vnum(fn), vnum(sn), imflat)
+
+def vlist(vals):
+    out = ''
+    for i in range(0, len(vals), 6):
+        out += ''.join(vnum(v) for v in vals[i:i + 6]) + '\n'
+    return out
+
+VTHICK = ['0.0', '5.0000E-01', '1.0000E+00', '2.0000E+00', '5.0000E+00', '1.0000E+01']
+VTHICK31 = ['%.4E' % i for i in range(31)]
+
+def virgin_decks(za, mts):
+    """(name, deck text, all files?) for one file."""
+    mf = 3 if 1 in mts[3] else 23
+    if mf == 3:
+        tot = 1
+        rea = 102 if 102 in mts[3] else (mts[3][-1] if mts[3] else 1)
+    else:
+        tot = 501 if 501 in mts[23] else (mts[23][0] if mts[23] else 501)
+        rea = 522 if 522 in mts[23] else tot
+    F = 'ENDFB.IN'
+    th = vlist(VTHICK)
+    def d(nm, l4, l5, thick=th, groups='', spec='', every=True):
+        return (nm, vdeck(F, nm, l4, l5, thick, groups, spec), every)
+    r = [
+        d('std', v4(za, tot, '1.0000E+00', za, rea, '1.0000E+00', 6, 0, -1), v5()),
+        d('ref', v4(za, tot, '1.0000E+00', za, tot, '1.0000E+00', 31, 1, 2, '1000'), v5(imflat=1), vlist(VTHICK31),
+          vlist(['1.0000E+04', '1.0000E+06']), vlist(['1.0000E+04', '1.0000E+00', '1.0000E+06', '1.0000E+00'])),
+        d('overe', v4(za, tot, '2.0000E+00', za, rea, '1.0000E-01', 6, -1, -2, '1112'), v5(imflat=2)),
+        d('bbp', v4(za, tot, '1.0000E+00', za, rea, '5.0000E-01', 6, -6, -3, '1113'), v5('1.0000E+05', imflat=3)),
+        d('bbe', v4(za, tot, '1.0000E+00', za, rea, '5.0000E-01', 6, -10, -4, '1114'), v5('1.0000E+06', imflat=-4)),
+        d('sand', v4(za, tot, '7.8700E+00', za, rea, '1.0000E+00', 6, -13, -2, '0105'), v5('', '2.0000E+00', '3.0000E+00', 5)),
+        d('t616', v4(za, tot, '1.0000E+00', za, rea, '1.0000E+00', 6, -11, -1, '1016'), v5(imflat=-6)),
+        d('ukaea', v4(za, tot, '1.0000E+00', za, rea, '1.0000E+00', 6, -19, -2, '1110'), v5(imflat=7)),
+        d('cubic', v4(za, tot, '1.0000E+00', za, rea, '1.0000E+00', 6, -8, -1, '1111'), v5(imflat=-7)),
+        d('flux', v4(za, tot, '1.0000E+00', za, 0, '1.0000E+00', 6, -3, -1, '1111'), v5(imflat=-2)),
+        d('swap', v4(za, rea, '1.0000E+00', za, tot, '1.0000E+00', 6, -2, -2, '1110'), v5(imflat=-1)),
+        d('spec', v4(za, tot, '1.0000E+00', za, rea, '1.0000E+00', 6, 3, 7, '1116'), v5(imflat=-5),
+          groups=vlist(['1.0000E+03', '1.0000E+04', '1.0000E+05', '1.0000E+06']),
+          spec=vlist(['1.0000E+02', '1.0000E+00', '1.0000E+03', '2.0000E+00', '1.0000E+04', '3.0000E+00',
+                      '1.0000E+05', '2.0000E+00', '1.0000E+06', '1.0000E+00', '2.0000E+06', '5.0000E-01',
+                      '1.0000E+07', '1.0000E-01'])),
+        d('part', v4(za, tot, '1.0000E+00', za, rea, '1.0000E+00', 2, -14, 4, '1010'), v5(),
+          thick=vlist(['0.0', '1.0000E+03']),
+          spec=vlist(['1.0000E+03', '1.0000E+00', '1.0000E+04', '1.0000E+00', '1.0000E+05', '1.0000E+00', '1.0000E+06', '1.0000E+00'])),
+        d('thick', v4(za, tot, '1.0000E+01', za, rea, '1.0000E+01', 3, -7, -2, '1110'), v5(imflat=4),
+          thick=vlist(['1.0000E+02', '1.0000E+03', '1.0000E+04'])),
+        d('kmo2', v4(za, tot, '1.0000E+00', za, rea, '1.0000E+00', 6, -9, -1, '0002'), v5('', '', '1.0000E+30')),
+        d('kmo2s', v4(za, tot, '1.0000E+00', za, rea, '1.0000E+00', 6, -9, -1, '0002'), v5('', '', '1.0000E-30')),
+        d('nan', v4(za, tot, '1.0000E+00', za, rea, '1.0000E+00', 1, -1, -1, '1113'), v5(imflat=3), thick=vlist(['0.0'])),
+        d('opts', v4(za, tot, '1.0000E+00', za, rea, '1.0000E+00', 6, -4, -1, '9919'), v5('', '-1.0000E+00', '0.0', 9)),
+        # error and edge cases: only for a few files
+        d('zamiss', v4(za, tot, '1.0000E+00', 99999, rea, '1.0000E+00', 6, 0, -1), v5(), every=False),
+        d('mtmiss', v4(za, 999, '1.0000E+00', za, rea, '1.0000E+00', 6, 0, -1), v5(), every=False),
+        d('last', v4(za, tot, '1.0000E+00', za, rea, '1.0000E+00', 6, 0, 0), v5(), every=False),
+        d('trans', v4(za, tot, '1.0000E+00', za, rea, '1.0000E+00', 6, 0, -5), v5(), every=False),
+        d('nth0', v4(za, tot, '1.0000E+00', za, rea, '1.0000E+00', 0, 0, -1), v5(), thick='', every=False),
+        d('badth', v4(za, tot, '1.0000E+00', za, rea, '1.0000E+00', 7, 0, -1), v5(),
+          thick=vlist(['0.0', '1.0000E+00', '1.0000E+00', '2.0000E+00', '3.0000E+00', '2.5000E+00', '4.0000E+00']), every=False),
+        d('badgr', v4(za, tot, '1.0000E+00', za, rea, '1.0000E+00', 6, 3, -1), v5(),
+          groups=vlist(['1.0000E+03', '1.0000E+05', '1.0000E+04', '1.0000E+06']), every=False),
+        d('badpar', v4(za, tot, '0.0', za, rea, '1.0000E+00', 6, -20, 1), v5(), every=False),
+        d('bbt0', v4(za, tot, '1.0000E+00', za, rea, '1.0000E+00', 6, 0, -3), v5(), every=False),
+        d('nover', v4(za, tot, '1.0000E+00', za, rea, '1.0000E+00', 6, 1, 2), v5(),
+          groups=vlist(['1.0000E+03', '1.0000E+04']), spec=vlist(['1.0000E+05', '1.0000E+00', '1.0000E+06', '1.0000E+00']), every=False),
+        ('nofile', vdeck('NOFILE', 'x', v4(za, tot, '1.0', za, rea, '1.0', 6, 0, -1), v5(), th), False),
+        ('blank', vdeck('', 'blank', v4(za, tot, '1.0', za, rea, '1.0', 6, 0, -1), v5(), th), False),
+        ('eof', 'ENDFB.IN\n', False),
+        ('eof2', 'ENDFB.IN\ntitle\ntitle\n', False),
+        ('noinp', None, False),
+        ('badint', 'ENDFB.IN\nt\nt\n  x\n', False),
+    ]
+    return r
+
+def virgin_cases(endf_dir, out):
+    """VIRGIN: decks made for the ZA and MTs of each file."""
+    files = endf_files(endf_dir)
+    n = 0
+    for i, f in enumerate(files):
+        za, mts = endf_scan(os.path.join(endf_dir, f))
+        if za is None or (not mts[3] and not mts[23]):
+            continue
+        for name, text, every in virgin_decks(za, mts):
+            if not every and i % 10 != 0:
+                continue
+            case = os.path.join(out, 'virgin', '%s-%s' % (name, f))
+            os.makedirs(case, exist_ok=True)
+            link(case, 'ENDFB.IN', os.path.join(endf_dir, f))
+            if text is not None:
+                write(case, 'VIRGIN.INP', text)
+            n += 1
+    print(n, 'cases')
+
 MTDAT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'MT.DAT')
 
 def main():
     prog, endf_dir, out = sys.argv[1], sys.argv[2], sys.argv[3]
     if prog == 'mixer':
         return mixer_cases(endf_dir, out)
+    if prog == 'virgin':
+        return virgin_cases(endf_dir, out)
     if prog == 'convert':
         return convert_cases(endf_dir, out)
     if prog == 'relabel':

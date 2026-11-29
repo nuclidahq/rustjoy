@@ -4284,36 +4284,41 @@ impl G {
     // GROPE: built-in group structures; returns NGROUP
 
     fn grope(&mut self, iwant: i32) -> usize {
-        if !(0..=19).contains(&iwant) {
-            return 0;
-        }
-        let copy = |e: &mut Vec<f64>, t: &[f64]| {
-            e[1..=t.len()].copy_from_slice(t);
-            t.len() - 1
-        };
-        let e = &mut self.egroup;
-        match iwant + 1 {
-            1 => copy(e, &TART),
-            2 => copy(e, &ORNLA),
-            3 => copy(e, &ORNLB),
-            4 => copy(e, &ORNLC),
-            5 => sand2gen(e, 1.0e-4, 1.8e+7),
-            6 => sand2gen(e, 1.0e-4, 2.0e+7),
-            7 => copy(e, &WIMS),
-            8 => copy(e, &GAMI),
-            9 => copy(e, &GAMII),
-            10 => copy(e, &XMUFT),
-            11 => copy(e, &ABBN),
-            12 => tartgen(e, 2.0e+7),
-            13 => tartgen(e, 1.0e+9),
-            14 => sand2gen(e, 1.0e-5, 1.8e+7),
-            15 => sand2gen(e, 1.0e-5, 2.0e+7),
-            16 => tartgen(e, 2.0e+8),
-            17 => sand2gen(e, 1.0e-5, 6.0e+7),
-            18 => sand2gen(e, 1.0e-5, 1.5e+8),
-            19 => sand2gen(e, 1.0e-5, 2.0e+8),
-            _ => ukaeagen(e, 1.0e+9),
-        }
+        grope(&mut self.egroup, iwant)
+    }
+}
+
+/// `GROPE`: one of the built-in group structures into E(1...); returns
+/// NGROUP (0 if IWANT is not 0 to 19). VIRGIN uses it too.
+pub(crate) fn grope(e: &mut [f64], iwant: i32) -> usize {
+    if !(0..=19).contains(&iwant) {
+        return 0;
+    }
+    let copy = |e: &mut [f64], t: &[f64]| {
+        e[1..=t.len()].copy_from_slice(t);
+        t.len() - 1
+    };
+    match iwant + 1 {
+        1 => copy(e, &TART),
+        2 => copy(e, &ORNLA),
+        3 => copy(e, &ORNLB),
+        4 => copy(e, &ORNLC),
+        5 => sand2gen(e, 1.0e-4, 1.8e+7),
+        6 => sand2gen(e, 1.0e-4, 2.0e+7),
+        7 => copy(e, &WIMS),
+        8 => copy(e, &GAMI),
+        9 => copy(e, &GAMII),
+        10 => copy(e, &XMUFT),
+        11 => copy(e, &ABBN),
+        12 => tartgen(e, 2.0e+7),
+        13 => tartgen(e, 1.0e+9),
+        14 => sand2gen(e, 1.0e-5, 1.8e+7),
+        15 => sand2gen(e, 1.0e-5, 2.0e+7),
+        16 => tartgen(e, 2.0e+8),
+        17 => sand2gen(e, 1.0e-5, 6.0e+7),
+        18 => sand2gen(e, 1.0e-5, 1.5e+8),
+        19 => sand2gen(e, 1.0e-5, 2.0e+8),
+        _ => ukaeagen(e, 1.0e+9),
     }
 }
 
