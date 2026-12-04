@@ -544,7 +544,25 @@ pub fn fv(v: &mut [f64]) -> F<'_> {
     F(v)
 }
 
+/// The number of threads that the `rustjoy` command uses for the work that
+/// runs ahead in parallel (`Ctx::threads`): the environment variable
+/// `NJOY_THREADS` if set (1 turns it off), else the number of CPUs. The
+/// output does not depend on it.
+pub fn threads_from_env() -> usize {
+    if let Ok(v) = std::env::var("NJOY_THREADS") {
+        if let Ok(n) = v.trim().parse::<usize>() {
+            return n.max(1);
+        }
+    }
+    default_threads()
+}
+
 pub use crate::prefetch::threads;
+
+/// The number of CPUs (1 if not known).
+pub fn default_threads() -> usize {
+    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1)
+}
 
 /// `NJOY_PF_STATS` set: print prefetch hit/miss counts to standard error.
 pub fn pf_stats() -> bool {
