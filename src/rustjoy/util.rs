@@ -230,17 +230,34 @@ struct Tm {
     tm_zone: *const u8,
 }
 
+#[cfg(not(windows))]
 extern "C" {
     fn time(t: *mut i64) -> i64;
     fn localtime_r(t: *const i64, tm: *mut Tm) -> *mut Tm;
 }
 
+// The Windows C runtime has no localtime_r; its struct tm is the first nine
+// fields of Tm.
+#[cfg(windows)]
+extern "C" {
+    fn _time64(t: *mut i64) -> i64;
+    fn _localtime64_s(tm: *mut Tm, t: *const i64) -> i32;
+}
+
 fn now_tm() -> Tm {
     unsafe {
         let mut t: i64 = 0;
-        time(&mut t);
         let mut tm: Tm = std::mem::zeroed();
-        localtime_r(&t, &mut tm);
+        #[cfg(not(windows))]
+        {
+            time(&mut t);
+            localtime_r(&t, &mut tm);
+        }
+        #[cfg(windows)]
+        {
+            _time64(&mut t);
+            _localtime64_s(&mut tm, &t);
+        }
         tm
     }
 }
@@ -272,7 +289,18 @@ pub fn wclock() -> String {
 }
 
 extern "C" {
-    fn clock() -> i64;
+    fn clock() -> std::os::raw::c_long;
+}
+
+/// CLOCKS_PER_SEC: 1000000 in POSIX, 1000 in the Windows C runtime.
+#[cfg(not(windows))]
+const CLOCKS_PER_SEC: f64 = 1.0e6;
+#[cfg(windows)]
+const CLOCKS_PER_SEC: f64 = 1.0e3;
+
+/// `clock()` in seconds.
+fn clock_seconds() -> f64 {
+    (unsafe { clock() }) as f64 / CLOCKS_PER_SEC
 }
 
 impl Ctx {
@@ -317,8 +345,7 @@ impl Ctx {
 
     /// `timer`: processor time in seconds.
     pub fn timer(&self) -> f64 {
-        let c = unsafe { clock() };
-        c as f64 / 1.0e6
+        clock_seconds()
     }
 
     pub fn repoz(&mut self, ntape: i32) {
