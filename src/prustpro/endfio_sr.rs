@@ -1059,9 +1059,11 @@ pub struct Maxie {
 /// The CPU time of the process (s), as ETIME's user + system.
 fn cpu_time() -> f32 {
     extern "C" {
-        fn clock() -> i64;
+        fn clock() -> std::os::raw::c_long;
     }
-    (unsafe { clock() } as f64 / 1.0e6) as f32
+    // CLOCKS_PER_SEC: 1000000 in POSIX, 1000 in the Windows C runtime
+    let per_sec = if cfg!(windows) { 1.0e3 } else { 1.0e6 };
+    (unsafe { clock() } as f64 / per_sec) as f32
 }
 
 impl Endf {

@@ -1,0 +1,137 @@
+# Build release binaries (rustjoy and prustpro) when a version tag is
+# pushed, and attach them to a GitHub release for that tag.
+#
+#   git tag v0.1.0 && git push origin v0.1.0
+#
+# The tag must match the version in Cargo.toml (v + version).
+# A pull request that changes this file, or a run started by hand (Actions
+# tab, "Release", "Run workflow"), builds and tests the binaries but does
+# not publish a release.
+# Linux builds link the system glibc (the port calls its libm on purpose,
+# as NJOY2016 does), so they need a glibc at least as new as the runner's.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: [".github/workflows/release.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Release binaries: no debug info, symbols stripped. The other release
+  # profile settings (opt-level, overflow checks) stay as in Cargo.toml.
+  CARGO_PROFILE_RELEASE_DEBUG: "0"
+  CARGO_PROFILE_RELEASE_STRIP: symbols
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      name: ${{ steps.v.outputs.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        name: Release name (the tag must match the Cargo.toml version)
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+              echo "Tag $GITHUB_REF_NAME does not match Cargo.toml version $VERSION"
+              exit 1
+            fi
+            echo "name=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=v$VERSION-dev-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: version
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-24.04
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+          - target: aarch64-apple-darwin
+            os: macos-15
+          - target: x86_64-apple-darwin
+            os: macos-15-intel
+          - target: x86_64-pc-windows-msvc
+            os: windows-2025
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      NAME: rustjoy-${{ needs.version.outputs.name }}-${{ matrix.target }}
+      BIN: target/${{ matrix.target }}/release
+      EXE: ${{ contains(matrix.target, 'windows') && '.exe' || '' }}
+    steps:
+      # keep the ENDF files and decks byte for byte (no CRLF on Windows)
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+          rustup default stable
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }} --bin rustjoy --bin prustpro
+      - name: Smoke test (example h2-reconr)
+        run: |
+          mkdir smoke
+          cp examples/h2-reconr/input smoke/
+          cp examples/endf/n-001_H_002-ENDF8.0.endf smoke/tape20
+          cd smoke
+          "../$BIN/rustjoy$EXE" < input
+          test -s output && test -s tape100
+          tail -5 output
+      - name: Package
+        run: |
+          mkdir "$NAME"
+          cp "$BIN/rustjoy$EXE" "$BIN/prustpro$EXE" README.md LICENSE LICENSE-NJOY2016 "$NAME/"
+          if [ -n "$EXE" ]; then
+            7z a -tzip "$NAME.zip" "$NAME" > /dev/null
+            ARCHIVE=$NAME.zip
+          else
+            tar -czf "$NAME.tar.gz" "$NAME"
+            ARCHIVE=$NAME.tar.gz
+          fi
+          if command -v sha256sum > /dev/null; then sha256sum "$ARCHIVE"; else shasum -a 256 "$ARCHIVE"; fi > "$ARCHIVE.sha256"
+          cat "$ARCHIVE.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustjoy-${{ matrix.target }}
+          path: |
+            rustjoy-*.tar.gz*
+            rustjoy-*.zip*
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create the release and attach the binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l dist
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes \
+            --verify-tag
