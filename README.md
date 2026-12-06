@@ -517,7 +517,6 @@ versions), which is why synthetic data was needed to test them at all.
 | gfortran runtime | `src/rustjoy/fio.rs`, `src/common/ffmt.rs`, `src/rustjoy/fmath.rs` | sequential units, formatted I/O, `__powidf2`, libm calls |
 | — | `src/rustjoy/tape.rs` | tapes in memory (`Tape`, `TapeStore`); `main.rs` reads and writes the `tapeNN` files |
 | — | `src/rustjoy/deck.rs` | library API: `run_module` (one module on tapes in memory, new state for each call) and `DeckState` (the state of a deck, used by `main.rs`) |
-| gfortran runtime | `src/rustjoy/fio.rs`, `src/rustjoy/ffmt.rs`, `src/rustjoy/fmath.rs` | sequential units, formatted I/O, `__powidf2`, libm calls |
 | — | `src/rustjoy/api.rs`, `python/` | typed module functions (`reconr`, `broadr`, ...) in Rust and Python |
 
 Not ported (unreachable from RECONR):
@@ -555,7 +554,7 @@ use all 14 ported modules, and tells how to run them.
 ## Python
 
 `python/` is a Python package (PyO3 and maturin) with the typed module
-functions of `src/api.rs`: tapes in, tapes out, no files. A module runs
+functions of `src/rustjoy/api.rs`: tapes in, tapes out, no files. A module runs
 without the GIL, so Python threads can run modules at the same time. The
 output is byte for byte the same as the `rustjoy` command.
 

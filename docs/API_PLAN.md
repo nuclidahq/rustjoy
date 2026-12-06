@@ -32,9 +32,9 @@ Rules:
 
 ## What we know before we start
 
-* Only the NJOY modules are in this plan. The PREPRO ports (`src/prepro`)
+* Only the NJOY modules are in this plan. The PREPRO ports (`src/prustpro`)
   are not.
-* Global state in `src/` (not `src/prepro`): only values that do not change
+* Global state in `src/rustjoy/`: only values that do not change
   the results: the `fmath.rs` function pointer, the `OnceLock` constant
   tables (`util.rs`, `mathm.rs`), the prefetch panic hook and the
   `NJOY_PF_STATS` debug switch. Since step 3 the thread count is
@@ -91,7 +91,7 @@ with all tests passing and a local commit.
 
 ### [x] 2. `Tape` type and file-free I/O (medium; exact work)
 
-* `src/tape.rs`: `Tape { mode: Text | Binary, records }`, with
+* `src/rustjoy/tape.rs`: `Tape { mode: Text | Binary, records }`, with
   `from_file`, `from_bytes`, `to_bytes`, `to_file`. The bytes on disk are
   the same as now (gfortran record markers for binary tapes).
 * `fio::Io` gets its tapes from a map (unit -> `Tape`) and returns the tapes
@@ -208,7 +208,7 @@ different tapes). Its split run gave the same tapes, so it is not affected.
 
 ### Step 2 (done)
 
-* `src/tape.rs`: `Tape { mode, records }` and `TapeStore`. The records are
+* `src/rustjoy/tape.rs`: `Tape { mode, records }` and `TapeStore`. The records are
   an `Arc<Vec<Vec<u8>>>`; a unit copies them only when it changes them, so
   an input tape is never changed.
 * The store is keyed by **file name** (`tape20`, `fort.7`), not by unit
@@ -240,7 +240,7 @@ different tapes). Its split run gave the same tapes, so it is not affected.
 
 ### Step 3 (done)
 
-* `src/deck.rs`: `run_module(name, cards, tapes, &Options) -> Output`,
+* `src/rustjoy/deck.rs`: `run_module(name, cards, tapes, &Options) -> Output`,
   `Options { threads }` (default: the number of CPUs) and
   `Output { tapes, listing, terminal }`. `tapes` in and out are by file
   name (`"tape20"` -> `Tape`); `Output::tapes` holds only the tapes that
@@ -259,7 +259,7 @@ different tapes). Its split run gave the same tapes, so it is not affected.
 * Threads: `Ctx::threads` replaces `util::threads()` in reconr, broadr,
   thermr, purr and leapr. The command sets it from `NJOY_THREADS`
   (`util::threads_from_env`). `util::threads()` stays only for
-  `src/prepro`.
+  `src/prustpro`.
 * An error still unwinds out of `run_module` with `fio::Exit` (step 4).
 * `tests/api.rs`: the `sn119-heatr` deck run module by module through the
   API gives the reference tapes of NJOY2016; the same call twice gives the
@@ -298,7 +298,7 @@ different tapes). Its split run gave the same tapes, so it is not affected.
 
 ### Step 5 (done)
 
-* `src/api.rs`: `to_binary`, `to_text`, `select_materials` (moder),
+* `src/rustjoy/api.rs`: `to_binary`, `to_text`, `select_materials` (moder),
   `reconr`, `broadr` and `unresr`. Each takes the input tapes, an options
   struct and `&deck::Options`, and returns
   `Result<TapeOutput, NjoyError>`; `TapeOutput { tape, listing, terminal }`.
@@ -315,7 +315,7 @@ different tapes). Its split run gave the same tapes, so it is not affected.
 * Reals are written with `{:e}` (the shortest text that reads back as the
   same `f64`); strings in quotes, a quote two times. Lists: 5 values on a
   line.
-* Tests: `src/api.rs` (reals read back the same; card text), and
+* Tests: `src/rustjoy/api.rs` (reals read back the same; card text), and
   `tests/api_typed.rs`: each function against a one-module deck through
   the `rustjoy` command (same tape, and the function listing is part of
   the deck listing); the `pu241-unresr` example as function calls gives
@@ -325,7 +325,7 @@ different tapes). Its split run gave the same tapes, so it is not affected.
 
 ### Step 6 (done)
 
-* `src/api.rs`: `heatr(endf, pendf, &HeatrOpts, &Options)` returns
+* `src/rustjoy/api.rs`: `heatr(endf, pendf, &HeatrOpts, &Options)` returns
   `HeatrOutput { tape, plot, listing, terminal }`; `plot` is the `nplot`
   tape (unit 23, text) when `HeatrOpts::plot` is set. `HeatrOpts`: `mat`,
   `partial_kermas`, `q_values` (MT, Q), `ntemp`, `local`, `iprint`, `ed`,
@@ -344,7 +344,7 @@ different tapes). Its split run gave the same tapes, so it is not affected.
 * Checked: `cargo test --release` passes.
 * For step 7 (Python): the functions to wrap are `to_binary`, `to_text`,
   `select_materials`, `reconr`, `broadr`, `unresr`, `heatr` and `gaspr`
-  in `src/api.rs`; the error is `deck::NjoyError`. The nis test in
+  in `src/rustjoy/api.rs`; the error is `deck::NjoyError`. The nis test in
   `tests/api_typed.rs` shows the call order.
 
 ### Step 7 (done)
@@ -366,7 +366,7 @@ different tapes). Its split run gave the same tapes, so it is not affected.
   `gaspr`. The options are keyword-only, with the field names of the Rust
   options structs; a mode is a string. Each function takes `threads=`
   (None: the number of CPUs). `heatr(..., plot=True)` returns the tuple
-  (PENDF tape, plot tape). The checks that `src/api.rs` makes with
+  (PENDF tape, plot tape). The checks that `src/rustjoy/api.rs` makes with
   `assert` are a `ValueError` in Python (before the run).
 * `NjoyError` (an `Exception`): `module`, `message`, `exit_code`,
   `listing`, `terminal`, `tapes` (a dict of `Tape`).
@@ -383,13 +383,13 @@ different tapes). Its split run gave the same tapes, so it is not affected.
 * Checked: `cargo test --release` passes; pytest passes with
   `maturin develop` and with the built wheel. The CI workflow runs for the
   first time on the PR.
-* For step 8: add each new function to `src/api.rs`, to
+* For step 8: add each new function to `src/rustjoy/api.rs`, to
   `python/src/lib.rs` (keyword arguments, `ValueError` for the asserts),
   to `python/rustjoy.pyi` and to the tests (Rust and Python).
 
 ### Step 8a (done)
 
-* `src/api.rs`: `thermr(thermal: Option<&Tape>, pendf, &ThermrOpts, ..)`
+* `src/rustjoy/api.rs`: `thermr(thermal: Option<&Tape>, pendf, &ThermrOpts, ..)`
   (the thermal tape on unit 20, or unit 0 for a free gas; the PENDF tape
   on 21; out 22), `purr(endf, pendf, &PurrOpts, ..)`, `leapr(&LeaprOpts,
   ..)` (no input tape; out 20), `mixr(tapes, &MixrOpts, ..)` (one (MAT,
@@ -430,7 +430,7 @@ different tapes). Its split run gave the same tapes, so it is not affected.
 
 ### Step 8b (done)
 
-* `src/api.rs`: `gaminr(endf, pendf, &GaminrOpts, ..)` (out 22; one or more
+* `src/rustjoy/api.rs`: `gaminr(endf, pendf, &GaminrOpts, ..)` (out 22; one or more
   materials, each with the same reaction list; `auto` (default true)
   adds the card `-1/`, all the standard reactions), `groupr(endf, pendf,
   &GrouprOpts, ..)` (one material; out 22; the reaction list (MF, MT or
