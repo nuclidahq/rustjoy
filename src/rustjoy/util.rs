@@ -304,7 +304,8 @@ fn clock_seconds() -> f64 {
 }
 
 impl Ctx {
-    /// `error`: print message and `stop 77`.
+    /// `error`: print message and `stop 77` (an unwind with
+    /// `fio::Exit { code: 77 }`).
     pub fn error(&mut self, from: &str, mess1: &str, mess2: &str) -> ! {
         if self.io.quiet {
             // worker thread: give up this value; the main program computes
@@ -324,9 +325,14 @@ impl Ctx {
             self.io.se(&format!("{}{}", " ".repeat(22), m2));
         }
         self.io.se(" ");
-        self.io.flush_all();
-        eprintln!("STOP 77");
-        std::process::exit(77);
+        // the program that runs the deck saves the units and the listing,
+        // then writes the message and exits with the code
+        let reason = if m2.is_empty() {
+            format!("***error in {}***{}", from, m1)
+        } else {
+            format!("***error in {}***{} {}", from, m1, m2.trim_start())
+        };
+        std::panic::resume_unwind(Box::new(crate::fio::Exit { code: 77, message: "STOP 77".to_string(), reason }));
     }
 
     /// `mess`: print a message and continue.
@@ -392,7 +398,7 @@ impl Ctx {
         } else if new != 1 {
             self.io.open(nun, formatted, Status::Old, Some(&fname));
         } else {
-            let _ = std::fs::remove_file(&fname);
+            self.io.tapes.remove(&fname);
             self.io.open(nun, formatted, Status::New, Some(&fname));
         }
     }
@@ -543,7 +549,25 @@ pub fn fv(v: &mut [f64]) -> F<'_> {
     F(v)
 }
 
+/// The number of threads that the `rustjoy` command uses for the work that
+/// runs ahead in parallel (`Ctx::threads`): the environment variable
+/// `NJOY_THREADS` if set (1 turns it off), else the number of CPUs. The
+/// output does not depend on it.
+pub fn threads_from_env() -> usize {
+    if let Ok(v) = std::env::var("NJOY_THREADS") {
+        if let Ok(n) = v.trim().parse::<usize>() {
+            return n.max(1);
+        }
+    }
+    default_threads()
+}
+
 pub use crate::prefetch::threads;
+
+/// The number of CPUs (1 if not known).
+pub fn default_threads() -> usize {
+    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1)
+}
 
 /// `NJOY_PF_STATS` set: print prefetch hit/miss counts to standard error.
 pub fn pf_stats() -> bool {

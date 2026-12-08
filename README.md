@@ -512,9 +512,12 @@ versions), which is why synthetic data was needed to test them at all.
 | `powr.f90` (4,902 lines) | `src/rustjoy/powr/` (`mod.rs`: main routine and the fast library; `therm.rs`; `cpm.rs` and `cpm4.rs`: the CPM library) | all routines |
 | `mathm.f90` | `src/rustjoy/mathm.rs` | `erfc` with `csevl` and `initds` (SLATEC), `legndr` |
 | `endf.f90` (`skip6`, `intgio`) | `src/rustjoy/endf.rs` | added for HEATR and MODER |
-| `main.f90` | `src/rustjoy/main.rs` | banner and module loop (`moder`, `reconr`, `broadr`, `heatr`, `thermr`, `unresr`, `gaspr`, `purr`, `leapr`, `mixr`, `resxsr`, `dtfr`, `gaminr`, `groupr`, `powr`) |
+| `main.f90` | `src/rustjoy/main.rs`, `src/rustjoy/deck.rs` | banner and module loop (`moder`, `reconr`, `broadr`, `heatr`, `thermr`, `unresr`, `gaspr`, `purr`, `leapr`, `mixr`, `resxsr`, `dtfr`, `gaminr`, `groupr`, `powr`) |
 | — | `src/rustjoy/prefetch.rs` | worker threads for the parallel prefetch (no Fortran equivalent) |
 | gfortran runtime | `src/rustjoy/fio.rs`, `src/common/ffmt.rs`, `src/rustjoy/fmath.rs` | sequential units, formatted I/O, `__powidf2`, libm calls |
+| — | `src/rustjoy/tape.rs` | tapes in memory (`Tape`, `TapeStore`); `main.rs` reads and writes the `tapeNN` files |
+| — | `src/rustjoy/deck.rs` | library API: `run_module` (one module on tapes in memory, new state for each call) and `DeckState` (the state of a deck, used by `main.rs`) |
+| — | `src/rustjoy/api.rs`, `python/` | typed module functions (`reconr`, `broadr`, ...) in Rust and Python |
 
 Not ported (unreachable from RECONR):
 
@@ -547,6 +550,37 @@ CPUs; 1 turns them off). The output is the same for any value.
 
 [`examples/`](examples) has 11 input decks with their ENDF files, which
 use all 14 ported modules, and tells how to run them.
+
+## Python
+
+`python/` is a Python package (PyO3 and maturin) with the typed module
+functions of `src/rustjoy/api.rs`: tapes in, tapes out, no files. A module runs
+without the GIL, so Python threads can run modules at the same time. The
+output is byte for byte the same as the `rustjoy` command.
+
+```bash
+cd python
+pip install maturin
+maturin develop --release   # in a virtualenv
+```
+
+```python
+import rustjoy
+endf  = rustjoy.to_binary(rustjoy.Tape.from_file("n-050_Sn_119-ENDF8.0.endf"))
+pendf = rustjoy.reconr(endf, mat=5046, err=0.001)
+pendf = rustjoy.broadr(endf, pendf, mat=5046, temperatures=[293.6], errthn=0.001)
+pendf, plot = rustjoy.heatr(endf, pendf, mat=5046, partial_kermas=[302, 402], plot=True)
+rustjoy.to_text(pendf).to_file("tape35")
+print(pendf.listing)
+```
+
+Functions: `to_binary`, `to_text`, `select_materials`, `reconr`,
+`broadr`, `unresr`, `heatr`, `gaspr`, `thermr`, `purr`, `leapr`, `mixr`,
+`resxsr`, `gaminr`, `groupr`, `dtfr` and `powr` (see
+`python/rustjoy.pyi`). An
+error in a module raises `rustjoy.NjoyError` (with `module`, `message`,
+`exit_code`, `listing`, `terminal` and `tapes`). Tests:
+`python -m pytest python/tests`.
 
 ## Tests
 
@@ -591,6 +625,9 @@ NJOY=/path/to/njoy RUSTJOY_LIVE_ONLY=1 cargo test --release --test examples
   so it runs once a week, or by hand from the Actions tab (you can give a
   list of modules). The script also runs locally:
   `tools/ci_module.sh thermr /path/to/njoy2016 /new/work/dir`.
+* `.github/workflows/python.yml` builds the Python wheels for Linux
+  x86-64 and macOS arm64, runs the Python tests with each wheel and keeps
+  the wheels as workflow artifacts.
 
 The debug build (`cargo test`) gives the same results, but it is about
 six times slower. After a test passes, its work directory in `target/tmp` is
