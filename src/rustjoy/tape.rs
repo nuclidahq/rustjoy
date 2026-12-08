@@ -83,6 +83,12 @@ impl Tape {
                 while off + 4 <= bytes.len() {
                     let n = i32::from_le_bytes(bytes[off..off + 4].try_into().unwrap());
                     let n = n.unsigned_abs() as usize;
+                    // a record that goes past the end of the bytes (a
+                    // damaged or short file) is left out, with all that
+                    // follows it: a read there finds the end of the file
+                    if n > bytes.len() - off - 4 {
+                        break;
+                    }
                     let rec = bytes[off + 4..off + 4 + n].to_vec();
                     recs.push(rec);
                     off += 8 + n;
@@ -272,6 +278,15 @@ mod tests {
         let t = Tape::from_records(Mode::Text, vec![b"abc".to_vec(), b"".to_vec(), b" x ".to_vec()]);
         assert_eq!(t.to_bytes(), b"abc\n\n x \n");
         assert_eq!(Tape::from_bytes(Mode::Text, &t.to_bytes()), t);
+    }
+
+    #[test]
+    fn short_binary_bytes_do_not_panic() {
+        let good = Tape::from_records(Mode::Binary, vec![vec![7; 3]]).to_bytes();
+        let mut b = good.clone();
+        b.extend_from_slice(&[100, 0, 0, 0, 1, 2, 3]);
+        assert_eq!(Tape::from_bytes(Mode::Binary, &b).records.len(), 1);
+        assert_eq!(Tape::from_bytes(Mode::Binary, &b"\xff\xff\xff\x7fabc"[..]).records.len(), 0);
     }
 
     #[test]
