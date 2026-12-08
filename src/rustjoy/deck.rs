@@ -24,9 +24,10 @@ use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
 use crate::endf::Ctx;
 use crate::fio::{Exit, Io};
+use crate::samm::Samm;
 use crate::tape::{Tape, TapeStore};
 use crate::{
-    broadr, dtfr, ffmt, gaminr, gaspr, groupr, heatr, leapr, mixr, moder, powr, purr, reconr, resxsr, thermr,
+    broadr, dtfr, errorr, ffmt, gaminr, gaspr, groupr, heatr, leapr, mixr, moder, powr, purr, reconr, resxsr, thermr,
     unresr, util,
 };
 
@@ -152,6 +153,10 @@ pub struct DeckState {
     gaminr: gaminr::Gaminr,
     groupr: groupr::Groupr,
     powr: powr::Powr,
+    errorr: errorr::Errorr,
+    /// The `samm` module of NJOY2016, shared by RECONR and ERRORR: it is
+    /// put in the module while the module runs.
+    samm: Samm,
 }
 
 impl DeckState {
@@ -176,6 +181,8 @@ impl DeckState {
             gaminr: gaminr::Gaminr::new(),
             groupr: groupr::Groupr::new(),
             powr: powr::Powr::new(),
+            errorr: errorr::Errorr::new(),
+            samm: Samm::default(),
         }
     }
 
@@ -189,7 +196,11 @@ impl DeckState {
     fn run(&mut self, name: &str) {
         let c = &mut self.ctx;
         match name {
-            "reconr" => self.reconr.reconr(c),
+            "reconr" => {
+                std::mem::swap(&mut self.reconr.samm, &mut self.samm);
+                self.reconr.reconr(c);
+                std::mem::swap(&mut self.reconr.samm, &mut self.samm);
+            }
             "broadr" => self.broadr.broadr(c),
             "heatr" => self.heatr.heatr(c),
             "moder" => self.moder.moder(c),
@@ -204,6 +215,11 @@ impl DeckState {
             "groupr" => self.groupr.groupr(c),
             "powr" => self.powr.powr(c),
             "gaminr" => self.gaminr.gaminr(c),
+            "errorr" => {
+                std::mem::swap(&mut self.errorr.samm, &mut self.samm);
+                self.errorr.errorr(c);
+                std::mem::swap(&mut self.errorr.samm, &mut self.samm);
+            }
             "--" => {}
             _ => {
                 let strng = format!("illegal module name---{}", ffmt::a(name, 6));

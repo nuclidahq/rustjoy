@@ -3,6 +3,7 @@ pub mod api;
 pub mod broadr;
 pub mod deck;
 pub mod dtfr;
+pub mod errorr;
 pub mod gaminr;
 pub mod endf;
 pub mod farr;
