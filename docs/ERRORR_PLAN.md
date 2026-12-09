@@ -1,6 +1,6 @@
 # Plan: port ERRORR
 
-Status: steps 1 and 2 done; step 3 is next.
+Status: steps 1 to 3 done; step 4 is next.
 
 ## Goal
 
@@ -174,3 +174,32 @@ Fortran behavior that the port keeps:
   keeps its value between calls (as gfortran `-O0` does in practice). The
   two "mt 37 not found" messages in 15_2, 16_1 and 17_1 agree with this.
   Step 3 confirms it on the output tape.
+
+### Step 3 (MF33 and MF31 covariances, and the output tape)
+
+New files: `errorr/covcal.rs` (`covcal`, `sumchk`, `spcint`, `covbin`,
+`stand`, `lumpxs`) and `errorr/covout.rs` (`covout`, `sigc`). `covadd`
+was done in step 1. `resprp` and `resprx` are ported only for materials
+without MF32 (they return at once); with MF32 they stop with "not
+ported" (step 5). `rescon`, `musigc`, `fssigc`, `alsigc`, `rdlgnd` and
+`rdchi` are stubs for steps 4 and 5.
+
+Result: `tools/compare.py` gives byte-identical results (listing,
+terminal output and output tape) for 04_1, 04_2, 05_1 and 15_1 (ASCII
+and binary) and 20_1. These cases also check the step 2 numbers on
+tapes 10 and 18 (`grpav` in 04_1 and 05_1, `colaps` and `ngchk` in 04_2
+and 15_1). The other cases are identical up to the next routine that is
+not ported: `resprx` (15_2, 16_1, 17_1, 20_2: MF32, `irespr=1`), `rdchi`
+(MF35 cases) or `grpav4` (MF34 cases).
+
+Notes:
+
+- The `mtsig0` decision of step 2 is not tested yet: the "mt 37 not
+  found" cases (15_2, 16_1, 17_1) stop in `resprx`. Step 5 checks it.
+- `sigc` applies `sigfig` to `un` and `egn` in place, and frees `lump`
+  and `lmt`.
+- gfortran writes no blanks for an `nx` at the end of a record; the
+  `sigc` table headers depend on this.
+- Not tested yet (no case reaches it): `stand` (`nstan`), `lumpxs`
+  (lumped MTs), mfcov=40, `iread=1`, and the `lb` values that the corpus
+  does not use. Step 7 adds variants for them.

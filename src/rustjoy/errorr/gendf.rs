@@ -778,7 +778,6 @@ impl Errorr {
 
     /// Read cross sections from the ngout tape using rdgout,
     /// re-initializing that routine for each new value of mat.
-    #[allow(dead_code)] // first caller is covcal (step 3)
     pub(super) fn rdsig(&mut self, c: &mut Ctx, mat: i32, mt: i32, _izap: i32, b: &mut F, sig: &mut F) {
         let izero = 0;
         if mt == 0 {
@@ -804,7 +803,6 @@ impl Errorr {
 
     /// Find the desired information on a groupr-type output tape. The
     /// flag mti=-1 is used to retrieve the flux from mt=1 records.
-    #[allow(dead_code)] // first caller is covcal (step 3)
     pub(super) fn rdgout(
         &mut self,
         c: &mut Ctx,

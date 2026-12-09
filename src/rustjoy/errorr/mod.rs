@@ -33,6 +33,8 @@ const MAXA: i32 = 50000;
 /// the end of a small buffer; see the plan notes).
 const SLACK: usize = 4096;
 
+mod covcal;
+mod covout;
 mod gendf;
 mod grid;
 mod grpav;
@@ -149,10 +151,24 @@ pub struct Errorr {
     eskip4: f64,
 
     // scratch units
-    #[allow(dead_code)] // set by covcal (step 3)
     nscr1: i32,
     nscr2: i32,
     nscr3: i32,
+
+    nscr4: i32,
+    nscr6: i32,
+
+    // union-grid flux, cross section and covariance row (covcal)
+    flx: RV,
+    sig: RV,
+    cov: RV,
+    // resonance range limits and flags (stand, resprp, resprx)
+    elr: f64,
+    ehr: f64,
+    nis: i32,
+    ifresr: i32,
+    ifunrs: i32,
+    nresg: i32,
 
     // groups and union grid
     ngn: i32,
@@ -300,6 +316,17 @@ impl Default for Errorr {
             nscr1: 0,
             nscr2: 0,
             nscr3: 0,
+            nscr4: 0,
+            nscr6: 0,
+            flx: RV::new(0),
+            sig: RV::new(0),
+            cov: RV::new(0),
+            elr: 0.0,
+            ehr: 0.0,
+            nis: 0,
+            ifresr: 0,
+            ifunrs: 0,
+            nresg: 0,
             ngn: 0,
             nunion: 0,
             un: RV::new(0),
@@ -1252,14 +1279,6 @@ impl Errorr {
 
     fn grpav4(&mut self, c: &mut Ctx, _mprint: i32) {
         self.not_ported(c, "grpav4")
-    }
-
-    fn covcal(&mut self, c: &mut Ctx) {
-        self.not_ported(c, "covcal")
-    }
-
-    fn covout(&mut self, c: &mut Ctx) {
-        self.not_ported(c, "covout")
     }
 
     fn egtlgc(&mut self, c: &mut Ctx, _e: f64, _enext: &mut f64, _idis: &mut i32, _sig: &mut [f64; 11]) {
