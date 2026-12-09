@@ -1,6 +1,6 @@
 # Plan: port ERRORR
 
-Status: step 1 done; step 2 is next.
+Status: steps 1 and 2 done; step 3 is next.
 
 ## Goal
 
@@ -139,3 +139,38 @@ Not tested yet (no case reaches it): the mfcov=35 code after `ngchk`
 (it reads the GENDF tape record by record), the ENDF-IV cards and the
 `icov=0` path.
 
+
+### Step 2 (groups and cross sections)
+
+New files: `errorr/grid.rs` (`merge`, `gridd`, `grist`, `lumpmt`,
+`uniong`, `egngpn`), `errorr/gendf.rs` (`ngchk`, `colaps`, `rdsig`,
+`rdgout`) and `errorr/grpav.rs` (`egnwtf`, `egtwtf`, `egtflx`, `egtsig`,
+`epanel`, `grpav`). `ngchk` moved here from step 5, because all cases
+with `ngout` not 0 call it before `colaps`. `egngpn` uses
+`groupr::gengpn`. The ERRORR weight table `w9` is new; `w1`, `w2` and
+`w8` are the GROUPR tables (they are identical).
+
+Result: `tools/prefix_check.py` passes on all 35 cases. Each listing is
+identical to NJOY2016 up to the next routine that is not ported:
+`covcal` (MF33, MF31 and MF35 cases) or `grpav4` (15_3, 16_2, 46_1,
+65_1). `cargo test --release` passes.
+
+Not checked yet: the numbers that `grpav` and `colaps` write to tape 10
+and that `ngchk` writes to tape 18. NJOY opens units 10 to 19 as
+`status='scratch'`, so these files are not kept. Step 3 checks them
+through the output tape, which `covcal` and `covout` make from them.
+
+Fortran behavior that the port keeps:
+
+- Some Fortran buffers are too small for what is read into them. A binary
+  `tomend` reads a full record into `c1(6)` or `t(17)` in `ngchk`, a
+  binary `contio` of a LIST record goes into `scr(17)` in `colaps`, and
+  `egtsig` can read more than `asig(350)`. The Rust buffers have 4,096
+  extra words (`SLACK`).
+- `colaps` keeps `er` and `ea3` from the previous section; the chi part
+  reads these old values.
+- `colaps` sets `tempin` from the GENDF tape.
+- The `rdgout` local `mtsig0` has no `save` in the Fortran. The port
+  keeps its value between calls (as gfortran `-O0` does in practice). The
+  two "mt 37 not found" messages in 15_2, 16_1 and 17_1 agree with this.
+  Step 3 confirms it on the output tape.

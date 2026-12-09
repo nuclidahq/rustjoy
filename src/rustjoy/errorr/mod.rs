@@ -29,6 +29,13 @@ const NKMAX: usize = 50;
 const NASMAX: usize = 5;
 const NDIG: i32 = 6;
 const MAXA: i32 = 50000;
+/// Extra words past the Fortran array sizes (some Fortran reads write past
+/// the end of a small buffer; see the plan notes).
+const SLACK: usize = 4096;
+
+mod gendf;
+mod grid;
+mod grpav;
 
 fn geti(v: &Option<Val>, d: i32) -> i32 {
     match v {
@@ -141,6 +148,73 @@ pub struct Errorr {
     eskip3: f64,
     eskip4: f64,
 
+    // scratch units
+    #[allow(dead_code)] // set by covcal (step 3)
+    nscr1: i32,
+    nscr2: i32,
+    nscr3: i32,
+
+    // groups and union grid
+    ngn: i32,
+    nunion: i32,
+    un: RV,
+    neni: i32,
+
+    // analytic weight function
+    ab: f64,
+    ac: f64,
+
+    za: f64,
+    awr: f64,
+    mfd: i32,
+    mtd: i32,
+    nsigz: i32,
+    sigz: [f64; 11],
+    mzap: [i32; NMTMAX + 1],
+    lfs: i32,
+    lct4: i32,
+    lct34: i32,
+    ltt34: i32,
+    ety1: f64,
+    ety2: f64,
+
+    // lumped reactions (`nlmt` has the initial value 50 and lumpmt can
+    // change it)
+    nlmt: i32,
+    lmt: IV,
+
+    // saved locals of egtwtf
+    wt_ip: i32,
+    wt_ir: i32,
+    wt_ipl: i32,
+    wt_step: f64,
+    // saved local of egtflx
+    fx_atot: RV,
+    // saved locals of egtsig
+    sg_nsig: i32,
+    sg_asig: RV,
+    // saved locals of epanel (idisc, idiscf and elast have the initial
+    // value 0)
+    ep_enext: f64,
+    ep_flst: [[f64; 11]; 11],
+    ep_slst: [f64; 11],
+    ep_idisc: i32,
+    ep_idiscf: i32,
+    ep_elast: f64,
+    // colaps local `nz` (initial value 1, so saved)
+    cl_nz: i32,
+    // saved locals of rdsig
+    rs_matd: i32,
+    rs_mfrd: i32,
+    rs_matlst: i32,
+    // saved locals of rdgout (`mtsig` has the initial value 0; `mtsig0` is
+    // not saved in the Fortran, but it is kept here, see the plan notes)
+    rg_mtlast: i32,
+    rg_ngt: i32,
+    rg_iz: i32,
+    rg_mtsig: i32,
+    rg_mtsig0: [i32; 101],
+
     // errorr locals that keep their value (no initial value in the
     // Fortran; the value of the last run is kept here)
     ii: i32,
@@ -223,6 +297,52 @@ impl Default for Errorr {
             eskip2: 0.0,
             eskip3: 0.0,
             eskip4: 0.0,
+            nscr1: 0,
+            nscr2: 0,
+            nscr3: 0,
+            ngn: 0,
+            nunion: 0,
+            un: RV::new(0),
+            neni: 0,
+            ab: 0.0,
+            ac: 0.0,
+            za: 0.0,
+            awr: 0.0,
+            mfd: 0,
+            mtd: 0,
+            nsigz: 0,
+            sigz: [0.0; 11],
+            mzap: [0; NMTMAX + 1],
+            lfs: 0,
+            lct4: 0,
+            lct34: 0,
+            ltt34: 0,
+            ety1: 0.0,
+            ety2: 0.0,
+            nlmt: 50,
+            lmt: IV::new(0),
+            wt_ip: 0,
+            wt_ir: 0,
+            wt_ipl: 0,
+            wt_step: 0.0,
+            fx_atot: RV::new(0),
+            sg_nsig: 0,
+            sg_asig: RV::new(0),
+            ep_enext: 0.0,
+            ep_flst: [[0.0; 11]; 11],
+            ep_slst: [0.0; 11],
+            ep_idisc: 0,
+            ep_idiscf: 0,
+            ep_elast: 0.0,
+            cl_nz: 1,
+            rs_matd: 0,
+            rs_mfrd: 0,
+            rs_matlst: 0,
+            rg_mtlast: 0,
+            rg_ngt: 0,
+            rg_iz: 0,
+            rg_mtsig: 0,
+            rg_mtsig0: [0; 101],
             ii: 0,
             ii1: 0,
             ii2: 0,
@@ -538,6 +658,7 @@ impl Errorr {
 
         //--read covariance reaction types from end/b dictionary
         //--and set file 32 flag
+        self.nscr2 = 0;
         let mut nwi = 40000i32;
         let mut dict = RV::new(nwi as usize + 1);
         c.repoz(self.nendf);
@@ -578,7 +699,7 @@ impl Errorr {
             self.iga = IV::new(nwi as usize + 1);
         }
         self.nlump = 0;
-        let nlmt = 50i32;
+        let nlmt = self.nlmt;
         let nwl = nlmt * 2;
         self.lump = IV::new(nwl as usize + 1);
         let mut icov = 0;
@@ -916,7 +1037,8 @@ impl Errorr {
         //  the user multigroup array (egn(1:ngn+1))
         let ntape = -10;
         c.openz(ntape, 1);
-        let ngn = self.egngpn(c);
+        self.egngpn(c);
+        let ngn = self.ngn;
 
         //--if an mfcov=34 job, check various mf4 and mf34 flags to see
         //  whether a gendf tape is required.
@@ -1128,31 +1250,6 @@ impl Errorr {
 
     // ------------------------------------------------ not ported yet --
 
-    fn ngchk(&mut self, c: &mut Ctx) {
-        self.not_ported(c, "ngchk")
-    }
-
-    fn gridd(&mut self, c: &mut Ctx, _neki: &mut i32) {
-        self.not_ported(c, "gridd")
-    }
-
-    fn lumpmt(&mut self, c: &mut Ctx) {
-        self.not_ported(c, "lumpmt")
-    }
-
-    /// The user group structure in `egn`; returns ngn.
-    fn egngpn(&mut self, c: &mut Ctx) -> i32 {
-        self.not_ported(c, "egngpn")
-    }
-
-    fn grpav(&mut self, c: &mut Ctx, _mprint: i32, _tempin: f64) {
-        self.not_ported(c, "grpav")
-    }
-
-    fn colaps(&mut self, c: &mut Ctx) {
-        self.not_ported(c, "colaps")
-    }
-
     fn grpav4(&mut self, c: &mut Ctx, _mprint: i32) {
         self.not_ported(c, "grpav4")
     }
@@ -1163,6 +1260,10 @@ impl Errorr {
 
     fn covout(&mut self, c: &mut Ctx) {
         self.not_ported(c, "covout")
+    }
+
+    fn egtlgc(&mut self, c: &mut Ctx, _e: f64, _enext: &mut f64, _idis: &mut i32, _sig: &mut [f64; 11]) {
+        self.not_ported(c, "egtlgc")
     }
 }
 
