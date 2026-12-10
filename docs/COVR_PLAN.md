@@ -1,6 +1,6 @@
 # Plan: port COVR
 
-Status: plan written; step 1 not started.
+Status: steps 1 and 2 done; step 3 (plots) next.
 
 ## Goal
 
@@ -84,3 +84,45 @@ what each step found.
    tests.
 
 ## Notes
+
+### Corpus (step 1)
+
+The ERRORR run before each COVR call sets the code path:
+
+| Cases | ERRORR `mfcov` | COVR path |
+|---|---|---|
+| 05_1, 20_1 | 33 | MF33, `mfflg` -11, all MTs (`expndo`) |
+| 15_1 | 31 | MF31 (nubar) |
+| 15_2, 16_1 | 33 | MF33; card 4 list of 14 pairs |
+| 15_3, 16_2, 65_1 | 34 | MF34 (`mt` 251), `mfflg` -14 |
+| 18_1, 27_1, 27_2, 34_1, 47_1, 47_2 | 35 | MF35, `mfflg` -12, `mf35` = 5 |
+
+* `epmin` is given in 18_1 (1000 eV) and 20_1 (0.01 eV); 20_1 also has
+  card 3a `irelco` = 1 and only text units.
+* 65_1 has a card 4 with explicit zeros (`9228 0 0 0`).
+* NJOY2016 run two times gives the same bytes (see the table at the end
+  when the check is done).
+
+### Steps 1 and 2
+
+* `src/rustjoy/covr.rs` has the input, the listing, the tape check, the
+  case loop, `finds`, `copyst`, `expndo`, `corr`, `covard` and `truncg`.
+  `plotit` and `press` stop with "not ported yet".
+* Card 2' (`read(nsysi,*) nlev,(tlev(i),i=1,nlev)`) needs a READ whose
+  list length is the value just read: `ListInput::read_dyn` in `fio.rs`
+  does this (`read` now calls it).
+* `covard` keeps `ixpo` and `igprnt` (saved; `igprnt` has an initial
+  value), so the "group structure" table is not printed again in a later
+  COVR call of the same deck with the same group count. They are fields
+  of `Covr`.
+* `covard` returns early when the MF33/34/35/40 section has no
+  subsections (`n2h` = 0); `izero` then keeps its value from the last
+  pair, as in the Fortran.
+* Check: with `plotit` replaced by a stub that sets `ishade` = 1 (not
+  committed), the listings of 05_1, 15_1..3, 16_1 and their `_a` cases are
+  identical to NJOY2016.
+* Not ported (Fortran run-time errors): a second `allocate` of an
+  allocated array in `covard`/`corr` when the group structures of `mat`
+  and `mat1` differ, and `nout` < 0 (the plot option then reads the
+  formatted unit 11 as binary). Step 5 checks these with variants.
+

@@ -1,6 +1,7 @@
 //! Rust port of NJOY2016 modules (RECONR, BROADR).
 pub mod api;
 pub mod broadr;
+pub mod covr;
 pub mod deck;
 pub mod dtfr;
 pub mod errorr;

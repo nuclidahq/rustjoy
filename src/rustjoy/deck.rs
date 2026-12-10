@@ -27,7 +27,7 @@ use crate::fio::{Exit, Io};
 use crate::samm::Samm;
 use crate::tape::{Tape, TapeStore};
 use crate::{
-    broadr, dtfr, errorr, ffmt, gaminr, gaspr, groupr, heatr, leapr, mixr, moder, powr, purr, reconr, resxsr, thermr,
+    broadr, covr, dtfr, errorr, ffmt, gaminr, gaspr, groupr, heatr, leapr, mixr, moder, powr, purr, reconr, resxsr, thermr,
     unresr, util,
 };
 
@@ -154,6 +154,7 @@ pub struct DeckState {
     groupr: groupr::Groupr,
     powr: powr::Powr,
     errorr: errorr::Errorr,
+    covr: covr::Covr,
     /// The `samm` module of NJOY2016, shared by RECONR and ERRORR: it is
     /// put in the module while the module runs.
     samm: Samm,
@@ -182,6 +183,7 @@ impl DeckState {
             groupr: groupr::Groupr::new(),
             powr: powr::Powr::new(),
             errorr: errorr::Errorr::new(),
+            covr: covr::Covr::new(),
             samm: Samm::default(),
         }
     }
@@ -220,6 +222,7 @@ impl DeckState {
                 self.errorr.errorr(c);
                 std::mem::swap(&mut self.errorr.samm, &mut self.samm);
             }
+            "covr" => self.covr.covr(c),
             "--" => {}
             _ => {
                 let strng = format!("illegal module name---{}", ffmt::a(name, 6));
