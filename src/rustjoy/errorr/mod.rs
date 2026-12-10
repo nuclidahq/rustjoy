@@ -15,7 +15,7 @@
 #![allow(clippy::assign_op_pattern)]
 
 use crate::endf::{rd_i, Ctx};
-use crate::farr::{unpack_text, IV, R3, RV};
+use crate::farr::{unpack_text, IV, R3, RM, RV};
 use crate::ffmt;
 use crate::fio::{Kind, Val};
 use crate::fmath::{nint, sqrt};
@@ -38,6 +38,7 @@ mod covout;
 mod gendf;
 mod grid;
 mod grpav;
+mod mf3435;
 
 fn geti(v: &Option<Val>, d: i32) -> i32 {
     match v {
@@ -169,6 +170,27 @@ pub struct Errorr {
     ifresr: i32,
     ifunrs: i32,
     nresg: i32,
+
+    // MF34: multigroup Legendre coefficients on the union grid (grpav4,
+    // musigc) and the cm-to-lab transformation (egtlgc)
+    plele: RM,
+    u1lele: [f64; 11],
+    // saved locals of egtlgc, and the module arrays nbt and jnt
+    lg_nsig: i32,
+    lg_intl: i32,
+    lg_nnr: i32,
+    lg_ne: i32,
+    lg_nne: i32,
+    lg_nl1: i32,
+    lg_nl2: i32,
+    lg_e1: f64,
+    lg_e2: f64,
+    lg_al1: [f64; 65],
+    lg_al2: [f64; 65],
+    lg_nbt: [i32; 21],
+    lg_jnt: [i32; 21],
+    // alsigc local `mfinit` (initial value 0, so saved)
+    al_mfinit: i32,
 
     // groups and union grid
     ngn: i32,
@@ -327,6 +349,22 @@ impl Default for Errorr {
             ifresr: 0,
             ifunrs: 0,
             nresg: 0,
+            plele: RM::default(),
+            u1lele: [0.0; 11],
+            lg_nsig: 0,
+            lg_intl: 0,
+            lg_nnr: 0,
+            lg_ne: 0,
+            lg_nne: 0,
+            lg_nl1: 0,
+            lg_nl2: 0,
+            lg_e1: 0.0,
+            lg_e2: 0.0,
+            lg_al1: [0.0; 65],
+            lg_al2: [0.0; 65],
+            lg_nbt: [0; 21],
+            lg_jnt: [0; 21],
+            al_mfinit: 0,
             ngn: 0,
             nunion: 0,
             un: RV::new(0),
@@ -1273,16 +1311,6 @@ impl Errorr {
             c.error("errorj", "nendf-to-nendf2 copy for matd failed", " ");
         }
         c.repoz(self.nendf);
-    }
-
-    // ------------------------------------------------ not ported yet --
-
-    fn grpav4(&mut self, c: &mut Ctx, _mprint: i32) {
-        self.not_ported(c, "grpav4")
-    }
-
-    fn egtlgc(&mut self, c: &mut Ctx, _e: f64, _enext: &mut f64, _idis: &mut i32, _sig: &mut [f64; 11]) {
-        self.not_ported(c, "egtlgc")
     }
 }
 

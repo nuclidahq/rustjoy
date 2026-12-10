@@ -55,8 +55,12 @@ impl Errorr {
         let mut scr = RV::new(nwds as usize + SLACK);
         let mut cflx = RV::new(ngn as usize);
         let mut xmu = RV::new(0);
+        let mut alsig = RM::new(0, 0);
+        let mut clflx = RM::new(0, 0);
         if self.mfcov == 34 {
             xmu = RV::new(ngn as usize);
+            alsig = RM::new(ngn as usize, 2);
+            clflx = RM::new(ngn as usize, 2);
         }
         let mut lmt1 = vec![0i32; 0];
         let mut lmt2 = vec![0i32; 0];
@@ -64,6 +68,7 @@ impl Errorr {
             lmt1 = vec![0i32; NMTMAX + 2];
             lmt2 = vec![0i32; NMTMAX + 2];
         }
+        let mut alp = RV::new(nunion as usize + SLACK);
         let mut csig = RM::new(ngn as usize, self.nmt1.max(1) as usize);
         let mut cova = RM::new(ngn as usize, ngn as usize);
         let mut lmtold;
@@ -76,8 +81,8 @@ impl Errorr {
                 let loc = self.nlmt * (i - 1);
                 for j in 1..=n {
                     k += 1;
-                    let mtd = self.lmt[loc + j];
-                    lmt1[k] = mtd;
+                    self.mtd = self.lmt[loc + j];
+                    lmt1[k] = self.mtd;
                     lmt2[k] = mtl;
                 }
             }
@@ -131,12 +136,12 @@ impl Errorr {
                 self.resprx(c);
             }
         } else if self.mfcov == 34 {
-            self.musigc(c);
+            self.musigc(c, &mut csig, &mut cflx, &mut scr, &mut alp);
             for ijk in 1..=ngn {
                 xmu[ijk] = csig[(ijk, 1)];
             }
         } else if self.mfcov == 35 {
-            self.fssigc(c);
+            self.fssigc(c, &mut csig, &mut cflx, &mut scr);
         } else if self.mfcov == 40 {
             self.sigc(c, &mut csig, &mut cflx, &mut scr);
         }
@@ -152,18 +157,19 @@ impl Errorr {
         c.repoz(self.nscr1);
         c.repoz(self.nscr2);
 
-        let un = self.un.clone();
-        let egn = self.egn.clone();
+        let mut un = self.un.clone();
+        let mut egn = self.egn.clone();
         let mut cov = std::mem::take(&mut self.cov);
         let nek = self.nek;
         let mut k = 0i32;
         let (mut ld, mut ld1) = (0i32, 0i32);
+        let mut mt1 = 0i32;
         let mut jg;
 
         //--loop over first reactions
         for ix in 1..=self.nmt as usize {
             let mut iabort = 0;
-            let _mtd = self.mts[ix]; // an argument of alsigc (step 4)
+            self.mtd = self.mts[ix];
             let izap = self.mzap[ix];
 
             //--write the head record for this section on nout
@@ -311,7 +317,7 @@ impl Errorr {
                                 continue;
                             }
                             let mat1 = c.l1h;
-                            let mt1 = c.l2h;
+                            mt1 = c.l2h;
                             mta = mt1 + 1000 * mat1;
                             if self.mfcov == 34 {
                                 if c.mth == 0 {
@@ -375,7 +381,7 @@ impl Errorr {
                         }
                         St::L225 => {
                             let mat1 = c.l1h;
-                            let mt1 = c.l2h;
+                            mt1 = c.l2h;
                             if self.mfcov == 34 {
                                 if ld0 != ldlst {
                                     nm += 1;
@@ -638,8 +644,13 @@ impl Errorr {
                     }
                 }
                 if self.mfcov == 34 {
-                    self.alsigc(c);
+                    let mtd = self.mtd;
+                    self.alsigc(c, &mut alsig, &mut clflx, &mut scr, &mut alp, ld, ld1, mtd, mt1);
                     c.mth = 251;
+                    // alsigc can apply sigfig to un and egn (the Fortran
+                    // uses the module arrays)
+                    un = self.un.clone();
+                    egn = self.egn.clone();
                 }
                 for ig in 1..=ngn {
                     let mut ig2lo = 0;
@@ -649,7 +660,11 @@ impl Errorr {
                     for igp in 1..=ngn {
                         ip += 1;
                         // calculate absolute covariances
-                        scr[ibase + ip] = cova[(igp, ig)] / (cflx[ig] * cflx[igp]);
+                        if self.mfcov == 34 {
+                            scr[ibase + ip] = cova[(igp, ig)] / (clflx[(ig, 1)] * clflx[(igp, 2)]);
+                        } else {
+                            scr[ibase + ip] = cova[(igp, ig)] / (cflx[ig] * cflx[igp]);
+                        }
                         if scr[ibase + ip] != zero && self.irelco != 0 {
                             // calculate relative covariances
                             let mut denom = if self.mfcov == 34 {
@@ -743,6 +758,7 @@ impl Errorr {
         if self.mfcov == 34 {
             c.closz(self.nscr4);
         }
+        self.plele = RM::default();
         self.cov = cov;
         if nout == 0 {
             return;
@@ -1008,34 +1024,5 @@ impl Errorr {
 
     fn rescon(&mut self, c: &mut Ctx) {
         self.not_ported(c, "rescon")
-    }
-
-    fn musigc(&mut self, c: &mut Ctx) {
-        self.not_ported(c, "musigc")
-    }
-
-    fn fssigc(&mut self, c: &mut Ctx) {
-        self.not_ported(c, "fssigc")
-    }
-
-    fn alsigc(&mut self, c: &mut Ctx) {
-        self.not_ported(c, "alsigc")
-    }
-
-    pub(super) fn rdlgnd(
-        &mut self,
-        c: &mut Ctx,
-        _nscr4: i32,
-        _matd: i32,
-        _mtd: i32,
-        _npl: i32,
-        _b: &mut RV,
-        _alp: &mut RV,
-    ) {
-        self.not_ported(c, "rdlgnd")
-    }
-
-    pub(super) fn rdchi(&mut self, c: &mut Ctx, _matd: i32, _b: &mut RV, _chi: &mut RV) {
-        self.not_ported(c, "rdchi")
     }
 }

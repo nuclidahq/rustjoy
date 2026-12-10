@@ -778,7 +778,19 @@ impl Errorr {
 
     /// Read cross sections from the ngout tape using rdgout,
     /// re-initializing that routine for each new value of mat.
-    pub(super) fn rdsig(&mut self, c: &mut Ctx, mat: i32, mt: i32, _izap: i32, b: &mut F, sig: &mut F) {
+    pub(super) fn rdsig(&mut self, c: &mut Ctx, mat: i32, mt: i32, izap: i32, b: &mut F, sig: &mut F) {
+        self.rdsig_x(c, mat, mt, izap, b, sig, false);
+    }
+
+    /// `call rdsig(math,...)`: the argument `mat` is the endf module
+    /// variable `math`, so `matlst=mat` stores the value of `math` after
+    /// the first rdgout call (-1, from its atend), not the value on entry.
+    pub(super) fn rdsig_math(&mut self, c: &mut Ctx, mt: i32, izap: i32, b: &mut F, sig: &mut F) {
+        let mat = c.math;
+        self.rdsig_x(c, mat, mt, izap, b, sig, true);
+    }
+
+    fn rdsig_x(&mut self, c: &mut Ctx, mat: i32, mt: i32, _izap: i32, b: &mut F, sig: &mut F, alias: bool) {
         let izero = 0;
         if mt == 0 {
             self.rs_matd = mat;
@@ -794,7 +806,7 @@ impl Errorr {
                 let mfri = 1;
                 let mut mtri = 451;
                 self.rdgout(c, self.ngout, matrd, mfri, &mut mtri, izero, b, sig);
-                self.rs_matlst = mat;
+                self.rs_matlst = if alias { c.math } else { mat };
             }
             let mfrd = self.rs_mfrd;
             self.rdgout(c, self.ngout, matrd, mfrd, &mut mtrd, izero, b, sig);

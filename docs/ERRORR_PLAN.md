@@ -1,6 +1,6 @@
 # Plan: port ERRORR
 
-Status: steps 1 to 3 done; step 4 is next.
+Status: steps 1 to 4 done; step 5 is next.
 
 ## Goal
 
@@ -54,7 +54,9 @@ what each step found.
 5. **MF32 (resonance parameters), without SAMMY.** `resprx`, `rpxlc0`,
    `rpxlc12`, `rpxlc2`, `rpxunr`, `rpendf`, `rdumrd2`, `rpxgrp`,
    `rskiprp`, `ggrmat`, `ggmlbw`, `ssmlbw`, `ssslbw`, `ggunr1`, `resprp`,
-   `rescon`, `efacphi` to `cleb`, `ngchk` (about 4,500 lines).
+   `rescon`, `efacphi` to `eabcmat`, `ngchk` (about 4,500 lines).
+   (`ngchk` moved to step 2, and `matrixin`, `matrixej` and `cleb` to
+   step 4.)
 6. **MF32 LRF=7.** `rpxsamm`, and the SAMMY code that
    `Want_Partial_Derivs` turns on in `samm.rs` (the RECONR output must
    not change).
@@ -203,3 +205,42 @@ Notes:
 - Not tested yet (no case reaches it): `stand` (`nstan`), `lumpxs`
   (lumped MTs), mfcov=40, `iread=1`, and the `lb` values that the corpus
   does not use. Step 7 adds variants for them.
+
+### Step 4 (MF34 and MF35)
+
+New file: `errorr/mf3435.rs` (`grpav4`, `egtlgc`, `alsigc`, `musigc`,
+`rdlgnd`, `fssigc`, `rdchi`, and `matrixin`, `matrixej` and `cleb`,
+which `egtlgc` calls for MF4 with LVT=0). `covout` now has the MF34 parts
+(`alp`, `alsig`, `clflx`, the absolute covariances divided by `clflx`).
+
+Result: `tools/compare.py` gives byte-identical results for 29 of the 35
+cases: all MF31, MF33 (without MF32), MF34 and MF35 cases (ASCII and
+binary) and 20_1. The MF34 cases use both `grpav4` paths: the ENDF tape
+with `egtlgc` and `matrixin` (16_2) and the collapse of the GENDF MT251
+(15_3, 46_1, 65_1). The other 6 cases (15_2, 16_1, 17_1, 20_2: MF32) are
+identical up to `resprx` (step 5). `cargo test --release` passes.
+
+Fortran behavior that the port keeps:
+
+- **Argument aliasing.** `covcal` and `musigc` call
+  `rdsig(math,mth,...)`. The dummy argument `mat` is then the endf
+  module variable `math`, and `matlst=mat` stores the value of `math`
+  after the first `rdgout` call (-1, from its `atend`). So the next
+  `rdsig` call reads MF1 again and copies the GENDF material to `nscr2`
+  again. Without this, `alsigc` reads the wrong scratch tape ("mf 3 mt 2
+  not found") and gets zero cross sections. `rdsig_math` does this.
+  `rdlgnd(nscr4,math,mth,...)` and `rdchi(math,...)` also get module
+  variables, but they use them only before they read a record, so the
+  port passes the values.
+- `covout` and `grpav4` set the module variable `mtd` (it is not a
+  covout local).
+- `alsigc` keeps `mfinit` (initial value 0, so saved): it applies
+  `sigfig` to `un` and `egn` only in the first call of the program.
+  `egtlgc` keeps its saved locals and the module arrays `nbt` and `jnt`.
+  `u1lele` and `plele` are module variables (`covout` frees `plele`).
+- `matrixej` computes the whole matrix as the Fortran does, but only
+  `t(2,1:10)` leaves the routine. `cleb` uses the gfortran integer power
+  `10**nept` (`ipow`, which wraps).
+
+Not tested yet: `egtlgc` with LVT=1 (ENDF-5 style MF4) and the `grpav4`
+message for a threshold above the union grid.

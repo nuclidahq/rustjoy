@@ -201,8 +201,9 @@ impl Errorr {
                         let m = c.math;
                         self.rdchi(c, m, &mut b, &mut sig);
                     } else {
-                        let (m, t) = (c.math, c.mth);
-                        self.rdsig(c, m, t, izap, &mut b.at(1), &mut sig.at(1));
+                        // the Fortran passes the module variable math as mat
+                        let t = c.mth;
+                        self.rdsig_math(c, t, izap, &mut b.at(1), &mut sig.at(1));
                     }
                 } else {
                     self.lumpxs(c, mtl, mtl, &mut sig, &mut sig1, &mut b, &mut scr2);

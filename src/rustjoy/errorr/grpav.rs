@@ -370,7 +370,7 @@ impl Errorr {
 
     /// Retrieve or compute the weighting fluxes.
     #[allow(unused_assignments)]
-    fn egtflx(
+    pub(super) fn egtflx(
         &mut self,
         c: &mut Ctx,
         e: f64,
