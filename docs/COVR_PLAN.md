@@ -1,6 +1,6 @@
 # Plan: port COVR
 
-Status: steps 1 to 6 done, except the coverage figure of step 5.
+Status: steps 1 to 6 done.
 
 ## Goal
 
@@ -165,6 +165,12 @@ The ERRORR run before each COVR call sets the code path:
   `matype` 4). Its `reference.txt` is from NJOY2016.
 * `tools/run_all.sh` builds the COVR corpus and variants, compares
   them, runs the 1-thread check on the corpus, and measures coverage.
+* gcov line coverage of the 27 corpus cases and the 46 variants:
+  `covr.f90` 1,208 of 1,284 executable lines (94.1%). Not run: most
+  error exits, a library page break in `press` (the 187-group H-2
+  matrices still fit in one page), `-mt` for MTs 62 to 90, multi-record
+  `moreio` reads, the `press` symmetry messages, the `nfigmx` limit, and
+  some MF34/MF35 labels in `smilab`.
 
 ### Step 6
 

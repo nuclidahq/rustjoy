@@ -386,9 +386,15 @@ parameters). ERRORR uses no worker threads.
 | Check | Cases | Identical |
 | --- | --- | --- |
 | Every COVR run that `build_corpus.py` finds in the NJOY2016 test suite (9 tests: MF33 with all MTs or a list of pairs, MF31, MF34, MF35, `epmin`, `irelco`), binary and ASCII forms | 27 | **27** |
-| Variants: `icolor` 0, 1 and 2 (card 2' with 3 to 9 levels, the `tlev` reset message), `epmin`, `irelco=0`, `noleg`, `nstart`, `ndiv`, negative `mt`/`mat1`/`mt1`, `mat1` not equal to `mat`, no plot unit, a binary input tape, two runs in one deck, 30 to 187 groups; MF31, MF34 and MF35 tapes; the library option (`matype` 3 and 4, a list of pairs, a first matrix that is null, all defaults, `nout` < 0, matrices of more than one page); 6 error exits, and 3 runs that stop part way with the same error in both programs (`epmin` above all groups, a `mat1` not on the tape, and `nout` < 0, which reads the library cards as plot cards) | 46 | **46** |
+| Variants: `icolor` 0, 1 and 2 (card 2' with 3 to 9 levels, the `tlev` reset message), `epmin`, `irelco=0`, `noleg`, `nstart`, `ndiv`, negative `mt`/`mat1`/`mt1`, `mat1` not equal to `mat`, no plot unit, a binary input tape, two runs in one deck, 30 to 187 groups; MF31, MF34 and MF35 tapes; the library option (`matype` 3 and 4, a list of pairs, a first matrix that is null, all defaults, `nout` < 0); 6 error exits, and 3 runs that stop part way with the same error in both programs (`epmin` above all groups, a `mat1` not on the tape, and `nout` < 0, which reads the library cards as plot cards) | 46 | **46** |
 
-COVR uses no worker threads.
+Fortran line coverage of the 73 cases: `covr.f90` 1,208 of 1,284
+executable lines run (**94.1%**). What is not run: most error exits; a
+library matrix that needs more than one page (880 values or 900 counts:
+the H-2 matrices with 187 groups still fit); the `-mt` option for MTs 62
+to 90; records that go on over more than one `moreio` read; the
+"matrix not symmetric" messages; more plots than fit (`nfigmx`); the
+labels of some MF34 and MF35 reactions. COVR uses no worker threads.
 
 ## Results: PURR
 
