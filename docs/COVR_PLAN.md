@@ -129,6 +129,8 @@ The ERRORR run before each COVR call sets the code path:
 
 ### Steps 3 and 4
 
+* All 27 corpus cases are identical to NJOY2016 (listing, tapes,
+  terminal output, exit status).
 * `plotit`, `matshd`, `patlev`, `smilab`, `matmes`, `elem`, `mtno`,
   `press` and `setfor` are ported. The Fortran passes `x(ixmin:)` and
   others to `plotit`/`matshd`; the port uses the offset `ixmin` - 1.
