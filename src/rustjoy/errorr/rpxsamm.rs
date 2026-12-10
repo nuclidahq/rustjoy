@@ -176,6 +176,7 @@ impl Errorr {
             for _i in 1..=self.nls {
                 let mut l1 = lptr;
                 c.listio(self.nendf, 0, 0, &mut a.at(l1), &mut nb, &mut nw);
+                self.nrb = c.l2h;
                 while nb != 0 {
                     l1 += nw;
                     if l1 > nwscr {

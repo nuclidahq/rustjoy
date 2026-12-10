@@ -2,11 +2,12 @@
 
 Each directory here is an NJOY input deck (`input`) with the tapes that it
 reads (`tapeNN`). The tapes are links to the ENDF files in [`endf/`](endf).
-Together, the examples use all 14 modules that rustjoy ports.
+Together, the examples use all 15 modules that rustjoy ports.
 
 | Example | Modules | Tapes | From |
 | --- | --- | --- | --- |
 | `h2-reconr` | reconr | tape20: H-2 (ENDF/B-VIII.0) | NJOY2016 test 84 |
+| `h2-errorr` | moder, reconr, broadr, errorr, groupr | tape20: H-2 (ENDF/B-VIII.0) | new (MF33 covariances from a PENDF tape and from a GROUPR tape) |
 | `sn119-heatr` | moder, reconr, broadr, heatr | tape20: Sn-119 (ENDF/B-VIII.0) | NJOY2016 test 79 |
 | `sn119-purr` | moder, reconr, broadr, purr | tape20: Sn-119 (ENDF/B-VIII.0) | NJOY2016 test 36, without acer and viewr |
 | `sn119-resxsr` | reconr, broadr, resxsr | tape20: Sn-119 (ENDF/B-VIII.0) | new (no NJOY2016 test calls resxsr) |

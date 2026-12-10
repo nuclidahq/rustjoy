@@ -2,7 +2,7 @@
 
 A Rust port of the **MODER**, **RECONR**, **BROADR**, **HEATR**, **THERMR**,
 **UNRESR**, **GASPR**, **PURR**, **LEAPR**, **MIXR**, **RESXSR**, **DTFR**,
-**GAMINR**, **GROUPR** and **POWR** modules of [NJOY2016](https://github.com/njoy/NJOY2016) (commit `ab27c64`,
+**GAMINR**, **GROUPR**, **POWR** and **ERRORR** modules of [NJOY2016](https://github.com/njoy/NJOY2016) (commit `ab27c64`,
 version 2016.80), with a harness that checks them against the Fortran
 program byte for byte.
 
@@ -56,6 +56,10 @@ program byte for byte.
   (thermal library, 35 groups, lib=2), and for the EPRI-CPM code CLIB
   (69 groups, lib=3). A 185-group GENDF tape is collapsed to these
   structures.
+* ERRORR makes multigroup covariance matrices from the ENDF covariance
+  files (MF31 to MF35 and MF40, and the resonance parameter covariances
+  of MF32, also LRF=7 with the SAMMY derivatives) and writes them on a
+  covariance tape for COVR.
 
 ## Speed
 
@@ -356,6 +360,24 @@ which stops the program for every matrix row longer than 5 groups). The
 Rust feature `powr-cards` makes the same three changes; the default build
 has none of them and matches stock NJOY2016.
 
+## Results: ERRORR
+
+| Check | Cases | Identical |
+| --- | --- | --- |
+| Every ERRORR run that `build_corpus.py` finds in the NJOY2016 test suite (12 tests: MF31, MF33 with MF32 LRF=3 and LRF=7, MF34, MF35, the `999` option, `iread=2`), binary and ASCII forms | 35 | **35** |
+| Variants: the built-in group structures, read-in structures (`ign=1` and `-1`), all weight functions, the print options, absolute covariances, `mfcov=-33` and 333, `iread=1` with and without derived cross sections, binary and ASCII tapes, two runs in one deck, a GENDF input tape, all defaults; MF32 MLBW LCOMP=2, Reich-Moore LCOMP=1, the area method, `dap`, SAMMY LRF=7 LCOMP=2 and (made with `tools/make_lcomp1.py`) LCOMP=1; MF31, MF34, MF35 (the `ifissp` and `efmean` options), MF40; 8 error exits, and 5 runs that stop part way with the same error in both programs (data that ERRORR cannot process, or no MF33 for the MT list) | 86 | **86** |
+
+Fortran line coverage of the 121 cases: `errorr.f90` 5,178 of 6,709
+executable lines run (**77.2%**); `samm.f90` 1,955 of 3,979 (49.1%, with
+the RECONR runs that make the PENDF tapes). What is not run: most error
+exits; `resprp`, the area method (`irespr=0`), after its first records
+(for ENDF-6 data it reads the number of energy ranges from the wrong word,
+which is 0, so the range loop never runs) with `ssslbw` and `ssmlbw`;
+`rpxlc0` (MF32 LCOMP=0); the ratio-to-standard tape (`stand`, `grist`);
+most of the unresolved fluctuation integrals (`egnrl`); lumped MTs (851 to 870);
+the ENDF-IV cards; `derext` in `samm.f90` (no data has R-external
+parameters). ERRORR uses no worker threads.
+
 ## Results: PURR
 
 | Check | Cases | Identical |
@@ -493,7 +515,7 @@ versions), which is why synthetic data was needed to test them at all.
 | Fortran source | Rust | Notes |
 | --- | --- | --- |
 | `reconr.f90` (5,747 lines) | `src/rustjoy/reconr.rs` | all routines |
-| `samm.f90` (7,169 lines) | `src/rustjoy/samm.rs` | every routine RECONR can reach (LRF=7 R-matrix limited, incl. Coulomb functions and the complex symmetric solver) |
+| `samm.f90` (7,169 lines) | `src/rustjoy/samm.rs` | every routine RECONR and ERRORR can reach (LRF=7 R-matrix limited, incl. Coulomb functions and the complex symmetric solver, and the partial derivatives that ERRORR uses) |
 | `endf.f90` | `src/rustjoy/endf.rs` | ENDF tape I/O, `a11`, interpolation |
 | `util.f90`, `phys.f90` | `src/rustjoy/util.rs` | `sigfig`, `a10`, scratch buffers, constants |
 | `broadr.f90` (1,947 lines) | `src/rustjoy/broadr.rs` | all routines |
@@ -509,23 +531,24 @@ versions), which is why synthetic data was needed to test them at all.
 | `dtfr.f90` (1,510 lines) | `src/rustjoy/dtfr.rs` | all routines |
 | `gaminr.f90` (1,517 lines) | `src/rustjoy/gaminr.rs` | all routines |
 | `groupr.f90` (12,690 lines) | `src/rustjoy/groupr/` (`mod.rs`, `weight.rs`, `core.rs`, `mf6.rs`, `dist.rs`, `conver.rs`) and `src/rustjoy/groupr_tables.rs` (group structures and weight functions, made from the Fortran by a script) | all routines; the Madland-Nix spectrum (MF5 LF=12 in `anased`, which needs `e1` and `gami`) stops with a message |
+| `errorr.f90` (11,152 lines) | `src/rustjoy/errorr/` (`mod.rs`: main routine and input; `grid.rs`, `grpav.rs`, `gendf.rs`: groups, weights and cross sections; `covcal.rs`, `covout.rs`: MF31/MF33 and the output tape; `mf3435.rs`: MF34 and MF35; `mf32.rs`, `resfun.rs`, `rpxsamm.rs`: MF32) | all routines |
 | `powr.f90` (4,902 lines) | `src/rustjoy/powr/` (`mod.rs`: main routine and the fast library; `therm.rs`; `cpm.rs` and `cpm4.rs`: the CPM library) | all routines |
 | `mathm.f90` | `src/rustjoy/mathm.rs` | `erfc` with `csevl` and `initds` (SLATEC), `legndr` |
 | `endf.f90` (`skip6`, `intgio`) | `src/rustjoy/endf.rs` | added for HEATR and MODER |
-| `main.f90` | `src/rustjoy/main.rs`, `src/rustjoy/deck.rs` | banner and module loop (`moder`, `reconr`, `broadr`, `heatr`, `thermr`, `unresr`, `gaspr`, `purr`, `leapr`, `mixr`, `resxsr`, `dtfr`, `gaminr`, `groupr`, `powr`) |
+| `main.f90` | `src/rustjoy/main.rs`, `src/rustjoy/deck.rs` | banner and module loop (`moder`, `reconr`, `broadr`, `heatr`, `thermr`, `unresr`, `gaspr`, `purr`, `leapr`, `mixr`, `resxsr`, `dtfr`, `gaminr`, `groupr`, `powr`, `errorr`) |
 | — | `src/rustjoy/prefetch.rs` | worker threads for the parallel prefetch (no Fortran equivalent) |
 | gfortran runtime | `src/rustjoy/fio.rs`, `src/common/ffmt.rs`, `src/rustjoy/fmath.rs` | sequential units, formatted I/O, `__powidf2`, libm calls |
 | — | `src/rustjoy/tape.rs` | tapes in memory (`Tape`, `TapeStore`); `main.rs` reads and writes the `tapeNN` files |
 | — | `src/rustjoy/deck.rs` | library API: `run_module` (one module on tapes in memory, new state for each call) and `DeckState` (the state of a deck, used by `main.rs`) |
 | — | `src/rustjoy/api.rs`, `python/` | typed module functions (`reconr`, `broadr`, ...) in Rust and Python |
 
-Not ported (unreachable from RECONR):
+Not ported (unreachable from RECONR and ERRORR):
 
-* code in `samm.f90` guarded by `Want_Partial_Derivs` or `Want_Angular_Dist`;
-  RECONR sets both to false and nothing changes them;
+* code in `samm.f90` guarded by `Want_Angular_Dist` (false in both
+  modules), and the angle-dependent part of `setqri` and `settri`;
 * the SAMMY Reich-Moore (`rdsammy` mode 3) resonance loop: it needs
-  `Want_SAMRML_RM`, which is false in RECONR. It stops with an error message
-  if it is ever reached.
+  `Want_SAMRML_RM`, which is false in RECONR and ERRORR. It stops with an
+  error message if it is ever reached.
 
 ## Build and run
 
@@ -700,12 +723,21 @@ runs thousands of cases made from the NJOY2016 test suite.
    THERMR, then GROUPR for the 68-, 35-, 69- and 185-group structures, by
    the Fortran, then POWR). With `--cards` it makes the 13 lib=3 cases
    for the patched Fortran and the `powr-cards` build.
+   **ERRORR corpus**: the same for every ERRORR call (35 cases), and
+   `tools/make_variants_errorr.py` adds 86 variants (MODER, RECONR,
+   BROADR and sometimes GROUPR by the Fortran, then ERRORR).
+   `tools/make_lcomp1.py` makes one of them: it converts the MF32
+   LRF=7 LCOMP=2 data of Mo-95 to LCOMP=1, because no evaluation in
+   the test files has LRF=7 LCOMP=1.
 5. **Comparison** (`tools/compare.py`): each case is run with the Fortran
    `njoy` and with `rustjoy` in separate directories. Every tape written,
    the listing `output`, standard output and the exit status are compared
    **byte for byte**. Only these bytes are masked, because they differ between
    two runs of the Fortran program itself:
    * CPU-time fields (`f8.1`) and the date/time in the banner;
+   * the `nw` word of the binary tape-label record when it is not 17:
+     ERRORR writes it from an unset local (part of a stack address) when
+     it has no input tape;
    * bytes 68–135 of the binary tape-label record and of each 136-byte
      Hollerith card in binary MF1/MT451 records. The Fortran fills them from
      uninitialised memory (`equivalence` of `character(4)` and `real(kr)`

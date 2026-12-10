@@ -141,8 +141,16 @@ pub fn mask_tape(b: &[u8]) -> Vec<u8> {
             }
         };
         if first {
-            if mf == 0 && mt == 0 && nw == 17 && n == 20 + 136 {
+            if mf == 0 && mt == 0 && n == 20 + 136 {
                 zero(&mut b, data);
+                // nw: ERRORR writes the tape id with nw from an unset
+                // local when it has no input tape (covout, nin=ngout=0);
+                // every other tape id has nw=17
+                if nw != 17 {
+                    for x in &mut b[d0 + 16..d0 + 20] {
+                        *x = 0;
+                    }
+                }
             }
             first = false;
         } else if mf == 1 && mt == 451 {

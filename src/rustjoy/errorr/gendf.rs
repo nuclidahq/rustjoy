@@ -830,10 +830,6 @@ impl Errorr {
         let mut nwds2 = 0i32;
         let mut mtd = mti.abs();
         if mfd <= 1 {
-            for i in 1..=100 {
-                self.rg_mtsig0[i] = 0;
-            }
-
             //--copy rest of this mat to a scratch file.
             c.repoz(self.nscr2);
             c.repoz(ngout);
@@ -904,26 +900,13 @@ impl Errorr {
             c.contio(self.nscr2, 0, 0, b, &mut nb, &mut nwds);
             if c.math < 1 {
                 if *mti != -2 {
-                    let mut seen = false;
-                    if self.rg_mtsig > 0 {
-                        for i in 1..=self.rg_mtsig as usize {
-                            if mtd == self.rg_mtsig0[i] {
-                                seen = true;
-                                break;
-                            }
-                        }
-                        if !seen {
-                            self.rg_mtsig += 1;
-                            self.rg_mtsig0[self.rg_mtsig as usize] = mtd;
-                        }
-                    } else {
-                        self.rg_mtsig0[1] = mtd;
-                        self.rg_mtsig = 1;
-                    }
-                    if !seen {
-                        let strng = format!("mf{} mt{} not found.", ffmt::i(mfd, 2), ffmt::i(mtd, 3));
-                        c.mess("rdgout", &strng, "calculation continued with sigma=0");
-                    }
+                    // The Fortran compares mtd with the local array mtsig0
+                    // to print this message once for each mt. mtsig0 has
+                    // no `save`, so it holds stack data at each call and
+                    // the test never finds mtd (seen with gdb in gfortran
+                    // -O0 builds). The message is printed for every call.
+                    let strng = format!("mf{} mt{} not found.", ffmt::i(mfd, 2), ffmt::i(mtd, 3));
+                    c.mess("rdgout", &strng, "calculation continued with sigma=0");
                 }
                 c.repoz(self.nscr2);
                 return;

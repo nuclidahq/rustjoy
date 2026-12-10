@@ -29,7 +29,8 @@
 //! NJOY2016 itself are masked (the same rules as `tools/compare.py`):
 //! CPU times and the date and time in text files, and bytes 68..135 of the
 //! tape label and of the MF1/MT451 Hollerith cards in binary tapes (the
-//! Fortran fills them from uninitialised memory).
+//! Fortran fills them from uninitialised memory), and the `nw` word of the
+//! tape label when it is not 17 (ERRORR can write it from an unset local).
 //!
 //! Build with `--release` (`cargo test --release`): the debug build is many
 //! times slower.
@@ -59,6 +60,7 @@ macro_rules! examples {
 examples! {
     b10_gaspr => "b10-gaspr",
     fe_groupr => "fe-groupr",
+    h2_errorr => "h2-errorr",
     h2_reconr => "h2-reconr",
     mixr_h2_b10 => "mixr-h2-b10",
     parah_leapr => "parah-leapr",

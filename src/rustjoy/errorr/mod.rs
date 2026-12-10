@@ -247,13 +247,10 @@ pub struct Errorr {
     rs_matd: i32,
     rs_mfrd: i32,
     rs_matlst: i32,
-    // saved locals of rdgout (`mtsig` has the initial value 0; `mtsig0` is
-    // not saved in the Fortran, but it is kept here, see the plan notes)
+    // saved locals of rdgout (for `mtsig` and `mtsig0`, see `rdgout`)
     rg_mtlast: i32,
     rg_ngt: i32,
     rg_iz: i32,
-    rg_mtsig: i32,
-    rg_mtsig0: [i32; 101],
 
     // MF32 (resonance parameter) module variables
     dap3: [f64; 6],
@@ -463,8 +460,6 @@ impl Default for Errorr {
             rg_mtlast: 0,
             rg_ngt: 0,
             rg_iz: 0,
-            rg_mtsig: 0,
-            rg_mtsig0: [0; 101],
 
             dap3: [0.0; 6],
             isr: 0,

@@ -106,6 +106,10 @@ CPWV="$W/corpus-powr-var"
 python3 "$R/tools/make_variants_powr.py" "$N" "$CPWV"
 CPWK="$W/corpus-powr-cards"
 python3 "$R/tools/make_variants_powr.py" --cards "$N" "$CPWK"
+CE="$W/corpus-errorr"
+python3 "$R/tools/build_corpus.py" "$N" "$CE" --module errorr
+CEV="$W/corpus-errorr-var"
+python3 "$R/tools/make_variants_errorr.py" "$N" "$CEV"
 
 echo "== compare Fortran and Rust, byte for byte"
 echo "   reconr:"
@@ -160,6 +164,10 @@ echo "   groupr variants:"
 python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CGRV" "$W/compare-groupr-var" | tail -1
 echo "   powr variants:"
 python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CPWV" "$W/compare-powr-var" | tail -1
+echo "   errorr:"
+python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CE" "$W/compare-errorr" | tail -1
+echo "   errorr variants:"
+python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CEV" "$W/compare-errorr-var" | tail -1
 echo "   powr lib=3 with the card-5 patch (patched Fortran, port with --features powr-cards):"
 python3 "$R/tools/compare.py" "$W/njoy-pfix/njoy" "$RUSTC" "$CPWK" "$W/compare-powr-cards" | tail -1
 echo "   synthetic cases against the patched Fortran:"
@@ -179,10 +187,10 @@ COMPARE_SETUP="$W/njoy-ref/njoy" python3 "$R/tools/compare.py" "$W/rust-1thread"
 echo "   broadr variants:"
 COMPARE_SETUP="$W/njoy-ref/njoy" python3 "$R/tools/compare.py" "$W/rust-1thread" "$RUST" "$CV" "$W/threads-broadr-var" | tail -1
 # THERMR (calcem), PURR (energy blocks) and LEAPR (trans) also use threads;
-# HEATR, GROUPR and GAMINR are checked too, as they write through the same
+# HEATR, GROUPR, GAMINR and ERRORR are checked too, as they write through the same
 # formatting code.
 for p in "thermr $CT" "thermr-var $CTV" "purr $CP" "purr-var $CPV" "leapr $CL" \
-         "leapr-var $CLV" "heatr $CH" "groupr $CGR" "gaminr $CGM"; do
+         "leapr-var $CLV" "heatr $CH" "groupr $CGR" "gaminr $CGM" "errorr $CE"; do
   set -- $p
   echo "   $1:"
   COMPARE_SETUP="$W/njoy-ref/njoy" python3 "$R/tools/compare.py" "$W/rust-1thread" "$RUST" "$2" "$W/threads-$1" | tail -1
@@ -268,5 +276,9 @@ for d in "$CGR"/* "$CGRV"/*; do [ -e "$CGRA/$(basename "$d")" ] || ln -s "$d" "$
 bash "$R/tools/coverage.sh" "$W/njoy-cov" "$CGRA" "$W/coverage-groupr" groupr
 bash "$R/tools/coverage.sh" "$W/njoy-cov" "$CPWV" "$W/coverage-powr" powr
 bash "$R/tools/coverage.sh" "$W/njoy-pfix-cov" "$CPWK" "$W/coverage-powr-cards" powr
+CEA="$W/corpus-errorr-all"
+mkdir -p "$CEA"
+for d in "$CE"/* "$CEV"/*; do [ -e "$CEA/$(basename "$d")" ] || ln -s "$d" "$CEA/$(basename "$d")"; done
+bash "$R/tools/coverage.sh" "$W/njoy-cov" "$CEA" "$W/coverage-errorr" errorr samm
 python3 "$R/tools/gcov_union.py" "$W/coverage-powr/powr.f90.gcov" \
   "$W/coverage-powr-cards/powr.f90.gcov" "$R/tools/njoy-powr-cards.patch"

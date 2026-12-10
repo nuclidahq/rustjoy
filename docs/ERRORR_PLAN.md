@@ -1,6 +1,6 @@
 # Plan: port ERRORR
 
-Status: steps 1 to 6 done; step 7 is next.
+Status: steps 1 to 7 done; step 8 is next.
 
 ## Goal
 
@@ -173,9 +173,8 @@ Fortran behavior that the port keeps:
   reads these old values.
 - `colaps` sets `tempin` from the GENDF tape.
 - The `rdgout` local `mtsig0` has no `save` in the Fortran. The port
-  keeps its value between calls (as gfortran `-O0` does in practice). The
-  two "mt 37 not found" messages in 15_2, 16_1 and 17_1 agree with this.
-  Step 3 confirms it on the output tape.
+  first kept its value between calls. Step 7 changed this (see the step 7
+  notes): the message is printed at every call.
 
 ### Step 3 (MF33 and MF31 covariances, and the output tape)
 
@@ -321,3 +320,73 @@ Fortran behavior that the port keeps:
 
 Not tested yet: LRF=3 with SAMMY (`rpxsamm` LCOMP=1 and 2), LRF=7
 LCOMP=1, and `derext` (R-external parameters). Step 7 adds variants.
+
+### Step 7 (variants and coverage)
+
+New: `tools/make_variants_errorr.py` (86 cases), `tools/make_lcomp1.py`,
+the example `examples/h2-errorr`, the ERRORR lines in `tools/run_all.sh`,
+and the README results.
+
+The variants: all built-in neutron group structures that ERRORR accepts,
+read-in structures (`ign=1` and `ign=-1`), every weight function (`iwt=1`
+with a tab1 card, `iwt=4` with the flux parameters), the print options,
+absolute covariances, `mfcov=-33` and 333, `iread=1` (with and without
+derived cross sections), binary and ASCII tapes, two ERRORR runs in one
+deck, a GENDF input tape, all defaults; MF32 with MLBW LCOMP=2 (Pt-190,
+Ni-63, Ge-71, Ar-37), Reich-Moore LCOMP=1 (Mn-55, Pu-240), the area
+method (`irespr=0`), `dap`, SAMMY (Cl-35, Mo-95; Mo-95 also as LCOMP=1);
+MF31 (Pu-240, Pu-241), MF34 (Fe-56, Mn-55), MF35 (Pu-240, the `ifissp`
+and `efmean` options), MF40 (Hf-177); 8 error exits.
+
+Result: 86 of 86 variants are identical. 13 of them stop with the same
+error in both programs: the 8 error exits; Ar-37 (`rpxlc12` does not
+find a covariance resonance in the parameter list: "problem"); Ni-63, Ge-71 and the Cl-35 `ign=3` deck (no MF33
+on the tape for the MT list); Hf-177 MF40 (`gridd`: lty=30 is not
+coded). The corpus stays at 35 of 35. `cargo test --release` passes.
+
+Found and fixed:
+
+- `rdgout`: the local `mtsig0(100)` has no `save`. gdb on a `-g` build
+  shows that it holds stack garbage at every call, so the test never
+  finds `mtd` and the "mf 3 mt NN not found" message is printed at
+  every call. The step 2 port kept the values between calls; this
+  differed on the Mn-55 decks. The port now prints the message at
+  every call.
+- `covout` calls `tpidio(ntape,...)` with `ntape=0` when there is no
+  input tape (`nin=ngout=0`). Then `nw` is an unset local, and the
+  binary tape-label record gets the high word of a stack address
+  (0x7ffd to 0x7fff). It changes from one Fortran run to the next
+  (address randomization). `compare.py` and `mask_tape` in
+  `tests/common/mod.rs` now zero the `nw` word of the label record when
+  it is not 17.
+- `rpxsamm` LRF=7 LCOMP=1: `nrb` is a module variable that each LIST
+  record sets; the port now sets it after each `listio`.
+- `iwt=1`: the tab1 card is one list-directed read. A `/` inside the
+  card ends the read early; then `egnwtf` reads `wght` outside the array
+  (the Fortran reads garbage, the port panics). The deck must have one
+  `/` at the end only.
+- Two decks were too short (the default `ign=1` needs card 12; `iread=1`
+  with `nek=1` needs `nmt` rows of `akxy`). Both programs stopped with
+  the same read error; the decks now run to the end.
+
+`make_lcomp1.py`: no test file has LRF=7 LCOMP=1. The script makes it
+from the Mo-95 LCOMP=2 data: the standard deviations as `rpxsamm`
+computes them, the correlations from the INTG records, and
+cov = r·sd_i·sd_j in an upper-triangle LIST. MODER reads the file, and
+the ERRORR output differs from the LCOMP=2 run, so the LCOMP=1 path is
+used.
+
+Coverage (gcov, corpus and variants, counters merged with `gcov-tool`):
+`errorr.f90` 5,178 of 6,709 executable lines (77.2%; the corpus alone
+65.7%), `samm.f90` 1,955 of 3,979 (49.1%). `resprp` (`irespr=0`) runs
+only its first records: for ENDF-6 data it sets `ner=n2h` of the isotope
+CONT, which is 0, so the range loop never runs and the area method adds
+nothing. The port does the same.
+
+Threads: ERRORR uses no worker threads; the `NJOY_THREADS=1` check of
+`run_all.sh` covers it with the other modules.
+
+Not tested (no data or no path): LRF=3 with SAMMY in ERRORR (cannot be
+reached: `Want_SAMRML_RM` is false, so `s2sammy` sets `nmtres=0`), `derext` (R-external parameters), the
+ratio-to-standard tape (`nstan`), lumped MTs (851 to 870) and the
+ENDF-IV cards.

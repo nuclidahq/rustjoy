@@ -14,6 +14,9 @@ The only bytes that are masked before comparison are:
     tape. The Fortran fills these from uninitialised stack memory
     (equivalence of character(4)::tlabel(17) with real(kr)::rlabel(17)), so
     they differ even between two runs of the Fortran program itself.
+    The nw word of the same record is masked when it is not 17: ERRORR
+    writes it from an unset local (part of a stack address) when it has no
+    input tape.
 
 Usage: compare.py FORTRAN_NJOY RUST_BIN CORPUS_DIR WORK_DIR [case ...]
 
@@ -58,7 +61,8 @@ def mask_tape(b):
     """Mask the bytes of a binary tape that the Fortran leaves undefined.
 
     1. bytes 68..135 of the tape-label record (rlabel/tlabel equivalence in
-       reconr);
+       reconr), and its nw word when it is not 17 (an unset local in
+       errorr covout);
     2. bytes 68..135 of every 136-byte Hollerith card block in MF1/MT451
        records written by hdatio (z/tz equivalence in recout).
     """
@@ -74,9 +78,15 @@ def mask_tape(b):
         mat, mf, mt, nb, nw = struct.unpack("<5i", b[d0:d0 + 20])
         data = d0 + 20
         if first:
-            if mf == 0 and mt == 0 and nw == 17 and n == 20 + 136:
+            if mf == 0 and mt == 0 and n == 20 + 136:
                 for i in range(data + 68, data + 136):
                     b[i] = 0
+                # nw: ERRORR writes the tape id with nw from an unset
+                # local when it has no input tape (covout, nin=ngout=0);
+                # every other tape id has nw=17
+                if nw != 17:
+                    for i in range(d0 + 16, d0 + 20):
+                        b[i] = 0
             first = False
         elif mf == 1 and mt == 451:
             blocks_at = None
