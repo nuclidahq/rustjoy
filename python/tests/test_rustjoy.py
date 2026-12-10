@@ -12,6 +12,9 @@
 * The h2-errorr example as function calls gives the NJOY2016 reference
   tapes (Linux x86-64 only); errorr with more options, and its argument
   checks.
+* The h2-covr example as function calls gives the NJOY2016 reference
+  tapes (Linux x86-64 only); covr with more options, and its argument
+  checks.
 """
 
 import hashlib
@@ -412,3 +415,27 @@ def test_h2_errorr():
                 dict(mat=128, pendf=t23, covariances=x, output="text"), dict(mat=0, pendf=t23)):
         with pytest.raises((ValueError, TypeError)):
             rustjoy.errorr(t21, **bad)
+
+
+def test_h2_covr():
+    t21 = rustjoy.to_binary(example("h2-covr"))
+    t22 = rustjoy.reconr(t21, mat=128, err=0.01, label="pendf for h-2 covr example")
+    t23 = rustjoy.broadr(t21, t22, mat=128, temperatures=[300], errthn=0.01)
+    t24 = rustjoy.errorr(t21, t23, mat=128, ign=3, output="text")
+    t35 = rustjoy.covr(t24, cases=[(128, 1, 128, 1), (128, 2, 128, 2), (128, 2, 128, 102)], icolor=1)
+    t36 = rustjoy.covr(t24, cases=[(128,)], icolor=2, levels=[0.05, 0.3, 0.7, 1.0], epmin=1e3)
+    t26 = rustjoy.covr(t24, cases=[[128]], library=True, matype=4, hlibid="h2", hdescr="h-2 correlations")
+    assert t35.mode == "text" and "covr" in t35.listing
+    if LINUX_X86_64:
+        check_reference("h2-covr", {"tape24": t24, "tape26": t26, "tape35": t35, "tape36": t36})
+    # a binary input tape and the other plot options; no plot tape
+    b = rustjoy.to_binary(t24)
+    m = rustjoy.covr(b, cases=[(128, 2), (128, 102)], irelco=0, noleg=-1, nstart=5, ndiv=2)
+    assert m.mode == "text" and len(m.to_bytes()) > 1000
+    assert rustjoy.covr(b, cases=[(128,)], plot=False) is None
+    for bad in (dict(cases=[]), dict(cases=[()]), dict(cases=[(128, 1, 128, 1, 0)]), dict(cases=[(0,)]),
+                dict(cases=[(128,)], icolor=2), dict(cases=[(128,)], icolor=2, levels=[0.5, 0.2, 1]),
+                dict(cases=[(128,)], noleg=3), dict(cases=[(128,)], library=True, matype=5),
+                dict(cases=[(128,)], library=True, hlibid="toolong")):
+        with pytest.raises((ValueError, TypeError)):
+            rustjoy.covr(t24, **bad)

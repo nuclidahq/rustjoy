@@ -1550,6 +1550,148 @@ pub fn errorr(t: &ErrorrTapes<'_>, o: &ErrorrOpts, opts: &Options) -> Result<Tap
     Ok(TapeOutput { tape, listing: r.listing, terminal: r.terminal })
 }
 
+// ---------------------------------------------------------------------------
+// covr
+
+/// The library option of [`covr`] (the NJOY input cards 2b, 3b and 3c).
+#[derive(Clone, Debug)]
+pub struct CovrLibrary {
+    /// The output matrices: 3 covariances, 4 correlations (NJOY default 3).
+    pub matype: i32,
+    /// The library identification (up to 6 characters).
+    pub hlibid: String,
+    /// The library description (up to 21 characters).
+    pub hdescr: String,
+}
+
+/// Options for [`covr`] (the NJOY input cards 2 to 4). The defaults are the
+/// NJOY defaults; give the fields that you need with `..Default::default()`.
+/// With `library`, COVR writes a covariance library (BOXER format) and the
+/// plot fields are not used; else it makes plots.
+#[derive(Clone, Debug)]
+pub struct CovrOpts {
+    /// The cases (card 4): (mat, mt, mat1, mt1). mt, mat1 and mt1 of 0 mean
+    /// all MTs of `mat` with mat1 = mat; negative values leave out MTs (see
+    /// the NJOY manual). 1 to 100 cases.
+    pub cases: Vec<(i32, i32, i32, i32)>,
+    /// The library option; `None` is the plot option.
+    pub library: Option<CovrLibrary>,
+    /// Plot option: write the plot tape (for VIEWR, `CovrOutput::plot`).
+    pub plot: bool,
+    /// Plot option: 0 monochrome (cross hatching), 1 color, 2 color with
+    /// the levels in `levels` (NJOY default 0).
+    pub icolor: i32,
+    /// Plot option, `icolor` 2: the upper bounds of the correlation
+    /// intervals (1 to 9 values that increase; the last one should be 1).
+    pub levels: Vec<f64>,
+    /// Plot option: the lowest energy of interest in eV (NJOY default 0).
+    pub epmin: f64,
+    /// Plot option: the covariances on the input tape: 0 absolute, 1
+    /// relative (NJOY default 1).
+    pub irelco: i32,
+    /// Plot option: the legend: -1 the first subcase only, 0 all, 1 none
+    /// (NJOY default 0).
+    pub noleg: i32,
+    /// Plot option: the first figure number (0: no figure numbers; NJOY
+    /// default 1).
+    pub nstart: i32,
+    /// Plot option: the number of subdivisions of each shade (NJOY default
+    /// 1).
+    pub ndiv: i32,
+}
+
+impl Default for CovrOpts {
+    fn default() -> CovrOpts {
+        CovrOpts {
+            cases: Vec::new(),
+            library: None,
+            plot: true,
+            icolor: 0,
+            levels: Vec::new(),
+            epmin: 0.0,
+            irelco: 1,
+            noleg: 0,
+            nstart: 1,
+            ndiv: 1,
+        }
+    }
+}
+
+impl CovrOpts {
+    /// Check the options; the error is the message.
+    pub fn check(&self) -> Result<(), String> {
+        let o = self;
+        let need = |ok: bool, m: &str| if ok { Ok(()) } else { Err(m.to_string()) };
+        need((1..=100).contains(&o.cases.len()), "1 to 100 cases are needed")?;
+        need(o.cases.iter().all(|c| c.0 > 0), "the material of a case must be positive")?;
+        if let Some(l) = &o.library {
+            need(l.matype == 3 || l.matype == 4, "matype must be 3 or 4")?;
+            need(l.hlibid.chars().count() <= 6, "hlibid has up to 6 characters")?;
+            return need(l.hdescr.chars().count() <= 21, "hdescr has up to 21 characters");
+        }
+        need((0..=2).contains(&o.icolor), "icolor must be 0, 1 or 2")?;
+        need(
+            o.icolor != 2 || (1..=9).contains(&o.levels.len()),
+            "icolor 2 needs 1 to 9 levels",
+        )?;
+        need(o.levels.windows(2).all(|w| w[1] > w[0]), "the levels must increase")?;
+        need(o.irelco == 0 || o.irelco == 1, "irelco must be 0 or 1")?;
+        need((-1..=1).contains(&o.noleg), "noleg must be -1, 0 or 1")?;
+        need(o.nstart >= 0, "nstart must not be negative")?;
+        need(o.ndiv >= 0, "ndiv must not be negative")
+    }
+}
+
+/// The result of [`covr`].
+#[derive(Clone, Debug)]
+pub struct CovrOutput {
+    /// The covariance library (text), with the library option.
+    pub library: Option<Tape>,
+    /// The plot tape (text, for VIEWR), with the plot option and
+    /// `CovrOpts::plot`.
+    pub plot: Option<Tape>,
+    /// The listing, without the banner.
+    pub listing: Vec<u8>,
+    /// The terminal output.
+    pub terminal: Vec<u8>,
+}
+
+/// Plots of the covariances on an ERRORR output tape (unit 20), or a
+/// covariance library. The library is on unit 21, the plot tape on unit 22.
+pub fn covr(covariances: &Tape, o: &CovrOpts, opts: &Options) -> Result<CovrOutput, NjoyError> {
+    if let Err(m) = o.check() {
+        panic!("covr: {}", m);
+    }
+    let nin = unit(20, covariances.mode);
+    let mut cards = String::new();
+    let nplot = if o.library.is_none() && o.plot { 22 } else { 0 };
+    match &o.library {
+        Some(l) => {
+            cards.push_str(&ints(&[nin, 21]));
+            cards.push_str(&ints(&[l.matype, o.cases.len() as i32]));
+            cards.push_str(&format!("{}/\n{}/\n", quoted(&l.hlibid), quoted(&l.hdescr)));
+        }
+        None => {
+            cards.push_str(&ints(&[nin, 0, nplot]));
+            cards.push_str(&ints(&[o.icolor]));
+            if o.icolor == 2 {
+                let v: Vec<String> =
+                    std::iter::once(o.levels.len().to_string()).chain(o.levels.iter().map(|&x| real(x))).collect();
+                cards.push_str(&format!("{}/\n", v.join(" ")));
+            }
+            cards.push_str(&format!("{}/\n", real(o.epmin)));
+            cards.push_str(&ints(&[o.irelco, o.cases.len() as i32, o.noleg, o.nstart, o.ndiv]));
+        }
+    }
+    for &(mat, mt, mat1, mt1) in &o.cases {
+        cards.push_str(&ints(&[mat, mt, mat1, mt1]));
+    }
+    let mut r = run_units("covr", &cards, &[(20, covariances)], opts)?;
+    let library = if o.library.is_some() { Some(take(&mut r, 21)) } else { None };
+    let plot = if nplot != 0 { Some(take(&mut r, nplot)) } else { None };
+    Ok(CovrOutput { library, plot, listing: r.listing, terminal: r.terminal })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1562,6 +1704,34 @@ mod tests {
             assert_eq!(crate::ffmt::read_f(s.as_bytes(), 0).unwrap(), x, "{}", s);
             assert_eq!(crate::ffmt::read_f(real(-x).as_bytes(), 0).unwrap(), -x, "{}", s);
         }
+    }
+
+    #[test]
+    fn covr_check_messages() {
+        let ok = CovrOpts { cases: vec![(128, 0, 0, 0)], ..Default::default() };
+        assert_eq!(ok.check(), Ok(()));
+        let err = |o: CovrOpts| o.check().unwrap_err();
+        assert_eq!(err(CovrOpts { cases: vec![], ..ok.clone() }), "1 to 100 cases are needed");
+        assert_eq!(err(CovrOpts { cases: vec![(128, 0, 0, 0); 101], ..ok.clone() }), "1 to 100 cases are needed");
+        assert!(err(CovrOpts { cases: vec![(0, 1, 0, 0)], ..ok.clone() }).contains("material"));
+        assert_eq!(err(CovrOpts { icolor: 3, ..ok.clone() }), "icolor must be 0, 1 or 2");
+        assert!(err(CovrOpts { icolor: 2, ..ok.clone() }).contains("1 to 9 levels"));
+        let ten = vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0];
+        assert!(err(CovrOpts { icolor: 2, levels: ten, ..ok.clone() }).contains("1 to 9 levels"));
+        let down = CovrOpts { icolor: 2, levels: vec![0.1, 0.3, 0.2, 1.0], ..ok.clone() };
+        assert_eq!(err(down), "the levels must increase");
+        assert_eq!(err(CovrOpts { irelco: 2, ..ok.clone() }), "irelco must be 0 or 1");
+        assert_eq!(err(CovrOpts { noleg: 2, ..ok.clone() }), "noleg must be -1, 0 or 1");
+        assert!(err(CovrOpts { nstart: -1, ..ok.clone() }).contains("nstart"));
+        assert!(err(CovrOpts { ndiv: -1, ..ok.clone() }).contains("ndiv"));
+        let lib = CovrLibrary { matype: 3, hlibid: "abcdef".into(), hdescr: "x".repeat(21) };
+        // the plot fields are not used with the library option
+        let l = CovrOpts { library: Some(lib.clone()), icolor: 9, ..ok.clone() };
+        assert_eq!(l.check(), Ok(()));
+        let bad = |l: CovrLibrary| CovrOpts { library: Some(l), ..ok.clone() }.check().unwrap_err();
+        assert_eq!(bad(CovrLibrary { matype: 5, ..lib.clone() }), "matype must be 3 or 4");
+        assert!(bad(CovrLibrary { hlibid: "abcdefg".into(), ..lib.clone() }).contains("6 characters"));
+        assert!(bad(CovrLibrary { hdescr: "x".repeat(22), ..lib }).contains("21 characters"));
     }
 
     #[test]

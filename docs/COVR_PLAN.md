@@ -1,6 +1,6 @@
 # Plan: port COVR
 
-Status: steps 1 to 4 done; step 5 (variants and coverage) in progress.
+Status: steps 1 to 6 done, except the coverage figure of step 5.
 
 ## Goal
 
@@ -165,3 +165,17 @@ The ERRORR run before each COVR call sets the code path:
   `matype` 4). Its `reference.txt` is from NJOY2016.
 * `tools/run_all.sh` builds the COVR corpus and variants, compares
   them, runs the 1-thread check on the corpus, and measures coverage.
+
+### Step 6
+
+* `api::covr` (`CovrOpts`, `CovrLibrary`, `CovrOutput`): the input tape is
+  on unit 20, the library on unit 21, the plot tape on unit 22. With
+  `library` the plot fields are not used. `CovrOpts::check` gives the
+  messages for bad options.
+* Python: `rustjoy.covr(covariances, cases=..., library=..., ...)`
+  returns the library or the plot tape (None with `plot=False`). A case
+  has 1 to 4 values; the values left out are 0.
+* Tests: `tests/api_typed.rs` (the `h2-covr` example as function calls
+  gives the NJOY2016 tapes; plot and library options give the same tapes
+  as their decks), `api::tests::covr_check_messages`, and
+  `python/tests/test_rustjoy.py::test_h2_covr`.

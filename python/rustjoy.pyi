@@ -439,3 +439,27 @@ def errorr(
     mts, ek (nek+1 bounds, or empty) and akxy (nmt rows of nmt values for
     each energy range); iread 2 takes cross_material, (material, MT) pairs.
     Returns the covariance tape."""
+def covr(
+    covariances: Tape,
+    *,
+    cases: Sequence[Sequence[int]],
+    library: bool = False,
+    matype: int = 3,
+    hlibid: str = "",
+    hdescr: str = "",
+    plot: bool = True,
+    icolor: int = 0,
+    levels: Sequence[float] = (),
+    epmin: float = 0.0,
+    irelco: int = 1,
+    noleg: int = 0,
+    nstart: int = 1,
+    ndiv: int = 1,
+    threads: Optional[int] = None,
+) -> Optional[Tape]:
+    """covariances: an errorr output tape. cases: (mat, mt, mat1, mt1),
+    values left out are 0 (all MTs of mat). library=True (matype 3
+    covariances or 4 correlations, hlibid up to 6 and hdescr up to 21
+    characters) returns the covariance library (text). Else returns the
+    plot tape for viewr (text), or None with plot=False; levels are the
+    correlation bounds for icolor=2 (1 to 9 values that increase)."""

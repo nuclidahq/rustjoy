@@ -14,6 +14,9 @@
 //! * The `h2-errorr` example as function calls gives the NJOY2016
 //!   reference tapes; errorr calls with more options give the same tapes
 //!   as their decks.
+//! * The `h2-covr` example as function calls gives the NJOY2016 reference
+//!   tapes; covr calls with more options give the same tapes as their
+//!   decks.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -24,7 +27,7 @@ mod common;
 use common::{mask_tape, mask_text, sha256_hex};
 
 use rustjoy::api::{
-    self, BroadrOpts, DataKind, DtfrOpts, ErrorrOpts, ErrorrTapes, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts,
+    self, BroadrOpts, CovrLibrary, CovrOpts, DataKind, DtfrOpts, ErrorrOpts, ErrorrTapes, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts,
     LeaprOpts, LeaprTemp, MixrOpts, PowrFast, PowrLib, PowrOpts, PowrThermal, PurrOpts, ReconrOpts, ResxsrOpts,
     SelectOpts, TapeOutput, ThermrOpts, UnresrOpts,
 };
@@ -823,4 +826,73 @@ fn errorr_options_same_as_deck() {
     let cards = "-20 0 -22 -24 -23/\n128 3 6 1 1/\n0 300./\n0 33/\n";
     let inputs = [("tape20", &e), ("tape22", &g), ("tape23", &r.tape)];
     check_same_as_deck("errorr_nin", &r2, "tape24", "errorr", cards, &inputs);
+}
+
+/// `examples/h2-covr` as function calls gives the NJOY2016 tapes.
+#[test]
+fn h2_covr_gives_the_reference_tapes() {
+    let o = opts();
+    let t21 = api::to_binary(&example_tape("h2-covr", "tape20"), &o).unwrap().tape;
+    let r = ReconrOpts { label: "pendf for h-2 covr example".into(), ..ReconrOpts::new(128, 0.01) };
+    let t22 = api::reconr(&t21, &r, &o).unwrap().tape;
+    let t23 = api::broadr(&t21, &t22, &BroadrOpts::new(128, &[300.0], 0.01), &o).unwrap().tape;
+    let e = ErrorrOpts { mat: 128, ign: 3, output: Mode::Text, ..Default::default() };
+    let pendf = ErrorrTapes { endf: &t21, pendf: Some(&t23), gendf: None, covariances: None };
+    let t24 = api::errorr(&pendf, &e, &o).unwrap().tape;
+    let c = CovrOpts {
+        cases: vec![(128, 1, 128, 1), (128, 2, 128, 2), (128, 2, 128, 102)],
+        icolor: 1,
+        ..Default::default()
+    };
+    let t35 = api::covr(&t24, &c, &o).unwrap().plot.unwrap();
+    let c = CovrOpts {
+        cases: vec![(128, 0, 0, 0)],
+        icolor: 2,
+        levels: vec![0.05, 0.3, 0.7, 1.0],
+        epmin: 1e3,
+        ..Default::default()
+    };
+    let t36 = api::covr(&t24, &c, &o).unwrap().plot.unwrap();
+    let lib = CovrLibrary { matype: 4, hlibid: "h2".into(), hdescr: "h-2 correlations".into() };
+    let c = CovrOpts { cases: vec![(128, 0, 0, 0)], library: Some(lib), ..Default::default() };
+    let r = api::covr(&t24, &c, &o).unwrap();
+    assert!(r.plot.is_none());
+    let t26 = r.library.unwrap();
+    check_reference(
+        "h2-covr",
+        &[("tape24", &t24), ("tape26", &t26), ("tape35", &t35), ("tape36", &t36)],
+    );
+}
+
+/// covr calls with the monochrome plots and the other plot options, a
+/// binary input tape, and the library option with covariances give the
+/// same tapes as their decks.
+#[test]
+fn covr_options_same_as_deck() {
+    let o = opts();
+    let (e, p) = h2_pendf(&o);
+    let x = ErrorrOpts { mat: 128, ign: 3, ..Default::default() };
+    let t = ErrorrTapes { endf: &e, pendf: Some(&p), gendf: None, covariances: None };
+    let cov = api::errorr(&t, &x, &o).unwrap().tape;
+    assert_eq!(cov.mode, Mode::Binary);
+    let c = CovrOpts {
+        cases: vec![(128, 2, 128, 2), (128, 2, 128, 102), (128, 102, 128, 102)],
+        irelco: 0,
+        noleg: -1,
+        nstart: 5,
+        ndiv: 2,
+        epmin: 1.0,
+        ..Default::default()
+    };
+    let r = api::covr(&cov, &c, &o).unwrap();
+    let out = TapeOutput { tape: r.plot.unwrap(), listing: r.listing, terminal: r.terminal };
+    let cards = "-20 0 22/\n0/\n1/\n0 3 -1 5 2/\n128 2 128 2/\n128 2 128 102/\n128 102 128 102/\n";
+    check_same_as_deck("covr_plot", &out, "tape22", "covr", cards, &[("tape20", &cov)]);
+
+    let lib = CovrLibrary { matype: 3, hlibid: "h-2".into(), hdescr: "covariances".into() };
+    let c = CovrOpts { cases: vec![(128, 0, 0, 0)], library: Some(lib), ..Default::default() };
+    let r = api::covr(&cov, &c, &o).unwrap();
+    let out = TapeOutput { tape: r.library.unwrap(), listing: r.listing, terminal: r.terminal };
+    let cards = "-20 21/\n3 1/\n'h-2'/\n'covariances'/\n128 0 0 0/\n";
+    check_same_as_deck("covr_library", &out, "tape21", "covr", cards, &[("tape20", &cov)]);
 }

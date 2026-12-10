@@ -13,7 +13,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
 
 use njoy::api::{
-    self, BroadrOpts, DataKind, DtfrOpts, ErrorrOpts, ErrorrTapes, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts,
+    self, BroadrOpts, CovrLibrary, CovrOpts, DataKind, DtfrOpts, ErrorrOpts, ErrorrTapes, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts,
     LeaprOpts, LeaprSecondary, LeaprTemp, MixrOpts, PowrFast, PowrLib, PowrOpts, PowrThermal, PurrOpts, ReconrOpts,
     ResxsrOpts, SelectOpts, TapeOutput, ThermrOpts, UnresrOpts,
 };
@@ -1081,6 +1081,64 @@ fn errorr(
 }
 
 // ---------------------------------------------------------------------------
+// covr
+
+/// Plots of the covariances on an errorr output tape, or a covariance
+/// library. `cases` is a list of (mat, mt, mat1, mt1); values left out are
+/// 0 (all MTs of mat). With `library=True` (`matype`, `hlibid`, `hdescr`)
+/// returns the covariance library (text); else returns the plot tape for
+/// viewr (text), or None with `plot=False`. `levels` are the correlation
+/// bounds for `icolor=2`.
+#[pyfunction]
+#[pyo3(signature = (covariances, *, cases, library=false, matype=3, hlibid=String::new(),
+                    hdescr=String::new(), plot=true, icolor=0, levels=Vec::new(), epmin=0.0, irelco=1,
+                    noleg=0, nstart=1, ndiv=1, threads=None))]
+#[allow(clippy::too_many_arguments)]
+fn covr(
+    py: Python<'_>,
+    covariances: &Bound<'_, Tape>,
+    cases: Vec<Vec<i32>>,
+    library: bool,
+    matype: i32,
+    hlibid: String,
+    hdescr: String,
+    plot: bool,
+    icolor: i32,
+    levels: Vec<f64>,
+    epmin: f64,
+    irelco: i32,
+    noleg: i32,
+    nstart: i32,
+    ndiv: i32,
+    threads: Option<usize>,
+) -> PyResult<Option<Tape>> {
+    let mut cs = Vec::new();
+    for c in &cases {
+        if c.is_empty() || c.len() > 4 {
+            return Err(PyValueError::new_err("covr: a case has 1 to 4 values (mat, mt, mat1, mt1)"));
+        }
+        let v = |i: usize| c.get(i).copied().unwrap_or(0);
+        cs.push((v(0), v(1), v(2), v(3)));
+    }
+    let x = CovrOpts {
+        cases: cs,
+        library: library.then_some(CovrLibrary { matype, hlibid, hdescr }),
+        plot,
+        icolor,
+        levels,
+        epmin,
+        irelco,
+        noleg,
+        nstart,
+        ndiv,
+    };
+    x.check().map_err(|m| PyValueError::new_err(format!("covr: {}", m)))?;
+    let (t, o) = (get(covariances), options(threads)?);
+    let r = run(py, || api::covr(&t, &x, &o))?;
+    Ok(r.library.or(r.plot).map(|tape| Tape::from_run(tape, &r.listing, &r.terminal)))
+}
+
+// ---------------------------------------------------------------------------
 
 #[pymodule]
 fn rustjoy(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -1104,6 +1162,7 @@ fn rustjoy(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(dtfr, m)?)?;
     m.add_function(wrap_pyfunction!(powr, m)?)?;
     m.add_function(wrap_pyfunction!(errorr, m)?)?;
+    m.add_function(wrap_pyfunction!(covr, m)?)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     Ok(())
 }
