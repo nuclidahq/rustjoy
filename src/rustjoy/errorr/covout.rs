@@ -53,6 +53,24 @@ impl Errorr {
         let ngn = self.ngn;
         let nunion = self.nunion;
         let mut scr = RV::new(nwds as usize + SLACK);
+        if self.mf32 != 0 {
+            let nngn = (ngn * (ngn + 1) / 2) as usize;
+            let ngn2 = (ngn * ngn) as usize;
+            self.cff = RV::new(nngn);
+            self.cfg = RV::new(ngn2);
+            self.cgg = RV::new(nngn);
+            self.cee = RV::new(nngn);
+            self.cef = RV::new(ngn2);
+            self.ceg = RV::new(ngn2);
+            self.ctt = RV::new(nngn);
+            self.ufg = RV::new(ngn2);
+            self.uef = RV::new(ngn2);
+            self.ueg = RV::new(ngn2);
+            self.uff = RV::new(nngn);
+            self.ugg = RV::new(nngn);
+            self.uee = RV::new(nngn);
+            self.utt = RV::new(nngn);
+        }
         let mut cflx = RV::new(ngn as usize);
         let mut xmu = RV::new(0);
         let mut alsig = RM::new(0, 0);
@@ -131,9 +149,9 @@ impl Errorr {
         } else if self.mfcov == 33 {
             self.sigc(c, &mut csig, &mut cflx, &mut scr);
             if self.irespr == 0 {
-                self.resprp(c);
+                self.resprp(c, nwds, &cflx, &mut scr);
             } else if self.irespr == 1 {
-                self.resprx(c);
+                self.resprx(c, nwds, &mut scr, &cflx);
             }
         } else if self.mfcov == 34 {
             self.musigc(c, &mut csig, &mut cflx, &mut scr, &mut alp);
@@ -564,7 +582,7 @@ impl Errorr {
 
                 // add contribution from resonance-parameter uncertainty
                 if self.mfcov == 33 && self.mf32 != 0 {
-                    self.rescon(c);
+                    self.rescon(c, ix, ixp, &csig, &mut cova, &mut izero);
                 }
 
                 //--write out covariance matrix elements for this
@@ -742,7 +760,10 @@ impl Errorr {
                 }
 
                 //--write out diagonal covariance matrix elements of resonance
-                //--parameters (mf32 is not ported yet: rescon stops above).
+                //--parameters.
+                if self.mfcov == 33 && self.mf32 != 0 {
+                    self.res_diag(c, ix, ixp, &csig, &cflx, &mut scr);
+                }
 
                 //--close loops over reaction types.
                 self.nscr1 = 11 * self.imode;
@@ -757,6 +778,12 @@ impl Errorr {
         c.closz(self.nscr2);
         if self.mfcov == 34 {
             c.closz(self.nscr4);
+        }
+        for v in [
+            &mut self.cff, &mut self.cfg, &mut self.cgg, &mut self.cee, &mut self.cef, &mut self.ceg, &mut self.ctt,
+            &mut self.ufg, &mut self.uef, &mut self.ueg, &mut self.uff, &mut self.ugg, &mut self.uee, &mut self.utt,
+        ] {
+            *v = RV::default();
         }
         self.plele = RM::default();
         self.cov = cov;
@@ -989,40 +1016,5 @@ impl Errorr {
             self.lmt = crate::farr::IV::new(0);
             self.lump = crate::farr::IV::new(0);
         }
-    }
-
-    /// Resonance-parameter contributions (errorj method). Only the part for
-    /// materials without MF32 is ported (step 5 ports the rest).
-    fn resprp(&mut self, c: &mut Ctx) {
-        self.nresg = 0;
-        self.ifresr = 0;
-        self.ifunrs = 0;
-        if self.mfcov != 33 && self.mfcov != 34 {
-            return;
-        }
-        if self.mf32 == 0 {
-            return;
-        }
-        self.not_ported(c, "resprp")
-    }
-
-    /// Resonance-parameter contributions (sammy method). Only the part for
-    /// materials without MF32 is ported (steps 5 and 6 port the rest).
-    fn resprx(&mut self, c: &mut Ctx) {
-        self.nresg = 0;
-        self.ifresr = 0;
-        self.ifunrs = 0;
-        self.nscr6 = 0;
-        if self.mfcov == 33 && self.mf32 != 0 {
-            self.not_ported(c, "resprx");
-        }
-        if self.nis > 0 {
-            self.not_ported(c, "resprx");
-        }
-        c.closz(self.nscr6);
-    }
-
-    fn rescon(&mut self, c: &mut Ctx) {
-        self.not_ported(c, "rescon")
     }
 }

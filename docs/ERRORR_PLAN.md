@@ -1,6 +1,6 @@
 # Plan: port ERRORR
 
-Status: steps 1 to 4 done; step 5 is next.
+Status: steps 1 to 5 done; step 6 is next.
 
 ## Goal
 
@@ -197,7 +197,8 @@ not ported: `resprx` (15_2, 16_1, 17_1, 20_2: MF32, `irespr=1`), `rdchi`
 Notes:
 
 - The `mtsig0` decision of step 2 is not tested yet: the "mt 37 not
-  found" cases (15_2, 16_1, 17_1) stop in `resprx`. Step 5 checks it.
+  found" cases (15_2, 16_1, 17_1) stop in `resprx`. Step 5 checks it
+  (done: these cases are now identical).
 - `sigc` applies `sigfig` to `un` and `egn` in place, and frees `lump`
   and `lmt`.
 - gfortran writes no blanks for an `nx` at the end of a record; the
@@ -244,3 +245,43 @@ Fortran behavior that the port keeps:
 
 Not tested yet: `egtlgc` with LVT=1 (ENDF-5 style MF4) and the `grpav4`
 message for a threshold above the union grid.
+
+### Step 5 (MF32 without SAMMY)
+
+New files: `errorr/mf32.rs` (`resprx`, `rdumrd2`, `rskiprp`, `rpxlc0`,
+`rpxlc12`, `rpxlc2`, `rpxunr`, `rpendf`, `rpxgrp`, `resprp`, `rescon`,
+and `res_diag`, the covout listing "contribution from resonance
+parameters (mf=32)") and `errorr/resfun.rs` (`ggrmat`, `ggmlbw`,
+`ssmlbw`, `ssslbw`, `ggunr1`, `efacphi`, `efacts`, `eunfac`, `egnrl`,
+`efrobns`, `ethrinv`, `eabcmat`). The 14 arrays `cff` to `utt` are
+module fields that `covout` allocates when the material has MF32.
+`egtwtf` is now `pub(super)`.
+
+Result: 15_2, 15_2_a, 16_1, 16_1_a and 17_1 (U-238: 10 Reich-Moore
+ranges with LCOMP=1 and one unresolved LRF=2 range) are identical, and
+the full corpus gives 34 of 35 identical cases. 20_2 (LRF=7) is identical up to
+`rpxsamm` (step 6). `cargo test --release` passes.
+
+Fortran behavior that the port keeps:
+
+- `rpxgrp`: the 1000 block uses `y1` and `y2` of the last `j`
+  iteration, and the line `gsig(j,ig)=yl*zl+yr*zr/sumde` (the division
+  applies to the second term only).
+- `rpxlc12` keeps `il`, `il2`, `ipos`, `ilnum`, `eres` and `ajres` from
+  one parameter to the next. If no MF2 resonance matches, the error
+  message has the text "E:" (the Fortran format has no data item).
+  The restore after the scattering-radius perturbation divides `apl` by
+  `1+dap3` (it does not subtract `dap3`).
+- `rescon` and the covout listing test `uee` with `irpc` (not `iupc`).
+- `iest` and `ieed` are `resprx` locals without an initial value: the
+  port declares them outside the range loop.
+- The work arrays keep the Fortran sizes (`sens(4,7000,2501)`,
+  `cov(7000,7000)`). The zero pages that are not used cost no memory.
+- The "resonance parameter loop done" and "sensitivity calculation"
+  messages contain the time; `tools/compare.py` masks it.
+
+Not tested yet (no case reaches it): `rpxlc0` (LCOMP=0), `rpxlc2`
+(LCOMP=2), the Breit-Wigner routines (`ggmlbw`, `ssmlbw`, `ssslbw`),
+`resprp` (`irespr=0`), `isr=1` and `isru` (scattering-radius
+uncertainty) and `nlrs>0`.
+Step 7 adds variants for them.

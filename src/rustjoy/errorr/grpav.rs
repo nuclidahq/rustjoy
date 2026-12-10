@@ -139,7 +139,7 @@ impl Errorr {
     }
 
     /// Retrieve or compute the weight function set up by egnwtf.
-    fn egtwtf(&mut self, c: &mut Ctx, e: f64, enext: &mut f64, idis: &mut i32, wtf: &mut f64) {
+    pub(super) fn egtwtf(&mut self, c: &mut Ctx, e: f64, enext: &mut f64, idis: &mut i32, wtf: &mut f64) {
         let con1 = 7.45824e7f64;
         let con2 = 1.0e0f64;
         let con3 = 1.44934e-9f64;
