@@ -11,6 +11,9 @@
 //!   groupr as function calls give the NJOY2016 reference tapes of each
 //!   deck; a free-gas thermr call, a groupr call with the flux calculator
 //!   and powr calls give the same tapes as their decks.
+//! * The `h2-errorr` example as function calls gives the NJOY2016
+//!   reference tapes; errorr calls with more options give the same tapes
+//!   as their decks.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -21,9 +24,9 @@ mod common;
 use common::{mask_tape, mask_text, sha256_hex};
 
 use rustjoy::api::{
-    self, BroadrOpts, DataKind, DtfrOpts, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts, LeaprOpts, LeaprTemp, MixrOpts,
-    PowrFast, PowrLib, PowrOpts, PowrThermal, PurrOpts, ReconrOpts, ResxsrOpts, SelectOpts, TapeOutput, ThermrOpts,
-    UnresrOpts,
+    self, BroadrOpts, DataKind, DtfrOpts, ErrorrOpts, ErrorrTapes, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts,
+    LeaprOpts, LeaprTemp, MixrOpts, PowrFast, PowrLib, PowrOpts, PowrThermal, PurrOpts, ReconrOpts, ResxsrOpts,
+    SelectOpts, TapeOutput, ThermrOpts, UnresrOpts,
 };
 use rustjoy::deck::Options;
 use rustjoy::tape::{Mode, Tape};
@@ -751,4 +754,73 @@ fn powr_same_as_deck() {
     assert_eq!(files.keys().collect::<Vec<_>>(), ["tape21"]);
     assert!(mask_tape(&r.tape.to_bytes()) == files["tape21"]);
     assert!(r.tape.to_bytes().ends_with(b"end \n"));
+}
+
+/// `examples/h2-errorr` as function calls gives the NJOY2016 tapes.
+#[test]
+fn h2_errorr_gives_the_reference_tapes() {
+    let o = opts();
+    let t21 = api::to_binary(&example_tape("h2-errorr", "tape20"), &o).unwrap().tape;
+    let r = ReconrOpts { label: "pendf for h-2 errorr example".into(), ..ReconrOpts::new(128, 0.01) };
+    let t22 = api::reconr(&t21, &r, &o).unwrap().tape;
+    let t23 = api::broadr(&t21, &t22, &BroadrOpts::new(128, &[300.0], 0.01), &o).unwrap().tape;
+    let e = ErrorrOpts { mat: 128, ign: 3, output: Mode::Text, ..Default::default() };
+    let pendf = ErrorrTapes { endf: &t21, pendf: Some(&t23), gendf: None, covariances: None };
+    let t24 = api::errorr(&pendf, &e, &o).unwrap().tape;
+    let g = GrouprOpts {
+        mat: 128,
+        ign: 3,
+        iwt: 6,
+        lord: 1,
+        title: "h-2 30-group cross sections".into(),
+        temperatures: vec![300.0],
+        sigma_zeros: vec![1e10],
+        reactions: vec![(3, None, String::new())],
+        output: Mode::Text,
+        ..Default::default()
+    };
+    let t25 = api::groupr(&t21, &t23, &g, &o).unwrap().tape;
+    let gendf = ErrorrTapes { endf: &t21, pendf: None, gendf: Some(&t25), covariances: None };
+    let t26 = api::errorr(&gendf, &ErrorrOpts { mprint: 1, ..e }, &o).unwrap().tape;
+    check_reference(
+        "h2-errorr",
+        &[("tape21", &t21), ("tape22", &t22), ("tape23", &t23), ("tape24", &t24), ("tape25", &t25), ("tape26", &t26)],
+    );
+}
+
+/// errorr calls with read-in groups and weight function, iread 1 with
+/// derived cross sections, null values on card 7, and a covariance input
+/// tape give the same tapes as their decks.
+#[test]
+fn errorr_options_same_as_deck() {
+    let o = opts();
+    let (e, p) = h2_pendf(&o);
+    let x = ErrorrOpts {
+        mat: 128,
+        ign: 1,
+        iwt: 1,
+        iprint: 0,
+        iread: 1,
+        dap: Some(0.1),
+        mts: vec![1, 2, 102],
+        ek: vec![1e-5, 2e7],
+        akxy: vec![vec![0.0, 1.0, 1.0], vec![0.0, 1.0, 0.0], vec![0.0, 0.0, 1.0]],
+        neutron_groups: vec![1e-5, 1.0, 1e3, 1e5, 1e6, 2e7],
+        weight: vec![0.0, 0.0, 0.0, 0.0, 1.0, 4.0, 4.0, 2.0, 1e-5, 1.0, 1e3, 1e-3, 1e6, 1e-6, 2e7, 1e-7],
+        ..Default::default()
+    };
+    let t = ErrorrTapes { endf: &e, pendf: Some(&p), gendf: None, covariances: None };
+    let r = api::errorr(&t, &x, &o).unwrap();
+    let cards = "-20 -21 0 -24/\n128 1 1 0 1/\n0 300./\n1,33,1,1,,,.1/\n3 1/\n1 2 102/\n1e-5 2e7/\n\
+                 0 1 1/\n0 1 0/\n0 0 1/\n5/\n1e-5 1 1e3 1e5 1e6 2e7/\n\
+                 0 0 0 0 1 4 4 2 1e-5 1 1e3 1e-3 1e6 1e-6 2e7 1e-7/\n";
+    check_same_as_deck("errorr_iread1", &r, "tape24", "errorr", cards, &[("tape20", &e), ("tape21", &p)]);
+
+    let g = h2_gendf(3, &o);
+    let y = ErrorrOpts { mat: 128, ign: 3, ..Default::default() };
+    let t = ErrorrTapes { endf: &e, pendf: None, gendf: Some(&g), covariances: Some(&r.tape) };
+    let r2 = api::errorr(&t, &y, &o).unwrap();
+    let cards = "-20 0 -22 -24 -23/\n128 3 6 1 1/\n0 300./\n0 33/\n";
+    let inputs = [("tape20", &e), ("tape22", &g), ("tape23", &r.tape)];
+    check_same_as_deck("errorr_nin", &r2, "tape24", "errorr", cards, &inputs);
 }

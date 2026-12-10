@@ -9,6 +9,9 @@
   groupr as function calls give the NJOY2016 reference tapes of each deck
   (examples/*/reference.txt; Linux x86-64 only).
 * powr (fast, thermal and CPM libraries) runs on an H-2 GENDF tape.
+* The h2-errorr example as function calls gives the NJOY2016 reference
+  tapes (Linux x86-64 only); errorr with more options, and its argument
+  checks.
 """
 
 import hashlib
@@ -382,3 +385,30 @@ def test_powr(h2_pendf):
                 dict(lib=2, materials=[{"mat": 128, "values": [0] * 9}])):
         with pytest.raises(ValueError):
             rustjoy.powr(g8, **bad)
+
+
+def test_h2_errorr():
+    t21 = rustjoy.to_binary(example("h2-errorr"))
+    t22 = rustjoy.reconr(t21, mat=128, err=0.01, label="pendf for h-2 errorr example")
+    t23 = rustjoy.broadr(t21, t22, mat=128, temperatures=[300], errthn=0.01)
+    t24 = rustjoy.errorr(t21, t23, mat=128, ign=3, output="text")
+    t25 = rustjoy.groupr(t21, t23, mat=128, ign=3, igg=0, iwt=6, lord=1, title="h-2 30-group cross sections",
+                         temperatures=[300], sigma_zeros=[1e10], reactions=[(3, None, "")], output="text")
+    t26 = rustjoy.errorr(t21, gendf=t25, mat=128, ign=3, mprint=1, output="text")
+    assert t24.mode == "text" and t24.materials() == [128]
+    if LINUX_X86_64:
+        check_reference("h2-errorr", {"tape21": t21, "tape22": t22, "tape23": t23, "tape24": t24, "tape25": t25,
+                                      "tape26": t26})
+    x = rustjoy.errorr(t21, t23, mat=128, ign=1, iwt=1, iprint=0, iread=1, dap=0.1, mts=[1, 2, 102],
+                       ek=[1e-5, 2e7], akxy=[[0, 1, 1], [0, 1, 0], [0, 0, 1]],
+                       neutron_groups=[1e-5, 1, 1e3, 1e5, 1e6, 2e7],
+                       weight=[0, 0, 0, 0, 1, 4, 4, 2, 1e-5, 1, 1e3, 1e-3, 1e6, 1e-6, 2e7, 1e-7])
+    assert x.mode == "binary" and len(x.to_bytes()) > 1000
+    y = rustjoy.errorr(t21, gendf=rustjoy.to_binary(t25), covariances=x, mat=128, ign=3)
+    assert y.mode == "binary" and len(y.to_bytes()) > 1000
+    for bad in (dict(), dict(mat=128, mfcov=35, pendf=t23), dict(mat=128, pendf=t23, iread=1),
+                dict(mat=128, pendf=t23, iread=1, mts=[1, 2], ek=[1e-5, 2e7], akxy=[[1, 0]]),
+                dict(mat=128, pendf=t23, ign=1), dict(mat=128, pendf=t23, iwt=4, weight=[1]),
+                dict(mat=128, pendf=t23, covariances=x, output="text"), dict(mat=0, pendf=t23)):
+        with pytest.raises((ValueError, TypeError)):
+            rustjoy.errorr(t21, **bad)

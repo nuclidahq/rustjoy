@@ -1350,6 +1350,206 @@ pub fn powr(gendf: &Tape, o: &PowrOpts, opts: &Options) -> Result<TapeOutput, Nj
     run("powr", &cards, &[gendf], 21, opts)
 }
 
+// ---------------------------------------------------------------------------
+// errorr
+
+/// Options for [`errorr`] (the NJOY input cards 2, 3, 7 to 10, 12 and 13,
+/// for ENDF-5 and ENDF-6 data). The defaults are the NJOY defaults; give the
+/// fields that you need with `..Default::default()`. The ratio-to-standard
+/// tape (`nstan`, card 11), the ENDF-IV cards 4 to 6 and the `999` option
+/// are not supported.
+#[derive(Clone, Debug)]
+pub struct ErrorrOpts {
+    /// The material to process.
+    pub mat: i32,
+    /// The neutron group structure option (as in groupr; 1:
+    /// `neutron_groups`; -1: `neutron_groups` with the ENDF covariance grid
+    /// added). NJOY default 1.
+    pub ign: i32,
+    /// The weight function option (1: `weight` as a TAB1 record, 4:
+    /// `weight` is `eb tb ec tc`, 2, 3 and 5 to 12: built in). NJOY default
+    /// 6.
+    pub iwt: i32,
+    /// The print option: 0 min, 1 max (NJOY default 1).
+    pub iprint: i32,
+    /// The covariance form: 0 absolute, 1 relative (NJOY default 1).
+    pub irelco: i32,
+    /// The print option for the group averages: 0 min, 1 max (NJOY default
+    /// 0).
+    pub mprint: i32,
+    /// The temperature in K (NJOY default 300). With a GENDF tape, it must
+    /// be one of the temperatures on the tape.
+    pub tempin: f64,
+    /// 0: the MTs from the data; 1: the MTs in `mts` (and the derived cross
+    /// sections in `ek` and `akxy`); 2: the MTs from the data and the
+    /// cross-material reactions in `cross_material` (NJOY default 0).
+    pub iread: i32,
+    /// The covariance file: 31, 33, 34, 35 or 40; -33 and 333 are the fast
+    /// test options (NJOY default 33). MF32 data are added for 33.
+    pub mfcov: i32,
+    /// The resonance-parameter method: 0 area sensitivity, 1 1% sensitivity
+    /// (NJOY default 1).
+    pub irespr: i32,
+    /// The Legendre order of MT for mfcov 34 (NJOY default 1).
+    pub legord: i32,
+    /// mfcov 34: the Legendre order of MT1 (NJOY default 1); mfcov 35: the
+    /// subsection to process (NJOY default: the one that holds `efmean`).
+    pub ifissp: Option<i32>,
+    /// mfcov 35: the incident energy in eV (NJOY default 2e6).
+    pub efmean: Option<f64>,
+    /// mfcov 33: the scattering-radius uncertainty as a fraction, in place
+    /// of the data on the tape (NJOY default 0: use the data).
+    pub dap: Option<f64>,
+    /// iread 1: the MTs to process.
+    pub mts: Vec<i32>,
+    /// iread 1: the `nek+1` bounds in eV of the derived cross section
+    /// energy ranges (empty: all cross sections are independent).
+    pub ek: Vec<f64>,
+    /// iread 1: the derived cross section coefficients, `nmt` values on
+    /// each row, `nmt` rows for each energy range.
+    pub akxy: Vec<Vec<f64>>,
+    /// iread 2: the (material, MT) pairs to add.
+    pub cross_material: Vec<(i32, i32)>,
+    /// The neutron group bounds in eV, for `ign` 1 and -1.
+    pub neutron_groups: Vec<f64>,
+    /// The weight function values, for `iwt` 1 and 4.
+    pub weight: Vec<f64>,
+    /// The mode of the output covariance tape.
+    pub output: Mode,
+}
+
+impl Default for ErrorrOpts {
+    fn default() -> ErrorrOpts {
+        ErrorrOpts {
+            mat: 0,
+            ign: 1,
+            iwt: 6,
+            iprint: 1,
+            irelco: 1,
+            mprint: 0,
+            tempin: 300.0,
+            iread: 0,
+            mfcov: 33,
+            irespr: 1,
+            legord: 1,
+            ifissp: None,
+            efmean: None,
+            dap: None,
+            mts: Vec::new(),
+            ek: Vec::new(),
+            akxy: Vec::new(),
+            cross_material: Vec::new(),
+            neutron_groups: Vec::new(),
+            weight: Vec::new(),
+            output: Mode::Binary,
+        }
+    }
+}
+
+impl ErrorrOpts {
+    /// Check the options and the tapes; the error is the message.
+    pub fn check(&self, t: &ErrorrTapes<'_>) -> Result<(), String> {
+        let o = self;
+        let need = |ok: bool, m: &str| if ok { Ok(()) } else { Err(m.to_string()) };
+        need(o.mat > 0, "the material must be positive")?;
+        need(t.pendf.is_some() || t.gendf.is_some(), "a PENDF or a GENDF tape is needed")?;
+        need(
+            t.gendf.is_some() || !(matches!(o.mfcov, 31 | 35 | 40) || o.iread == 2),
+            "a GENDF tape is needed for mfcov 31, 35 and 40, and for iread 2",
+        )?;
+        need(
+            t.covariances.is_none_or(|c| c.mode == o.output),
+            "the covariance input tape must have the mode of the output tape",
+        )?;
+        need((0..=2).contains(&o.iread), "iread must be 0, 1 or 2")?;
+        need((1..=12).contains(&o.iwt), "iwt must be 1 to 12")?;
+        need(o.ign.abs() != 1 || o.neutron_groups.len() >= 2, "ign 1 and -1 need the group bounds")?;
+        need(o.iwt != 4 || o.weight.len() == 4, "iwt 4 needs 4 weight values")?;
+        need(o.iwt != 1 || !o.weight.is_empty(), "iwt 1 needs the weight function")?;
+        if o.iread == 1 {
+            let nmt = o.mts.len();
+            need(nmt > 0, "iread 1 needs the MTs")?;
+            need(o.ek.len() != 1, "ek needs at least 2 bounds")?;
+            let nek = o.ek.len().saturating_sub(1);
+            need(
+                o.akxy.len() == nek * nmt && o.akxy.iter().all(|r| r.len() == nmt),
+                "akxy needs nmt rows of nmt values for each energy range",
+            )?;
+        }
+        need(o.cross_material.iter().all(|p| p.0 != 0), "a cross-material reaction needs a material")
+    }
+}
+
+/// The input tapes of [`errorr`]. `pendf` or `gendf` must be given.
+#[derive(Clone, Copy, Debug)]
+pub struct ErrorrTapes<'a> {
+    /// The ENDF tape (unit 20).
+    pub endf: &'a Tape,
+    /// The PENDF tape (unit 21): ERRORR computes the group cross sections.
+    pub pendf: Option<&'a Tape>,
+    /// The GENDF tape (unit 22): ERRORR reads the group cross sections.
+    /// Needed for mfcov 31, 35 and 40, and for iread 2.
+    pub gendf: Option<&'a Tape>,
+    /// An earlier ERRORR output tape (unit 23): its covariances are added.
+    /// It must have the mode of the output tape.
+    pub covariances: Option<&'a Tape>,
+}
+
+/// Multigroup covariances from the ENDF covariance data of one material;
+/// the output covariance tape is on unit 24.
+pub fn errorr(t: &ErrorrTapes<'_>, o: &ErrorrOpts, opts: &Options) -> Result<TapeOutput, NjoyError> {
+    if let Err(m) = o.check(t) {
+        panic!("errorr: {}", m);
+    }
+    let out = unit(24, o.output);
+    let mut inputs: Vec<(i32, &Tape)> = vec![(20, t.endf)];
+    let mut units = [0; 3];
+    for (k, (n, tape)) in [(21, t.pendf), (22, t.gendf), (23, t.covariances)].into_iter().enumerate() {
+        if let Some(tape) = tape {
+            units[k] = unit(n, tape.mode);
+            inputs.push((n, tape));
+        }
+    }
+    let mut cards = ints(&[unit(20, t.endf.mode), units[0], units[1], out, units[2]]);
+    cards.push_str(&ints(&[o.mat, o.ign, o.iwt, o.iprint, o.irelco]));
+    cards.push_str(&card(&[int(o.mprint), Some(real(o.tempin))]));
+    cards.push_str(&card(&[
+        int(o.iread),
+        int(o.mfcov),
+        int(o.irespr),
+        int(o.legord),
+        o.ifissp.map(|i| i.to_string()),
+        opt_real(o.efmean),
+        opt_real(o.dap),
+    ]));
+    if o.iread == 1 {
+        cards.push_str(&ints(&[o.mts.len() as i32, o.ek.len().saturating_sub(1) as i32]));
+        cards.push_str(&ints(&o.mts));
+        if !o.ek.is_empty() {
+            cards.push_str(&reals(&o.ek));
+            for row in &o.akxy {
+                cards.push_str(&reals(row));
+            }
+        }
+    }
+    if o.iread == 2 {
+        for &(mat1, mt1) in &o.cross_material {
+            cards.push_str(&ints(&[mat1, mt1]));
+        }
+        cards.push_str("0/\n");
+    }
+    if o.ign.abs() == 1 {
+        cards.push_str(&format!("{}/\n", o.neutron_groups.len() as i32 - 1));
+        cards.push_str(&reals(&o.neutron_groups));
+    }
+    if o.iwt == 1 || o.iwt == 4 {
+        cards.push_str(&reals(&o.weight));
+    }
+    let mut r = run_units("errorr", &cards, &inputs, opts)?;
+    let tape = take(&mut r, out);
+    Ok(TapeOutput { tape, listing: r.listing, terminal: r.terminal })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

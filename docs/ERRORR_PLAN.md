@@ -1,6 +1,6 @@
 # Plan: port ERRORR
 
-Status: steps 1 to 7 done; step 8 is next.
+Status: all 8 steps done.
 
 ## Goal
 
@@ -390,3 +390,24 @@ Not tested (no data or no path): LRF=3 with SAMMY in ERRORR (cannot be
 reached: `Want_SAMRML_RM` is false, so `s2sammy` sets `nmtres=0`), `derext` (R-external parameters), the
 ratio-to-standard tape (`nstan`), lumped MTs (851 to 870) and the
 ENDF-IV cards.
+
+### Step 8 (API)
+
+New: `api::errorr` with `ErrorrOpts` (cards 2, 3, 7 to 10, 12 and 13;
+NJOY defaults in `Default`) and `ErrorrTapes` (ENDF on unit 20, PENDF
+21, GENDF 22, an earlier covariance tape 23; the output is on unit 24).
+`ErrorrOpts::check` holds the argument checks: the Rust function panics
+on an error and the Python function raises `ValueError` with the same
+message. `ifissp`, `efmean` and `dap` are options: `None` writes a null
+value, so ERRORR uses its own default. Not supported: `nstan` (card 11),
+the ENDF-IV cards 4 to 6 and the `999` option.
+
+Python: `rustjoy.errorr(endf, pendf=None, gendf=None, covariances=None,
+*, mat, ...)`, in `python/src/lib.rs` and `python/rustjoy.pyi`.
+
+Tests: `tests/api_typed.rs` runs `examples/h2-errorr` as function calls
+(the NJOY2016 reference tapes), and two errorr calls (read-in groups and
+weight function, `iread=1` with derived cross sections, null values on
+card 7, a covariance input tape) give the same tapes as their decks.
+`python/tests/test_rustjoy.py` does the same chain and the argument
+checks.

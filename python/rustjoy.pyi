@@ -404,3 +404,38 @@ def powr(
 ) -> Tape:
     """cards: the deck cards after card 2 (they depend on the data on the
     tape). Returns the output tape (text)."""
+def errorr(
+    endf: Tape,
+    pendf: Optional[Tape] = None,
+    gendf: Optional[Tape] = None,
+    covariances: Optional[Tape] = None,
+    *,
+    mat: int,
+    ign: int = 1,
+    iwt: int = 6,
+    iprint: int = 1,
+    irelco: int = 1,
+    mprint: int = 0,
+    tempin: float = 300.0,
+    iread: int = 0,
+    mfcov: int = 33,
+    irespr: int = 1,
+    legord: int = 1,
+    ifissp: Optional[int] = None,
+    efmean: Optional[float] = None,
+    dap: Optional[float] = None,
+    mts: Sequence[int] = (),
+    ek: Sequence[float] = (),
+    akxy: Sequence[Sequence[float]] = (),
+    cross_material: Sequence[Tuple[int, int]] = (),
+    neutron_groups: Sequence[float] = (),
+    weight: Sequence[float] = (),
+    output: Mode = "binary",
+    threads: Optional[int] = None,
+) -> Tape:
+    """pendf (group cross sections computed) or gendf (read) must be given;
+    gendf is needed for mfcov 31, 35 and 40 and for iread 2. covariances:
+    an earlier errorr output tape, with the mode of output. iread 1 takes
+    mts, ek (nek+1 bounds, or empty) and akxy (nmt rows of nmt values for
+    each energy range); iread 2 takes cross_material, (material, MT) pairs.
+    Returns the covariance tape."""

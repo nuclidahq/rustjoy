@@ -13,9 +13,9 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
 
 use njoy::api::{
-    self, BroadrOpts, DataKind, DtfrOpts, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts, LeaprOpts, LeaprSecondary,
-    LeaprTemp, MixrOpts, PowrFast, PowrLib, PowrOpts, PowrThermal, PurrOpts, ReconrOpts, ResxsrOpts, SelectOpts,
-    TapeOutput, ThermrOpts, UnresrOpts,
+    self, BroadrOpts, DataKind, DtfrOpts, ErrorrOpts, ErrorrTapes, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts,
+    LeaprOpts, LeaprSecondary, LeaprTemp, MixrOpts, PowrFast, PowrLib, PowrOpts, PowrThermal, PurrOpts, ReconrOpts,
+    ResxsrOpts, SelectOpts, TapeOutput, ThermrOpts, UnresrOpts,
 };
 use njoy::deck::{self, Options};
 use njoy::tape::{self, Mode};
@@ -1003,6 +1003,84 @@ fn powr(
 }
 
 // ---------------------------------------------------------------------------
+// errorr
+
+/// Multigroup covariances for one material. `pendf` (ERRORR computes the
+/// group cross sections) or `gendf` (ERRORR reads them) must be given;
+/// `gendf` is needed for mfcov 31, 35 and 40 and for iread 2.
+/// `covariances` is an earlier errorr output tape, with the mode of
+/// `output`. `ifissp`, `efmean` and `dap` of None use the NJOY defaults.
+/// iread 1 takes `mts`, `ek` (the nek+1 bounds; empty: no derived cross
+/// sections) and `akxy` (nmt rows of nmt values for each energy range);
+/// iread 2 takes `cross_material`, the (material, MT) pairs. Returns the
+/// covariance tape.
+#[pyfunction]
+#[pyo3(signature = (endf, pendf=None, gendf=None, covariances=None, *, mat, ign=1, iwt=6, iprint=1, irelco=1,
+                    mprint=0, tempin=300.0, iread=0, mfcov=33, irespr=1, legord=1, ifissp=None, efmean=None,
+                    dap=None, mts=Vec::new(), ek=Vec::new(), akxy=Vec::new(), cross_material=Vec::new(),
+                    neutron_groups=Vec::new(), weight=Vec::new(), output="binary", threads=None))]
+#[allow(clippy::too_many_arguments)]
+fn errorr(
+    py: Python<'_>,
+    endf: &Bound<'_, Tape>,
+    pendf: Option<Bound<'_, Tape>>,
+    gendf: Option<Bound<'_, Tape>>,
+    covariances: Option<Bound<'_, Tape>>,
+    mat: i32,
+    ign: i32,
+    iwt: i32,
+    iprint: i32,
+    irelco: i32,
+    mprint: i32,
+    tempin: f64,
+    iread: i32,
+    mfcov: i32,
+    irespr: i32,
+    legord: i32,
+    ifissp: Option<i32>,
+    efmean: Option<f64>,
+    dap: Option<f64>,
+    mts: Vec<i32>,
+    ek: Vec<f64>,
+    akxy: Vec<Vec<f64>>,
+    cross_material: Vec<(i32, i32)>,
+    neutron_groups: Vec<f64>,
+    weight: Vec<f64>,
+    output: &str,
+    threads: Option<usize>,
+) -> PyResult<Tape> {
+    let x = ErrorrOpts {
+        mat,
+        ign,
+        iwt,
+        iprint,
+        irelco,
+        mprint,
+        tempin,
+        iread,
+        mfcov,
+        irespr,
+        legord,
+        ifissp,
+        efmean,
+        dap,
+        mts,
+        ek,
+        akxy,
+        cross_material,
+        neutron_groups,
+        weight,
+        output: parse_mode(output)?,
+    };
+    let e = get(endf);
+    let [p, g, c] = [&pendf, &gendf, &covariances].map(|t| t.as_ref().map(get));
+    let t = ErrorrTapes { endf: &e, pendf: p.as_ref(), gendf: g.as_ref(), covariances: c.as_ref() };
+    x.check(&t).map_err(|m| PyValueError::new_err(format!("errorr: {}", m)))?;
+    let o = options(threads)?;
+    run(py, || api::errorr(&t, &x, &o)).map(Tape::from_output)
+}
+
+// ---------------------------------------------------------------------------
 
 #[pymodule]
 fn rustjoy(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -1025,6 +1103,7 @@ fn rustjoy(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(groupr, m)?)?;
     m.add_function(wrap_pyfunction!(dtfr, m)?)?;
     m.add_function(wrap_pyfunction!(powr, m)?)?;
+    m.add_function(wrap_pyfunction!(errorr, m)?)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     Ok(())
 }
