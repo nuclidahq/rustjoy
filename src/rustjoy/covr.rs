@@ -20,7 +20,8 @@ use crate::endf::{rd_i, Ctx};
 use crate::farr::{IV, RV};
 use crate::ffmt;
 use crate::fio::{Kind, RecW, Val};
-use crate::fmath::{log10, nint, powi, sqrt};
+use crate::fmath::{int, ipow, log10, nint, powi, sqrt};
+use crate::util::sigfig;
 
 const NCASEMX: i32 = 100;
 const NLEVMX: usize = 9;
@@ -138,7 +139,7 @@ impl Default for Covr {
             nstart: 0,
             ndiv: 0,
             matype: 0,
-            hlibid: " ".repeat(12),
+            hlibid: "\0".repeat(12), // the Fortran static starts as NUL bytes
             hdescr: " ".repeat(21),
             mat: 0,
             mt: 0,
@@ -541,20 +542,20 @@ impl Covr {
                         // structure
                         if n == 1 && ne == 1 {
                             let (nout, nrow, ncol) = (self.nout, self.nrow, self.ncol);
-                            let xa = std::mem::replace(&mut self.x, RV::new(0));
-                            self.press(c, 0, nout, &xa, nrow, ncol);
+                            let mut xa = std::mem::replace(&mut self.x, RV::new(0));
+                            self.press(c, 0, nout, &mut xa, nrow, ncol);
                             self.x = xa;
                         }
                         self.nrow = self.ixmax;
                         if self.mat1 == self.mat && self.mt1 == self.mt {
                             self.itype = 1;
                             let (nout, ixmax) = (self.nout, self.ixmax);
-                            let xa = std::mem::replace(&mut self.xx, RV::new(0));
-                            self.press(c, 0, nout, &xa, ixmax, 1);
+                            let mut xa = std::mem::replace(&mut self.xx, RV::new(0));
+                            self.press(c, 0, nout, &mut xa, ixmax, 1);
                             self.xx = xa;
                             self.itype = 2;
-                            let xa = std::mem::replace(&mut self.rsdx, RV::new(0));
-                            self.press(c, 0, nout, &xa, ixmax, 1);
+                            let mut xa = std::mem::replace(&mut self.rsdx, RV::new(0));
+                            self.press(c, 0, nout, &mut xa, ixmax, 1);
                             self.rsdx = xa;
                         }
                         self.ncol = self.nrow;
@@ -574,8 +575,8 @@ impl Covr {
                         }
                         self.itype = self.matype;
                         let (nout, ixmax) = (self.nout, self.ixmax);
-                        let xa = std::mem::replace(&mut self.cf, RV::new(0));
-                        self.press(c, 0, nout, &xa, 2, ixmax);
+                        let mut xa = std::mem::replace(&mut self.cf, RV::new(0));
+                        self.press(c, 0, nout, &mut xa, 2, ixmax);
                         self.cf = xa;
                     }
                     self.free_all();
@@ -1354,18 +1355,1219 @@ impl Covr {
     }
 
     /// Plot one covariance matrix and its standard deviations.
-    fn plotit(&mut self, c: &mut Ctx, _xig: &mut RV, _yig: &mut RV, _ixn: i32, _ne: i32, _izap: i32) {
-        c.error("covr", "plotit is not ported yet", " ");
+    ///
+    /// The Fortran passes `x(ixmin:)`, `y(ixmin:)`, `rsdx(ixmin:)` and
+    /// `rsdy(ixmin:)`: here index `i` of those is `o+i` with
+    /// `o = ixmin-1`.
+    fn plotit(&mut self, c: &mut Ctx, xig: &mut RV, yig: &mut RV, ixn: i32, _ne: i32, izap: i32) {
+        let qu = "'";
+        let two = 2.0f64;
+        let five = 5.0f64;
+        let ten = 10.0f64;
+        let dx1 = 1.0f64;
+        let dy1 = 0.75f64;
+        let dx2 = -0.25f64;
+        let dy2 = 0.5f64;
+        let dx3 = -0.75f64;
+        let dy3 = 1.9f64;
+        let dy4 = 0.75f64;
+        let yyym = 59.999f64;
+        let xsize = 5.00f64;
+        let ysize = 3.38f64;
+        let yrtest = 10.0f64;
+        let ylogmn = 0.1001f64;
+        let ylogmx = 99.9f64;
+        let zero = 0.0f64;
+        let ixmax = self.ixmax;
+        let o = self.ixmin - 1;
+
+        //--check if mat=mat1 and mt=mt1
+        //--if true, move nu-bar, few-group cross section or spectrum/eV
+        //--into rsdx
+        let mut mtflg = 0;
+        if self.mat == self.mat1 && self.mt == self.mt1 {
+            mtflg = 1;
+            if self.mf35 != 5 {
+                for i in 1..=ixn {
+                    self.rsdx[o + i] = self.xx[i + (ixmax - ixn)];
+                }
+            } else {
+                for i in 1..=ixn {
+                    let de = self.y[o + i + 1] - self.y[o + i];
+                    self.rsdx[o + i] = self.xx[i + (ixmax - ixn)] / de;
+                }
+            }
+        }
+
+        //--determine first rsdx array index with non-zero data
+        let mut ii = 1;
+        while ii <= ixn && self.rsdx[o + ii] <= zero {
+            ii += 1;
+        }
+
+        //--determine first rsdy array index with non-zero data
+        let mut jj = 1;
+        while jj <= ixn && self.rsdy[o + jj] <= zero {
+            jj += 1;
+        }
+
+        //--only plot from higher energy group
+        //  (makes correlation matrix appear square)
+        if jj > ii {
+            ii = jj;
+        }
+        let mut j = 0;
+        xig[1] = self.x[o + ii];
+        yig[1] = 0.0;
+        let mut ymin = 1.0e20f64;
+        let mut ymax = -1.0e20f64;
+        for i in ii..=ixn {
+            j += 1;
+            xig[2 * j] = self.x[o + i];
+            yig[2 * j] = self.rsdx[o + i];
+            if self.rsdx[o + i] > zero && self.rsdx[o + i] < ymin {
+                ymin = self.rsdx[o + i];
+            }
+            if self.rsdx[o + i] > ymax {
+                ymax = self.rsdx[o + i];
+            }
+            xig[2 * j + 1] = self.x[o + i + 1];
+            yig[2 * j + 1] = self.rsdx[o + i];
+        }
+        let mut yrange = if ymin != zero { ymax / ymin } else { 0.0 };
+        let mut ydec = log10(ymin);
+        if ydec < zero {
+            ydec = ydec - 1.0;
+        }
+        let yymin = powi(ten, int(ydec));
+        let mut npts = 2 * j + 2;
+        xig[npts] = self.x[o + ixn + 1];
+        yig[npts] = 0.0;
+        let mut xmin = xig[1];
+        let xmin1 = xmin;
+        let mut t = log10(xmin);
+        let mut t1 = if t < zero { t - 0.99999 } else { t + 0.00001 };
+        let mut i = int(t1);
+        xmin = powi(ten, i);
+        if t - i as f64 > log10(two) {
+            xmin = two * powi(ten, i);
+        }
+        if t - i as f64 > log10(five) {
+            xmin = five * powi(ten, i);
+        }
+        let mut xmax = xig[npts];
+        t = log10(xmax);
+        t = t - t / 200.0;
+        i = int(t);
+        xmax = powi(ten, i + 1);
+        if t - (i as f64) < log10(five) {
+            xmax = five * powi(ten, i);
+        }
+        if t - (i as f64) < log10(two) {
+            xmax = two * powi(ten, i);
+        }
+        let mut xpos = ysize - dy1;
+        let mut ypos = xsize - dx1;
+        let mut wa = 0.0f64;
+        self.pl(c, &format!("1 0 1. 1.{}/", f5(&[xpos, ypos, xsize, ysize, wa])));
+        let strng = self.smilab(c.iverf, self.iza, self.mat, self.mt, izap, mtflg);
+        self.pl(c, &format!("{}{}{}/", qu, strng, qu));
+        self.pl(c, "/");
+        if yrange > yrtest {
+            self.pl(c, "4/");
+        } else {
+            self.pl(c, "3/");
+        }
+        self.pl(c, &format!("{}{}/", ffmt::e1p(xmin, 12, 4), ffmt::e1p(xmax, 12, 4)));
+        self.pl(c, &format!("{}.{}/", qu, qu));
+        self.pl(c, "/");
+        self.pl(c, &format!("{}.{}/", qu, qu));
+        self.pl(c, "/");
+        self.pl(c, "0 0 0 3 2/");
+        self.pl(c, "0");
+
+        //--Write (e,std.dev.), or if the mtflg flag is set, write
+        //--(e,few-group-nu-bar) or (e,few-group-xsec), to the plot file.
+        //--If plotting the relative standard deviation,
+        //--restrict the axis limits to 0.1% to 100% for a log scale
+        //--or less than 60% for a linear scale.
+        //--For few-group data, there is no axis limitation.
+        //--Also set a flag to warn the user when data are modified
+        //--to fit on the plot (but don't get confused by zero data).
+        let mut iwarn = 0;
+        for i in 1..=npts {
+            let mut yyy;
+            if mtflg == 0 {
+                yyy = 100.0 * yig[i];
+                if yrange > yrtest && yyy < ylogmn {
+                    if yyy != zero {
+                        iwarn = 1;
+                    }
+                    yyy = ylogmn;
+                }
+                if yrange > yrtest && yyy > ylogmx {
+                    iwarn = 1;
+                    yyy = ylogmx;
+                } else if yrange <= yrtest && yyy > yyym {
+                    iwarn = 1;
+                    yyy = yyym;
+                }
+            } else {
+                yyy = yig[i];
+                if yrange > yrtest {
+                    if yyy <= yymin {
+                        if yyy != 0.0 {
+                            iwarn = 1;
+                        }
+                        yyy = 1.0001 * yymin;
+                    }
+                }
+            }
+            self.pl(c, &format!("{}{}/", ffmt::e1p(xig[i], 13, 4), ffmt::e1p(yyy, 13, 4)));
+        }
+        self.pl(c, "/");
+
+        j = 0;
+        xig[1] = self.y[o + ii];
+        yig[1] = 0.0;
+        ymin = 1.0e20;
+        ymax = -1.0e20;
+        for i in ii..=ixn {
+            j += 1;
+            xig[2 * j] = self.y[o + i];
+            yig[2 * j] = self.rsdy[o + i];
+            if self.rsdy[o + i] > zero && self.rsdy[o + i] < ymin {
+                ymin = self.rsdy[o + i];
+            }
+            if self.rsdy[o + i] > ymax {
+                ymax = self.rsdy[o + i];
+            }
+            xig[2 * j + 1] = self.y[o + i + 1];
+            yig[2 * j + 1] = self.rsdy[o + i];
+        }
+        yrange = if ymin != zero { ymax / ymin } else { 0.0 };
+        npts = 2 * j + 2;
+        xig[npts] = self.y[o + ixn + 1];
+        yig[npts] = 0.0;
+        ymin = xig[1];
+        // set uncertainty plot lower limit to match the cross
+        // section plot so get a square correlation matrix.
+        if mtflg == 1 {
+            ymin = xmin1;
+        }
+        t = log10(ymin);
+        t1 = if t < zero { t - 0.99999 } else { t + 0.00001 };
+        i = int(t1);
+        if t - i as f64 > zero {
+            ymin = powi(ten, i);
+        }
+        if t - i as f64 > log10(two) {
+            ymin = two * powi(ten, i);
+        }
+        if t - i as f64 > log10(five) {
+            ymin = five * powi(ten, i);
+        }
+        ymax = xig[npts];
+        t = log10(ymax);
+        t = t - t / 200.0;
+        i = int(t);
+        ymax = powi(ten, i + 1);
+        if t - (i as f64) < log10(five) {
+            ymax = five * powi(ten, i);
+        }
+        if t - (i as f64) < log10(two) {
+            ymax = two * powi(ten, i);
+        }
+        xpos = ysize + dy2;
+        ypos = dx2;
+        wa = 90.0;
+        self.pl(c, &format!("-1 0 1. 1.{}/", f5(&[xpos, ypos, xsize, ysize, wa])));
+        let strng = self.smilab(c.iverf, self.iza1, self.mat1, self.mt1, izap, 0);
+        self.pl(c, &format!("{}{}{}/", qu, strng, qu));
+        self.pl(c, "/");
+        if yrange > yrtest {
+            self.pl(c, "4/");
+        } else {
+            self.pl(c, "3/");
+        }
+        self.pl(c, &format!("{}{}/", ffmt::e1p(ymin, 12, 4), ffmt::e1p(ymax, 12, 4)));
+        self.pl(c, &format!("{}.{}/", qu, qu));
+        self.pl(c, "/");
+        self.pl(c, &format!("{}.{}/", qu, qu));
+        self.pl(c, "/");
+        self.pl(c, "0 0 0 3 2/");
+        self.pl(c, "0");
+
+        //--Write (e, std.dev.) to the plot file.  Restrict the axis limits
+        //--to 0.1% to 100% for a log scale or less than 60% for a linear
+        //--scale.
+        for i in 1..=npts {
+            let mut yyy = 100.0 * yig[i];
+            if yrange > yrtest && yyy < ylogmn {
+                if yyy != zero {
+                    iwarn = 1;
+                }
+                yyy = ylogmn;
+            }
+            if yrange > yrtest && yyy > ylogmx {
+                iwarn = 1;
+                yyy = ylogmx;
+            } else if yrange <= yrtest && yyy > yyym {
+                iwarn = 1;
+                yyy = yyym;
+            }
+            self.pl(c, &format!("{}{}/", ffmt::e1p(xig[i], 13, 4), ffmt::e1p(yyy, 13, 4)));
+        }
+        self.pl(c, "/");
+
+        //--write the text describing the axes
+        xpos = dy3;
+        ypos = xsize + dx3;
+        wa = 90.0;
+        self.pl(c, &format!("-1 0 1. 1.{}/", f5(&[xpos, ypos, ysize, 1.0, wa])));
+        let (l1, l2) = if mtflg == 0 {
+            ("#H.75<o>rdinate scale is %", "#H.75<>relative standard deviation.")
+        } else if self.mt == 251 {
+            ("#H.75<o>rdinate scales are % relative", "#H.75<>standard deviation and mu-bar.")
+        } else if self.mt >= 452 && self.mt <= 456 {
+            ("#H.75<o>rdinate scales are % relative", "#H.75<>standard deviation and nu-bar.")
+        } else if self.mf35 == 5 {
+            ("#H.75<o>rdinate scales are % standard", "#H.75<>deviation and spectrum/eV.")
+        } else {
+            ("#H.75<o>rdinate scales are % relative", "#H.75<>standard deviation and barns.")
+        };
+        self.pl(c, &format!("{}{}{}/", qu, l1, qu));
+        self.pl(c, &format!("{}{}{}/", qu, l2, qu));
+        self.pl(c, "0/");
+        xpos = xpos + dy4;
+        self.pl(c, &format!("-1 0 1. 1.{}/", f5(&[xpos, ypos, ysize, 1.0, wa])));
+        self.pl(c, &format!("{}#H.75<a>bscissa scales are energy (e<v>).{}/", qu, qu));
+        self.pl(c, "/");
+        if iwarn != 0 {
+            xpos = xpos + 0.45;
+            self.pl(c, "0/");
+            self.pl(c, &format!("-1 0 1. 1.{}/", f5(&[xpos, ypos, ysize, 1.0, wa])));
+            self.pl(c, &format!("{}#H.75<w>arning:  some uncertainty{}/", qu, qu));
+            self.pl(c, &format!("{}#H.75<>data were suppressed.{}/", qu, qu));
+        }
+        self.pl(c, "0/");
+
+        //--plot the correlation matrix as a shaded contour plot
+        self.matshd(c, xig, yig, ixn, xmin, xmax, ymin, ymax);
+
+        self.xx = RV::new(0);
+        self.xy = RV::new(0);
+    }
+
+    /// Define regions with similar correlations
+    /// and shade them accordingly. `x` and `y` are those of `plotit`
+    /// (offset `ixmin-1`).
+    fn matshd(
+        &mut self,
+        c: &mut Ctx,
+        xig: &mut RV,
+        yig: &mut RV,
+        ixnow: i32,
+        xmin: f64,
+        xmax: f64,
+        ymin: f64,
+        ymax: f64,
+    ) {
+        let qu = "'";
+        let xsize = 5.0f64;
+        let ysize = 3.38f64;
+        let dx1 = -0.25f64;
+        let dy1 = -0.75f64;
+        let dx2 = 0.75f64;
+        let dy2 = 0.60f64;
+        let dx3 = 0.625f64;
+        let dy3 = 1.75f64;
+        let dy4 = 1.375f64;
+        let eps = 1.0e-6f64;
+        let one = 1.0f64;
+        let two = 2.0f64;
+        let o = self.ixmin - 1;
+        let ixmax = self.ixmax;
+
+        //--initialize pattern search.
+        let mut ipat = 0;
+        let mut inext = 0;
+        let mut jnext = 1;
+        let mut ixmip = IV::new(ixnow.max(0) as usize);
+        let mut ixmap = IV::new(ixnow.max(0) as usize);
+        let nwlcf = ixnow * ixnow;
+        let mut ilcf = IV::new(nwlcf.max(0) as usize);
+        let mut ii = 0;
+        let mut none = 0;
+        let mut ntwo = 0;
+        let mut cofm = 0.0f64;
+        let (mut ixmx, mut jxmx) = (0, 0);
+        for i in self.ixmin..=ixmax {
+            ii += 1;
+            let mut jj = 0;
+            for j in self.ixmin..=ixmax {
+                jj += 1;
+                let mut cof = self.cf[ixmax * (i - 1) + j];
+                let cofa = cof.abs() - eps;
+                if cofa > cofm.abs() {
+                    cofm = cof;
+                    ixmx = i;
+                    jxmx = j;
+                }
+                if cofa > two {
+                    ntwo += 1;
+                } else if cofa > one {
+                    none += 1;
+                }
+                if cof > one {
+                    cof = one;
+                }
+                if cof < -one {
+                    cof = -one;
+                }
+                ilcf[ixnow * (ii - 1) + jj] = level(cof, &self.xlev, self.nlev);
+            }
+        }
+        if none > 0 {
+            let strn1 = format!(
+                "processing of mat/mt{}/{} vs. mat1/mt1{}/{}",
+                ffmt::i(self.mat, 5),
+                ffmt::i(self.mt, 3),
+                ffmt::i(self.mat1, 5),
+                ffmt::i(self.mt1, 3)
+            );
+            let strng = format!(
+                "largest coefficient={} at index{}{}",
+                ffmt::e1p(cofm, 13, 5),
+                ffmt::i(ixmx, 4),
+                ffmt::i(jxmx, 4)
+            );
+            c.mess("matshd", &strn1, &strng);
+            let strng = format!("{} coefficients > 1", ffmt::i(none, 4));
+            c.mess("matshd", &strng, "reset and continue.");
+        }
+        if ntwo > 0 {
+            let strng = format!("{} coefficients > 2", ffmt::i(ntwo, 4));
+            c.mess("matshd", &strng, "reset and continue");
+        }
+        self.cf = RV::new(0);
+
+        //--loop over patterns
+        loop {
+            // label 200
+            ipat += 1;
+            if ipat > 99999 {
+                c.error("matshd", "ipat gt 99999.", " ");
+            }
+
+            //--find next un-allocated square
+            loop {
+                // label 210
+                inext += 1;
+                if inext > ixnow {
+                    jnext += 1;
+                }
+                if jnext > ixnow {
+                    break;
+                }
+                if inext > ixnow {
+                    inext = 1;
+                }
+                if ilcf[ixnow * (inext - 1) + jnext] != 0 {
+                    break;
+                }
+            }
+            if jnext > ixnow {
+                break;
+            }
+            let mut il = inext;
+            let mut jl = jnext;
+            let ilevel = ilcf[ixnow * (il - 1) + jl];
+            ilcf[ixnow * (il - 1) + jl] = 0;
+
+            //--find the extent of this pattern in its first row
+            ixmip[jl] = il;
+            ixmap[jl] = il;
+            let jfirst = jl;
+            let mut jlast = jl;
+            loop {
+                // label 220
+                il += 1;
+                if il > ixnow {
+                    break;
+                }
+                if ilcf[ixnow * (il - 1) + jl] != ilevel {
+                    break;
+                }
+                ilcf[ixnow * (il - 1) + jl] = 0;
+                ixmap[jl] = il;
+                inext = il;
+            }
+            loop {
+                // label 230
+                jl += 1;
+                if jl > ixnow {
+                    break;
+                }
+                let i1 = ixmip[jl - 1];
+                let i2 = ixmap[jl - 1];
+                let mut istart = 0;
+                let mut found = false;
+                for i in i1..=i2 {
+                    if ilcf[ixnow * (i - 1) + jl] != ilevel {
+                        continue;
+                    }
+
+                    //--starter square found for this row
+                    jlast = jl;
+                    ixmip[jl] = i;
+                    ixmap[jl] = i;
+                    istart = i;
+                    ilcf[ixnow * (i - 1) + jl] = 0;
+                    found = true;
+                    break;
+                }
+
+                //--no starter is found.  this is the end of current
+                //--pattern.
+                if !found {
+                    break;
+                }
+
+                //--find maximum left extent of pattern in this row
+                // label 250
+                if istart != 1 {
+                    let ilim = istart - 1;
+                    for i in 1..=ilim {
+                        if ilcf[ixnow * (istart - i - 1) + jl] != ilevel {
+                            break;
+                        }
+                        ixmip[jl] = istart - i;
+                        ilcf[ixnow * (istart - i - 1) + jl] = 0;
+                    }
+                }
+
+                //--now find maximum right extent of pattern in this row
+                if istart != ixnow {
+                    let ilim = ixnow - istart;
+                    for i in 1..=ilim {
+                        if ilcf[ixnow * (istart + i - 1) + jl] != ilevel {
+                            break;
+                        }
+                        ixmap[jl] = istart + i;
+                        ilcf[ixnow * (istart + i - 1) + jl] = 0;
+                    }
+                }
+            }
+
+            //--determine the boundary curve (xig,yig) for this pattern
+            // label 290
+            let mut iloc = 0;
+            jl = jfirst - 1;
+            loop {
+                jl += 1;
+                iloc += 1;
+                if iloc > self.nwig {
+                    c.error("matshd", "storage exceeded.", " ");
+                }
+                let ilast = ixmap[jl];
+                xig[iloc] = self.x[o + ilast + 1];
+                yig[iloc] = self.y[o + jl];
+                iloc += 1;
+                if iloc > self.nwig {
+                    c.error("matshd", "storage exceeded.", " ");
+                }
+                xig[iloc] = self.x[o + ilast + 1];
+                yig[iloc] = self.y[o + jl + 1];
+                if jl >= jlast {
+                    break;
+                }
+            }
+            jl = jlast + 1;
+            loop {
+                jl -= 1;
+                iloc += 1;
+                if iloc > self.nwig {
+                    c.error("matshd", "storage exceeded.", " ");
+                }
+                let ifirst = ixmip[jl];
+                xig[iloc] = self.x[o + ifirst];
+                yig[iloc] = self.y[o + jl + 1];
+                iloc += 1;
+                if iloc > self.nwig {
+                    c.error("matshd", "storage exceeded.", " ");
+                }
+                xig[iloc] = self.x[o + ifirst];
+                yig[iloc] = self.y[o + jl];
+                if jl <= jfirst {
+                    break;
+                }
+            }
+
+            //--finished with pattern contour logic
+            //--ready to draw the pattern
+            if ipat == 1 {
+                let xpos = ysize + dy1;
+                let ypos = dx1;
+                let wa = 0.0;
+                self.pl(c, &format!("-1 0 1. 1.{}/", f5(&[xpos, ypos, xsize, xsize, wa])));
+                self.pl(c, "/");
+                self.pl(c, "/");
+                self.pl(c, "4 0 0/");
+                self.pl(c, &format!("{}{}/", ffmt::e1p(xmin, 12, 4), ffmt::e1p(xmax, 12, 4)));
+                self.pl(c, "/");
+                self.pl(c, &format!("{}{}/", ffmt::e1p(ymin, 12, 4), ffmt::e1p(ymax, 12, 4)));
+                self.pl(c, "/");
+            } else {
+                self.pl(c, "2/");
+            }
+            self.pl(c, "/");
+            let jpat = self.patlev(ilevel);
+            if jpat != 0 {
+                self.ishade += 1;
+            }
+            self.pl(c, &format!("0 0 0 0 0{}/", ffmt::i(jpat, 3)));
+            self.pl(c, "0");
+            for i in 1..=iloc {
+                self.pl(c, &format!("{}{}/", ffmt::e1p(xig[i], 13, 4), ffmt::e1p(yig[i], 13, 4)));
+            }
+            self.pl(c, "/");
+        }
+
+        //--draw the legend for the contour plot
+        // label 400
+        let mut xpos = ysize - dx2 + xsize + dy2;
+        let mut ypos = dx2;
+        let wa = 90.0f64;
+        self.pl(c, &format!("-1 0 1. 1.{}/", f5(&[xpos, ypos, xpos, 1.0, wa])));
+        self.pl(c, &format!("{}<c>orrelation <m>atrix{}/", qu, qu));
+        self.pl(c, "/");
+        self.pl(c, "0/");
+        xpos = xpos + dy3;
+        ypos = dx3;
+        self.pl(c, &format!("-1 0 1. 1.{}/", f5(&[xpos, ypos, 1.75, 2.50, wa])));
+        self.pl(c, "/");
+        self.pl(c, "/");
+        self.pl(c, "1 0 0/");
+        self.pl(c, &e3(0.0, 1.0, 1.0));
+        self.pl(c, "/");
+        self.pl(c, &e3(0.0, 1.0, 0.2f32 as f64));
+        self.pl(c, &format!("{}.{}/", qu, qu));
+        self.pl(c, "/");
+        // positive part
+        let mut tlow = 0.0f64;
+        for ilevel in 1..=self.nlev {
+            let mut jpat = self.patlev(ilevel);
+            // switch orientation for positive part of legend on b-w plots
+            if self.icolor == 0 && jpat != 0 {
+                jpat = jpat + 10;
+            }
+            self.pl(c, &format!("0 0 0 0 0{}/", ffmt::i(jpat, 3)));
+            self.pl(c, "0");
+            let thi = self.xlev[ilevel];
+            self.legend_box(c, tlow, thi);
+            if ilevel < self.nlev {
+                self.pl(c, "2/");
+                self.pl(c, "/");
+            }
+            tlow = thi;
+        }
+        ypos = ypos + dy4;
+        self.pl(c, &format!("-1 0 1. 1.{}/", f5(&[xpos, ypos, 1.75, 2.50, wa])));
+        self.pl(c, "/");
+        self.pl(c, "/");
+        self.pl(c, "1 0 0/");
+        self.pl(c, &e3(0.0, 1.0, 1.0));
+        self.pl(c, "/");
+        self.pl(c, &e3(0.0, -1.0, -0.2f32 as f64));
+        self.pl(c, &format!("{}.{}/", qu, qu));
+        self.pl(c, "/");
+        // negative part
+        tlow = 0.0;
+        for iloop in 1..=self.nlev {
+            let ilevel = -iloop;
+            let jpat = self.patlev(ilevel);
+            self.pl(c, &format!("0 0 0 0 0{}/", ffmt::i(jpat, 3)));
+            self.pl(c, "0");
+            let thi = -self.xlev[iloop];
+            self.legend_box(c, tlow, thi);
+            if iloop < self.nlev {
+                self.pl(c, "2/");
+                self.pl(c, "/");
+            }
+            tlow = thi;
+        }
+    }
+
+    /// One box of the legend (five corner points and the end of the curve).
+    fn legend_box(&self, c: &mut Ctx, tlow: f64, thi: f64) {
+        self.pl(c, &format!("0. {}/", ffmt::f(tlow, 6, 3)));
+        self.pl(c, &format!("1. {}/", ffmt::f(tlow, 6, 3)));
+        self.pl(c, &format!("1. {}/", ffmt::f(thi, 6, 3)));
+        self.pl(c, &format!("0. {}/", ffmt::f(thi, 6, 3)));
+        self.pl(c, &format!("0. {}/", ffmt::f(tlow, 6, 3)));
+        self.pl(c, "/");
+    }
+
+    /// Convert the correlation level to a color or b-w shading pattern
+    /// following the conventions of viewr.
+    fn patlev(&self, ilevel: i32) -> i32 {
+        let nlev = self.nlev;
+        let mut jpat = 0;
+        if self.icolor == 0 {
+            if ilevel > 1 {
+                jpat = 20 - (nlev - ilevel) * 2 / self.ndiv;
+            }
+            if ilevel < -1 {
+                jpat = 40 - (nlev + ilevel) * 2 / self.ndiv;
+            }
+        } else {
+            // 10./(nlev-1) is a default (single precision) real
+            let scale = (10.0f32 / (nlev - 1) as f32) as f64;
+            if ilevel > 1 {
+                let t = ((nlev - ilevel) as f32) as f64;
+                jpat = 50 - nint(scale * t);
+            }
+            if ilevel < -1 {
+                let t = ((nlev + ilevel) as f32) as f64;
+                jpat = 60 - nint(scale * t);
+            }
+        }
+        jpat
+    }
+
+    /// Prepare a label for the semi-log plots (`strng` is 80 characters).
+    fn smilab(&self, iverf: i32, iza: i32, mat: i32, mt: i32, izap: i32, mtflg: i32) -> String {
+        let _ = mat;
+        let mut l1 = 6;
+        let str1 = if mt >= 452 && mt <= 456 && mtflg == 0 {
+            "[d]n/n"
+        } else if mt >= 452 && mt <= 456 && mtflg != 0 {
+            "    ]n"
+        } else if mt == 251 && mtflg != 0 {
+            "    ]m"
+        } else if mtflg != 0 && self.mf35 == 5 {
+            l1 = 14;
+            "Grp-average ]f"
+        } else if mtflg == 0 && self.mf35 == 5 {
+            "[d]f/f"
+        } else if mtflg == 0 && mt == 251 {
+            "[d]m/m"
+        } else if mtflg != 0 {
+            "    ]s"
+        } else {
+            "[d]s/s"
+        };
+        let str2 = if mtflg != 0 && self.mf35 == 5 && self.einc > 9.999e4 {
+            // l2=34: the whole string with its last blank
+            format!(">(<e>#LH>in#HXLX>={} <m>e<v>), ", ffmt::f(self.einc / 1.0e6, 5, 2))
+        } else if mtflg != 0 && self.mf35 == 5 && self.einc <= 9.999e4 {
+            // l2=35: without the last blank
+            format!(">(<e>#LH>in#HXLX>= {} e<v>),", ffmt::e1p(self.einc, 9, 2))
+        } else {
+            "> vs. <e> for ".to_string()
+        };
+        let str3 = matmes(iza, mt, iverf);
+        let mut strng = format!("{}{}{}", &str1[..l1], str2, str3);
+        if self.mfflg != -14 {
+        } else if izap == 0 {
+            strng.push_str(", MF40");
+        } else {
+            strng.push_str(&format!(", izap = {}", ffmt::i(izap, 7)));
+        }
+        let mut b = strng.into_bytes();
+        b.resize(80, b' ');
+        String::from_utf8_lossy(&b).to_string()
     }
 
     /// Write a vector or matrix in the boxer format.
-    fn press(&mut self, c: &mut Ctx, _nscr: i32, _nout: i32, _xa: &RV, _nr: i32, _nc: i32) {
-        c.error("covr", "press is not ported yet", " ");
+    ///
+    /// `xa` is the Fortran `xa(nr,nc)`: a view of the caller's array with
+    /// `nr` rows (column-major). The routine changes it (`sigfig`).
+    fn press(&mut self, c: &mut Ctx, _nscr: i32, nout: i32, xa: &mut RV, nr: i32, nc: i32) {
+        let nvmax = 880i32;
+        let ncmax = 900i32;
+        let eps = 1.0e-10f64;
+        let zero = 0.0f64;
+        let at = |i: i32, j: i32| (j - 1) * nr + i;
+
+        let ndimx = nr.max(nc) + 1;
+        if self.nrow > ndimx || self.ncol > ndimx {
+            c.error("press", "storage exceeded.", " ");
+        }
+
+        //--output
+        if nout == 0 {
+            return;
+        }
+        // set formats
+        let (ivft, icft) = setfor(c, self.nvf, self.ncf);
+        // initialize
+        let mut ndig = self.nvf - 6;
+        if self.nvf < 9 {
+            ndig = self.nvf - 3;
+        }
+        let lvmax = ipow(10, self.ncf - 1) - 1;
+        let lcmax = ipow(10, self.ncf) - 1;
+        let mut i = 0i32;
+        let mut istart = 1i32;
+        c.repoz(-self.nscr1);
+        let mut xval = vec![0.0f64; nvmax as usize + 1];
+        let mut icon = vec![0i32; ncmax as usize + 1];
+        // ig and icd have no initial value in the Fortran
+        let mut ig = 0i32;
+        let mut icd = 0i32;
+        loop {
+            // label 480
+            let mut lv = 0i32;
+            let mut lc = 0i32;
+            let mut ivopt = 1;
+            let mut icopt = 1;
+            let mut iv = 0i32;
+            let mut ic = 0i32;
+            let mut nsym = 0;
+            if self.ncol == 0 {
+                nsym = 1;
+            }
+            if self.ncol == 0 {
+                self.ncol = self.nrow;
+            }
+            let nrow = self.nrow;
+            let ncol = self.ncol;
+            let mut xvtest;
+            if nrow == ncol {
+                ig = self.read_scr_row(c, ncol);
+                for j in 1..=ncol {
+                    xa[at(2, j)] = sigfig(self.scr[j], ndig, 0);
+                }
+                xvtest = xa[at(2, 1)];
+                if nsym == 1 {
+                    xvtest = xa[at(2, i + 1)];
+                }
+            } else {
+                for ii in 1..=nrow {
+                    for jj in 1..=ncol {
+                        xa[at(ii, jj)] = sigfig(xa[at(ii, jj)], ndig, 0);
+                    }
+                }
+                xvtest = xa[at(istart, 1)];
+            }
+
+            //--build xval and icon from a matrix xa(i,j)
+            // begin loop over rows
+            loop {
+                // label 470
+                i += 1;
+                let mut jlow = 1;
+                let im1 = i - 1;
+                let mut im1ind = im1;
+                let mut iind = i;
+                if ncol == nrow {
+                    im1ind = 1;
+                    iind = 2;
+                    if nsym == 1 {
+                        jlow = i;
+                    }
+                    if i != istart {
+                        for j in 1..=ncol {
+                            xa[at(1, j)] = xa[at(2, j)];
+                        }
+                        while ig < i {
+                            ig = self.read_scr_row(c, ncol);
+                        }
+                        for j in 1..=ncol {
+                            xa[at(iind, j)] = sigfig(self.scr[j], ndig, 0);
+                        }
+                        // check for symmetry in the matrix
+                        if nsym == 1 && xa[at(im1ind, i)] != zero {
+                            let crit = (xa[at(im1ind, i)] - xa[at(iind, im1)]) / xa[at(im1ind, i)];
+                            let mut test = 1.0f64;
+                            test = test / 1000.0;
+                            // the Fortran message prints the column ii,
+                            // which has no value here (see the plan notes):
+                            // the port prints column i
+                            let strng = format!(
+                                "i{} j{} xa(i,j)={} xa(j,i)={}",
+                                ffmt::i(i, 3),
+                                ffmt::i(im1, 3),
+                                ffmt::e1p(xa[at(im1ind, i)], 12, 4),
+                                ffmt::e1p(xa[at(iind, im1)], 12, 4)
+                            );
+                            if crit.abs() > test {
+                                c.error("press", "matrix not symmetric", &strng);
+                            }
+                            test = 1.0;
+                            test = test / 1000000.0;
+                            if crit.abs() >= test {
+                                c.mess("press", "matrix not symmetric", &strng);
+                            }
+                        }
+                    }
+                }
+                // label 250
+                for j in jlow..=ncol {
+                    loop {
+                        //--begin pattern-search logic
+                        // label 310
+                        if ivopt != 0 {
+                            let test = eps * xvtest.abs();
+                            if (xa[at(iind, j)] - xvtest).abs() <= test && lv != lvmax {
+                                // passes repeated-value test
+                                lv += 1;
+                                icd = 0;
+                            } else {
+                                // fails test
+                                ivopt = 0;
+                            }
+                        }
+                        if icopt != 0 {
+                            // test carry-down option
+                            let mut xctest = 0.0f64;
+                            if i > istart {
+                                xctest = xa[at(im1ind, j)];
+                            }
+                            let test = eps * xctest.abs();
+                            if (xa[at(iind, j)] - xctest).abs() <= test && lc != lcmax {
+                                // passes carry-down test
+                                lc += 1;
+                                icd = 1;
+                            } else {
+                                // fails test
+                                icopt = 0;
+                            }
+                        }
+                        if icopt != 0 || ivopt != 0 {
+                            break;
+                        }
+
+                        //--have found end of data pattern.  store data and
+                        //--re-initialize
+                        ic += 1;
+                        if icd != 0 {
+                            // carry-down option
+                            icon[ic as usize] = lc;
+                        } else {
+                            // repeated-value option
+                            icon[ic as usize] = -lv;
+                            iv += 1;
+                            xval[iv as usize] = xvtest;
+                        }
+                        lv = 0;
+                        lc = 0;
+                        ivopt = 1;
+                        icopt = 1;
+                        xvtest = xa[at(iind, j)];
+                    }
+                }
+                // if container is nearly full, discontinue pattern
+                // searches, write out the data processed up to this point,
+                // and then begin building a new xval and icon array (ie., a
+                // new page).
+                let mut leng = ncol + 1;
+                if nsym == 1 {
+                    leng = ncol + 1 - i;
+                }
+                if iv + leng > nvmax || ic + leng > ncmax {
+                    break;
+                }
+                if i >= nrow {
+                    break;
+                }
+            }
+            // store last pattern
+            // label 440
+            ic += 1;
+            if icd != 0 {
+                icon[ic as usize] = lc;
+            } else {
+                icon[ic as usize] = -lv;
+                iv += 1;
+                xval[iv as usize] = xvtest;
+            }
+            let nval = iv;
+            let ncon = ic;
+            let nrowm = nrow - i;
+            if nsym == 1 {
+                self.ncol = 0;
+            }
+
+            //--finished building xval and icon.  write results
+            let tail = format!(
+                "{}{}{}{}{}{}{}{}{}{}{}",
+                ffmt::i(self.mat, 5),
+                ffmt::i(self.mt, 4),
+                ffmt::i(self.mat1, 5),
+                ffmt::i(self.mt1, 4),
+                ffmt::i(nval, 4),
+                ffmt::i(self.nvf, 3),
+                ffmt::i(ncon, 4),
+                ffmt::i(self.ncf, 3),
+                ffmt::i(nrowm, 4),
+                ffmt::i(nrow, 4),
+                ffmt::i(self.ncol, 4)
+            );
+            if istart == 1 {
+                let s = format!(
+                    "{} {} {}{}",
+                    ffmt::i(self.itype, 1),
+                    ffmt::a(&self.hlibid, 12),
+                    ffmt::a(&self.hdescr, 21),
+                    tail
+                );
+                c.io.write_line(nout, &s);
+            }
+            if istart > 1 {
+                let s = format!("{} {}{}", ffmt::i(self.itype, 1), "-".repeat(34), tail);
+                c.io.write_line(nout, &s);
+            }
+            if nval > 0 {
+                write_list(c, nout, ivft, &xval[1..=nval as usize], &[]);
+            }
+            if ncon > 0 {
+                write_list(c, nout, icft, &[], &icon[1..=ncon as usize]);
+            }
+            if nrowm == 0 {
+                break;
+            }
+            // write new page
+            istart = i + 1;
+        }
+        if self.itype > 2 {
+            c.io.so("\n   matrix data written.");
+        }
     }
+
+    /// `read(nscr1) ig,(scr(j),j=1,n)`; gives `ig`.
+    fn read_scr_row(&mut self, c: &mut Ctx, n: i32) -> i32 {
+        let n = n.max(0) as usize;
+        let scr = &mut self.scr.0;
+        c.io.read_rec_with(self.nscr1.abs(), |r| {
+            let ig = r.i();
+            r.rs(&mut scr[..n]);
+            ig
+        })
+    }
+}
+
+/// `5f8.3`.
+fn f5(v: &[f64]) -> String {
+    v.iter().map(|x| ffmt::f(*x, 8, 3)).collect()
+}
+
+/// `(1p,3e12.4,'/')`.
+fn e3(a: f64, b: f64, c: f64) -> String {
+    format!("{}{}{}/", ffmt::e1p(a, 12, 4), ffmt::e1p(b, 12, 4), ffmt::e1p(c, 12, 4))
+}
+
+/// Index the intensity c on scale xlev.
+fn level(c: f64, xlev: &RV, nlev: i32) -> i32 {
+    let zero = 0.0f64;
+    let mut ilev = 0;
+    for i in 1..=nlev {
+        ilev = i;
+        if c.abs() < xlev[i] {
+            break;
+        }
+    }
+    if c < zero {
+        ilev = -ilev;
+    }
+    ilev
+}
+
+/// Generate a reaction name in nuclear physics notation (`str3`, 39
+/// characters at most).
+fn matmes(iza: i32, mt: i32, iverf: i32) -> String {
+    let iz = iza / 1000;
+    let ia = iza - iz * 1000;
+    let lname = elem(iz);
+    let liso = if ia > 0 && ia < 10 {
+        format!("#EH<{}#HXEX", ffmt::i(ia, 1))
+    } else if ia >= 10 && ia < 100 {
+        format!("#EH<{}#HXEX", ffmt::i(ia, 2))
+    } else if ia >= 100 {
+        format!("#EH<{}#HXEX", ffmt::i(ia, 3))
+    } else {
+        String::new()
+    };
+    let lmat = if ia == 0 { lname.to_string() } else { format!("{}{}", liso, lname) };
+    let (lnamel, ivl, lnamer) = mtno(mt, iverf);
+    let lnam = if ivl <= 0 {
+        lnamer
+    } else if ivl < 10 {
+        format!("#L.25H.75<{}#HXLX<)", ffmt::i(ivl, 1))
+    } else {
+        format!("#L.25H.75<{}#HXLX<)", ffmt::i(ivl, 2))
+    };
+    let mut s = format!("{}{}{}", lmat, lnamel, lnam);
+    s.truncate(39);
+    s
+}
+
+/// Convert a 'Z' value into a character element name (without its
+/// trailing blank).
+fn elem(iz: i32) -> &'static str {
+    const ENAME: [&str; 103] = [
+        "<h>", "<h>e", "<l>i", "<b>e", "<b>", "<c>", "<n>", "<o>", "<f>", "<n>e", "<n>a", "<m>g", "<a>l", "<s>i",
+        "<p>", "<s>", "<c>l", "<a>r", "<k>", "<c>a", "<s>c", "<t>i", "<v>", "<c>r", "<m>n", "<f>e", "<c>o", "<n>i",
+        "<c>u", "<z>n", "<g>a", "<g>e", "<a>s", "<s>e", "<b>r", "<k>r", "<r>b", "<s>r", "<y>", "<z>r", "<n>b",
+        "<m>o", "<t>c", "<r>u", "<r>h", "<p>d", "<a>g", "<c>d", "<i>n", "<s>n", "<s>b", "<t>e", "<i>", "<x>e",
+        "<c>s", "<b>a", "<l>a", "<c>e", "<p>r", "<n>d", "<p>m", "<s>m", "<e>u", "<g>d", "<t>b", "<d>y", "<h>o",
+        "<e>r", "<t>m", "<y>b", "<l>u", "<h>f", "<t>a", "<w>", "<r>e", "<o>s", "<i>r", "<p>t", "<a>u", "<h>g",
+        "<t>l", "<p>b", "<b>i", "<p>o", "<a>t", "<r>n", "<f>r", "<r>a", "<a>c", "<t>h", "<p>a", "<u>", "<n>p",
+        "<p>u", "<a>m", "<c>m", "<b>k", "<c>f", "<e>s", "<f>m", "<m>d", "<n>o", "<l>w",
+    ];
+    ENAME[(iz - 1) as usize]
+}
+
+/// Convert an MT-number to a Hollerith name: the left name (its first
+/// `inamel` characters), the discrete level number `ivl` and the right
+/// name (its first `inamer` characters).
+fn mtno(mt: i32, iverf: i32) -> (String, i32, String) {
+    const IRA1: [i32; 33] = [
+        1, 2, 3, 4, 16, 17, 18, 22, 28, 37, 51, 91, 102, 103, 104, 105, 106, 107, 111, 207, 780, 781, 452, 455, 456,
+        25, 24, 32, 33, 41, 112, 115, 116,
+    ];
+    const IRA2: [usize; 33] = [5, 4, 7, 6, 3, 3, 2, 5, 3, 3, 1, 6, 4, 2, 2, 2, 6, 4, 3, 5, 5, 5, 5, 5, 5, 6, 6, 3, 3, 4, 5, 3, 3];
+    const HIRA: [&str; 33] = [
+        "tot.)   ", "el.)    ", "nonel.) ", "inel.)  ", "2n)     ", "3n)     ", "f)      ", "n]a<)   ", "np)     ",
+        "4n)     ", ")       ", "cont.)  ", "]g<)    ", "p)      ", "d)      ", "t)      ", "<h>e3)  ", "]a<)    ",
+        "2p      ", "<h>e)   ", "]a<0)   ", "]a<1)   ", " ]n<)   ", " ]n<)   ", " ]n<)   ", "3n]a<)  ", "2n]a<)  ",
+        "nd)     ", "nt)     ", "2np)    ", "p]a<)   ", "pd)     ", "pt)     ",
+    ];
+    let v5 = iverf > 5;
+
+    //--set the left name of this reaction
+    let mut lnamel: String = if mt > 50 && mt < 92 {
+        "(n,n".into()
+    } else if mt >= 600 && mt < 650 && v5 {
+        "(n,p".into()
+    } else if mt >= 650 && mt < 700 && v5 {
+        "(n,d".into()
+    } else if mt >= 700 && mt < 750 && v5 {
+        "(n,t".into()
+    } else if mt >= 750 && mt < 800 && v5 {
+        "(n,h".into()
+    } else if mt >= 800 && mt < 850 && v5 {
+        "(n,a".into()
+    } else if mt == 452 {
+        "(total".into()
+    } else if mt == 455 {
+        "(delayed".into()
+    } else if mt == 456 {
+        "(prompt".into()
+    } else if mt == 251 {
+        "(mt".into()
+    } else if mt == 261 {
+        "(spectr.".into()
+    } else {
+        "(n,".into()
+    };
+
+    //--set the discrete level number
+    let mut ivl = -1;
+    if mt > 50 && mt < 91 {
+        ivl = mt - 50;
+    }
+    if mt >= 600 && mt < 650 && v5 {
+        ivl = mt - 600;
+    }
+    if mt >= 650 && mt < 700 && v5 {
+        ivl = mt - 650;
+    }
+    if mt >= 700 && mt < 750 && v5 {
+        ivl = mt - 700;
+    }
+    if mt >= 750 && mt < 800 && v5 {
+        ivl = mt - 750;
+    }
+    if mt >= 800 && mt < 850 && v5 {
+        ivl = mt - 800;
+    }
+
+    //--set the right name of this reaction
+    let mut jloc = 11usize;
+    let mut idone = false;
+    for j in 1..=33usize {
+        jloc = j;
+        if IRA1[j - 1] == mt || (ivl >= 0 && ivl <= 99 && IRA1[j - 1] == 51) {
+            idone = true;
+            break;
+        }
+    }
+    if !idone {
+        // write(nmeh1(4:6),'(i3)') mt
+        lnamel = format!("(mt{}", ffmt::i(mt, 3));
+        jloc = 11;
+    }
+    let lnamer = HIRA[jloc - 1][..IRA2[jloc - 1]].to_string();
+    (lnamel, ivl, lnamer)
 }
 
 /// Copy nin to the listing (`copyst(nin,nsyso)`): each record as 80
 /// characters (`20a4`).
+/// The output formats of setfor: (items per record, kind, w, d).
+/// Kind 0 is `iw`, 1 is `fw.d`, 2 is `1pEw.d`.
+const IFT: [(usize, u8, usize, usize); 14] = [
+    (80, 0, 1, 0),
+    (40, 0, 2, 0),
+    (26, 0, 3, 0),
+    (20, 0, 4, 0),
+    (16, 0, 5, 0),
+    (13, 0, 6, 0),
+    (11, 1, 7, 4),
+    (10, 1, 8, 5),
+    (8, 2, 9, 2),
+    (8, 2, 10, 3),
+    (7, 2, 11, 4),
+    (6, 2, 12, 5),
+    (6, 2, 13, 6),
+    (5, 2, 14, 7),
+];
+
+/// Set the formats for output; gives the 1-based indexes of `IFT`.
+fn setfor(c: &mut Ctx, nvf: i32, ncf: i32) -> (usize, usize) {
+    if nvf < 7 || nvf > 14 || ncf < 1 || ncf > 6 {
+        let strng = format!("nvf (={}) or ncf (={} is illegal.", ffmt::i(nvf, 3), ffmt::i(ncf, 3));
+        c.error("setfor", &strng, " ");
+    }
+    (nvf as usize, ncf as usize)
+}
+
+/// `write(nout,ift(k)) (items)`: one of `reals` or `ints` is empty.
+fn write_list(c: &mut Ctx, nout: i32, k: usize, reals: &[f64], ints: &[i32]) {
+    let (per, kind, w, d) = IFT[k - 1];
+    let n = reals.len().max(ints.len());
+    let mut s = String::new();
+    for m in 0..n {
+        // a real item needs a real edit descriptor and the reverse:
+        // the Fortran gives a run-time error, which setfor stops here
+        let item = match kind {
+            0 => {
+                if m >= ints.len() {
+                    c.error("press", "real item with an integer format", " ");
+                }
+                ffmt::i(ints[m], w)
+            }
+            _ => {
+                if m >= reals.len() {
+                    c.error("press", "integer item with a real format", " ");
+                }
+                if kind == 1 {
+                    ffmt::f(reals[m], w, d)
+                } else {
+                    ffmt::e1p(reals[m], w, d)
+                }
+            }
+        };
+        s.push_str(&item);
+        if (m + 1) % per == 0 || m + 1 == n {
+            c.io.write_line(nout, &s);
+            s.clear();
+        }
+    }
+}
+
 fn copyst(c: &mut Ctx, nin: i32) {
     c.repoz(nin);
     let nun = nin.abs();
@@ -1473,5 +2675,153 @@ fn finds(c: &mut Ctx, mat: i32, mf: i32, mt: i32, ntape: i32) {
             // label 250
             c.skiprz(ntape, -2);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fio::ListInput;
+
+    fn xlev(v: &[f64]) -> RV {
+        let mut r = RV::new(v.len());
+        for (i, x) in v.iter().enumerate() {
+            r[i as i32 + 1] = *x;
+        }
+        r
+    }
+
+    #[test]
+    fn setfor_formats_fit_80_columns() {
+        // the boxer formats of setfor: ints 1..6, reals 7..14
+        for (k, &(per, kind, w, d)) in IFT.iter().enumerate() {
+            assert!(per * w <= 80, "format {}", k + 1);
+            assert_eq!(kind == 0, k < 6);
+            if kind == 0 {
+                assert_eq!(w, k + 1);
+                assert_eq!(d, 0);
+            }
+        }
+        assert_eq!(IFT[9], (8, 2, 10, 3)); // (1p8e10.3), nvf = 10
+        assert_eq!(IFT[6], (11, 1, 7, 4)); // (11f7.4), nvf = 7
+    }
+
+    #[test]
+    fn hlibid_starts_as_nul_bytes() {
+        // written as is when the first library matrix is null
+        let cv = Covr::new();
+        assert_eq!(cv.hlibid.as_bytes(), &[0u8; 12]);
+    }
+
+    #[test]
+    fn level_finds_the_interval_and_sign() {
+        let x = xlev(&[0.001, 0.1, 0.2, 0.3, 0.6, 1.001]);
+        assert_eq!(level(0.0, &x, 6), 1);
+        assert_eq!(level(0.05, &x, 6), 2);
+        assert_eq!(level(0.1, &x, 6), 3);
+        assert_eq!(level(-0.25, &x, 6), -4);
+        assert_eq!(level(1.0, &x, 6), 6);
+        // above the last level: the last level
+        assert_eq!(level(-5.0, &x, 6), -6);
+    }
+
+    #[test]
+    fn patlev_color_and_monochrome() {
+        let mut cv = Covr::new();
+        cv.nlev = 6;
+        cv.ndiv = 1;
+        cv.icolor = 1;
+        // scale = 10/5 = 2
+        assert_eq!(cv.patlev(1), 0);
+        assert_eq!(cv.patlev(-1), 0);
+        assert_eq!(cv.patlev(6), 50);
+        assert_eq!(cv.patlev(2), 42);
+        assert_eq!(cv.patlev(-6), 60);
+        assert_eq!(cv.patlev(-2), 52);
+        cv.icolor = 0;
+        assert_eq!(cv.patlev(6), 20);
+        assert_eq!(cv.patlev(2), 12);
+        assert_eq!(cv.patlev(-3), 34);
+        // nlev 7 (ndiv 1): scale is 10./6 in single precision
+        cv.icolor = 1;
+        cv.nlev = 7;
+        let scale = (10.0f32 / 6.0f32) as f64;
+        assert_eq!(cv.patlev(4), 50 - nint(scale * 3.0));
+    }
+
+    #[test]
+    fn mtno_names() {
+        assert_eq!(mtno(1, 7), ("(n,".to_string(), -1, "tot.)".to_string()));
+        assert_eq!(mtno(102, 7), ("(n,".to_string(), -1, "]g<)".to_string()));
+        assert_eq!(mtno(51, 7), ("(n,n".to_string(), 1, ")".to_string()));
+        assert_eq!(mtno(91, 7), ("(n,n".to_string(), -1, "cont.)".to_string()));
+        assert_eq!(mtno(452, 7), ("(total".to_string(), -1, " ]n<)".to_string()));
+        // 251 is not in the table: the "(mt" name gets the number
+        assert_eq!(mtno(251, 7), ("(mt251".to_string(), -1, ")".to_string()));
+        // (n,p) levels only for ENDF-6 and later
+        assert_eq!(mtno(601, 7), ("(n,p".to_string(), 1, ")".to_string()));
+        assert_eq!(mtno(601, 5), ("(mt601".to_string(), -1, ")".to_string()));
+        // an MT that is not in the table
+        assert_eq!(mtno(999, 7), ("(mt999".to_string(), -1, ")".to_string()));
+    }
+
+    #[test]
+    fn matmes_labels() {
+        assert_eq!(elem(26), "<f>e");
+        assert_eq!(elem(92), "<u>");
+        assert_eq!(matmes(26056, 102, 7), "#EH<56#HXEX<f>e(n,]g<)");
+        assert_eq!(matmes(92235, 18, 7), "#EH<235#HXEX<u>(n,f)");
+        assert_eq!(matmes(6000, 2, 7), "<c>(n,el.)");
+        assert_eq!(matmes(1001, 51, 7), "#EH<1#HXEX<h>(n,n#L.25H.75<1#HXLX<)");
+        assert_eq!(matmes(1001, 62, 7), "#EH<1#HXEX<h>(n,n#L.25H.75<12#HXLX<)");
+    }
+
+    #[test]
+    fn smilab_is_80_characters() {
+        let mut cv = Covr::new();
+        cv.mf35 = 3;
+        cv.mfflg = -11;
+        let s = cv.smilab(7, 26056, 2600, 102, 0, 0);
+        assert_eq!(s.len(), 80);
+        assert_eq!(s.trim_end(), "[d]s/s> vs. <e> for #EH<56#HXEX<f>e(n,]g<)");
+        let s = cv.smilab(7, 26056, 2600, 102, 0, 1);
+        assert_eq!(s.trim_end(), "    ]s> vs. <e> for #EH<56#HXEX<f>e(n,]g<)");
+        cv.mfflg = -14;
+        let s = cv.smilab(7, 26056, 2600, 251, 0, 1);
+        assert_eq!(s.trim_end(), "    ]m> vs. <e> for #EH<56#HXEX<f>e(mt251), MF40");
+        let s = cv.smilab(7, 26056, 2600, 251, 1, 0);
+        assert_eq!(s.trim_end(), "[d]m/m> vs. <e> for #EH<56#HXEX<f>e(mt251), izap =       1");
+        cv.mfflg = -12;
+        cv.mf35 = 5;
+        cv.einc = 2.0e6;
+        let s = cv.smilab(7, 92235, 9228, 18, 0, 1);
+        assert_eq!(s.trim_end(), "Grp-average ]f>(<e>#LH>in#HXLX>= 2.00 <m>e<v>), #EH<235#HXEX<u>(n,f)");
+        cv.einc = 5.0e3;
+        let s = cv.smilab(7, 92235, 9228, 18, 0, 1);
+        assert_eq!(s.trim_end(), "Grp-average ]f>(<e>#LH>in#HXLX>=  5.00E+03 e<v>),#EH<235#HXEX<u>(n,f)");
+    }
+
+    #[test]
+    fn read_dyn_count_from_first_value() {
+        let mut inp = ListInput::new(b"3 .1 .5 1. 7/\n4 .2/\n".to_vec());
+        let read = |inp: &mut ListInput| {
+            inp.read_dyn(|o| {
+                if o.is_empty() {
+                    Some(Kind::Int)
+                } else if (o.len() as i32) <= geti(&o[0], 0) {
+                    Some(Kind::Real)
+                } else {
+                    None
+                }
+            })
+        };
+        let v = read(&mut inp);
+        assert_eq!(v.len(), 4);
+        assert_eq!(geti(&v[0], 0), 3);
+        assert_eq!(getr(&v[3], 0.0), 1.0);
+        // a slash ends the list early
+        let v = read(&mut inp);
+        assert_eq!(v.len(), 2);
+        assert_eq!(getr(&v[1], 0.0), 0.2);
     }
 }

@@ -1,6 +1,6 @@
 # Plan: port COVR
 
-Status: steps 1 and 2 done; step 3 (plots) next.
+Status: steps 1 to 4 done; step 5 (variants and coverage) next.
 
 ## Goal
 
@@ -100,8 +100,8 @@ The ERRORR run before each COVR call sets the code path:
 * `epmin` is given in 18_1 (1000 eV) and 20_1 (0.01 eV); 20_1 also has
   card 3a `irelco` = 1 and only text units.
 * 65_1 has a card 4 with explicit zeros (`9228 0 0 0`).
-* NJOY2016 run two times gives the same bytes (see the table at the end
-  when the check is done).
+* NJOY2016 run two times gives the same bytes: all 27 cases (listing,
+  tapes, terminal output and exit status) are identical.
 
 ### Steps 1 and 2
 
@@ -126,3 +126,23 @@ The ERRORR run before each COVR call sets the code path:
   and `mat1` differ, and `nout` < 0 (the plot option then reads the
   formatted unit 11 as binary). Step 5 checks these with variants.
 
+
+### Steps 3 and 4
+
+* `plotit`, `matshd`, `patlev`, `smilab`, `matmes`, `elem`, `mtno`,
+  `press` and `setfor` are ported. The Fortran passes `x(ixmin:)` and
+  others to `plotit`/`matshd`; the port uses the offset `ixmin` - 1.
+* `patlev` computes `scale=10./(nlev-1)` in single precision (`10.`
+  is a default real); the port does the same.
+* `mtno`: MT 251 is not in the `ira1` table, so the label is "(mt251)".
+* `hlibid` is a module variable with no initial value: gfortran gives
+  12 NUL bytes. When the first library matrix is null, `press` writes
+  these bytes to the output tape. The port starts `hlibid` as 12 NULs.
+* `press`: the "matrix not symmetric" message writes the column `ii`,
+  which has no value at that point in the Fortran. The port writes
+  column `i`. No case reaches this message.
+* Library decks (made by hand, step 5 adds them as variants): 05_1 tape
+  with `matype` 3 and 4, 15_2 with a list of 5 pairs, 15_1 (MF31), 16_2
+  (MF34), 18_1 (MF35), 20_1 (first matrix null, NUL `hlibid`), 65_1
+  (explicit zeros), and `nout` < 0. All 9 are identical to NJOY2016
+  (listing, tape, terminal output, exit status).
