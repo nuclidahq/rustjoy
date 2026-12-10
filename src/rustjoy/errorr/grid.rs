@@ -1040,3 +1040,60 @@ impl Errorr {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::farr::F;
+
+    /// Run `merge` of `x` into `y`; return the new y grid.
+    fn run(x: &[f64], y: &[f64], e1: f64, e2: f64) -> Vec<f64> {
+        let mut c = Ctx::new(crate::fio::Io::detached());
+        let (mut xs, mut ys) = (x.to_vec(), y.to_vec());
+        ys.resize(y.len() + x.len() + 1, 0.0);
+        let (mut nx, mut ny) = (x.len() as i32, y.len() as i32);
+        let nmax = ys.len() as i32;
+        merge(&mut c, &mut F(&mut xs), &mut nx, nmax, &mut F(&mut ys), &mut ny, nmax, 9, e1, e2);
+        ys.truncate(ny as usize);
+        ys
+    }
+
+    /// The grid point that `merge` makes from `v` (9 digits, times the
+    /// NJOY bias 1.0000000000001).
+    fn s(v: &[f64]) -> Vec<f64> {
+        v.iter().map(|&x| sigfig(x, 9, 0)).collect()
+    }
+
+    #[test]
+    fn merge_into_empty_copies() {
+        assert_eq!(run(&[1.0, 2.0, 3.0], &[], 0.0, 0.0), s(&[1.0, 2.0, 3.0]));
+    }
+
+    #[test]
+    fn merge_makes_the_union() {
+        let y = run(&[0.5, 2.0, 3.0, 6.0], &s(&[1.0, 3.0, 5.0]), 0.0, 0.0);
+        assert_eq!(y, s(&[0.5, 1.0, 2.0, 3.0, 5.0, 6.0]));
+    }
+
+    #[test]
+    fn merge_skips_near_duplicates_below() {
+        // 2.99999 is within 1e-5 * 3 below 3: it is not added.
+        // 4.9999 is not within 1e-5 * 5 of 5: it is added.
+        let y = run(&[2.99999, 4.9999], &s(&[1.0, 3.0, 5.0]), 0.0, 0.0);
+        assert_eq!(y, s(&[1.0, 3.0, 4.9999, 5.0]));
+        // A point just above a y point is added (as in the Fortran).
+        let y = run(&[3.00001], &s(&[1.0, 3.0, 5.0]), 0.0, 0.0);
+        assert_eq!(y, s(&[1.0, 3.0, 3.00001, 5.0]));
+    }
+
+    #[test]
+    fn merge_keeps_the_open_window() {
+        // Only points with e1 < x < e2 are used (after the rounding).
+        assert_eq!(run(&[0.5, 2.0, 3.0, 4.0, 5.0], &[], 1.0, 4.0), s(&[2.0, 3.0]));
+    }
+
+    #[test]
+    fn merge_rounds_to_ndig() {
+        assert_eq!(run(&[1.0000000001, 2.123456789123], &[], 0.0, 0.0), s(&[1.0, 2.12345679]));
+    }
+}

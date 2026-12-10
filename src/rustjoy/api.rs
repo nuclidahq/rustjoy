@@ -1565,6 +1565,42 @@ mod tests {
     }
 
     #[test]
+    fn errorr_check_messages() {
+        let t = Tape::new(Mode::Text);
+        let pendf = ErrorrTapes { endf: &t, pendf: Some(&t), gendf: None, covariances: None };
+        let gendf = ErrorrTapes { endf: &t, pendf: None, gendf: Some(&t), covariances: None };
+        let ok = ErrorrOpts { mat: 125, neutron_groups: vec![1e-5, 2e7], ..Default::default() };
+        assert_eq!(ok.check(&pendf), Ok(()));
+        let err = |o: ErrorrOpts, t: &ErrorrTapes| o.check(t).unwrap_err();
+        assert_eq!(err(ErrorrOpts { mat: 0, ..ok.clone() }, &pendf), "the material must be positive");
+        let none = ErrorrTapes { pendf: None, ..pendf };
+        assert_eq!(err(ok.clone(), &none), "a PENDF or a GENDF tape is needed");
+        for mfcov in [31, 35, 40] {
+            assert!(err(ErrorrOpts { mfcov, ..ok.clone() }, &pendf).contains("GENDF tape is needed"));
+            assert_eq!(ErrorrOpts { mfcov, ..ok.clone() }.check(&gendf), Ok(()));
+        }
+        let cov = Tape::new(Mode::Binary);
+        let mixed = ErrorrTapes { covariances: Some(&cov), ..pendf };
+        assert!(err(ErrorrOpts { output: Mode::Text, ..ok.clone() }, &mixed).contains("mode"));
+        assert_eq!(ok.check(&mixed), Ok(()));
+        assert_eq!(err(ErrorrOpts { iread: 3, ..ok.clone() }, &pendf), "iread must be 0, 1 or 2");
+        assert_eq!(err(ErrorrOpts { iwt: 13, ..ok.clone() }, &pendf), "iwt must be 1 to 12");
+        let no_groups = ErrorrOpts { neutron_groups: vec![], ..ok.clone() };
+        assert!(err(no_groups.clone(), &pendf).contains("group bounds"));
+        assert_eq!(ErrorrOpts { ign: 3, ..no_groups }.check(&pendf), Ok(()));
+        assert!(err(ErrorrOpts { iwt: 4, ..ok.clone() }, &pendf).contains("4 weight"));
+        assert!(err(ErrorrOpts { iwt: 1, ..ok.clone() }, &pendf).contains("weight function"));
+        let r1 = ErrorrOpts { iread: 1, mts: vec![1, 2], ek: vec![1e-5, 1e3, 2e7], ..ok.clone() };
+        assert!(err(r1.clone(), &pendf).contains("akxy"));
+        let akxy = vec![vec![1.0, 0.0]; 4];
+        assert_eq!(ErrorrOpts { akxy: akxy.clone(), ..r1.clone() }.check(&pendf), Ok(()));
+        assert!(err(ErrorrOpts { ek: vec![1e-5], akxy, ..r1.clone() }, &pendf).contains("2 bounds"));
+        assert!(err(ErrorrOpts { mts: vec![], ..r1 }, &pendf).contains("MTs"));
+        let x = ErrorrOpts { cross_material: vec![(0, 2)], ..ok };
+        assert!(err(x, &pendf).contains("cross-material"));
+    }
+
+    #[test]
     fn cards_with_nulls() {
         assert_eq!(card(&[int(5), None, Some("x".into()), None]), "5,,x/\n");
         assert_eq!(card(&[int(5), None]), "5/\n");

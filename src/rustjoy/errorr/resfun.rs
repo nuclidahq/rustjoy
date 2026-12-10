@@ -996,4 +996,120 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn efacphi_hard_sphere_phases() {
+        let mut phi = 0.0;
+        efacphi(0, 0.7, &mut phi);
+        assert_eq!(phi, 0.7);
+        efacphi(1, 0.7, &mut phi);
+        assert_eq!(phi, 0.7 - atan(0.7));
+        // phi_l = rho - atan(...) is of order rho**(2l+1): below the cut-off
+        // the Fortran sets it to zero.
+        for l in 2..=4 {
+            efacphi(l, 1e-4, &mut phi);
+            assert_eq!(phi, 0.0, "l={}", l);
+            // small but not zero at rho=1, and smaller for higher l
+            let mut lower = 0.0;
+            efacphi(l - 1, 1.0, &mut lower);
+            efacphi(l, 1.0, &mut phi);
+            assert!(phi > 0.0 && phi < lower, "l={} phi={}", l, phi);
+        }
+    }
+
+    #[test]
+    fn efacts_limits() {
+        // shift factor -l at rho=0; penetrability -> rho for large rho
+        for l in 0..=4 {
+            let (mut se, mut pe) = (9.0, 9.0);
+            efacts(l, 0.0, &mut se, &mut pe);
+            assert_eq!(se, -(l as f64), "l={}", l);
+            assert_eq!(pe, 0.0);
+            efacts(l, 1e4, &mut se, &mut pe);
+            assert!((pe / 1e4 - 1.0).abs() < 1e-6, "l={} pe={}", l, pe);
+            assert!(se.abs() < 1e-3, "l={} se={}", l, se);
+        }
+        // above l=4 the outputs keep their values
+        let (mut se, mut pe) = (9.0, 8.0);
+        efacts(5, 0.5, &mut se, &mut pe);
+        assert_eq!((se, pe), (9.0, 8.0));
+    }
+
+    #[test]
+    fn eunfac_agrees_with_efacts_and_efacphi() {
+        let (rho, rhoc, amun) = (0.8, 0.6, 2.0);
+        for l in 0..=2 {
+            let (mut vl, mut ps, mut se, mut pe, mut phi) = (0.0, 0.0, 0.0, 0.0, 0.0);
+            eunfac(l, rho, rhoc, amun, &mut vl, &mut ps);
+            efacts(l, rho, &mut se, &mut pe);
+            efacphi(l, rhoc, &mut phi);
+            assert!((vl - amun * pe / rho).abs() < 1e-15, "l={}", l);
+            assert!((ps - phi).abs() < 1e-15, "l={}", l);
+        }
+        let (mut vl, mut ps) = (7.0, 7.0);
+        eunfac(3, rho, rhoc, amun, &mut vl, &mut ps);
+        assert_eq!((vl, ps), (7.0, 7.0));
+    }
+
+    #[test]
+    fn quadrature_tables_are_chi_square_moments() {
+        // each column of qw sums to 1, and the mean of qp is 1 (chi-square
+        // with 1 to 4 degrees of freedom, scaled to mean 1)
+        for m in 1..=4 {
+            let w: f64 = (1..=10).map(|j| qw(j, m)).sum();
+            let mean: f64 = (1..=10).map(|j| qw(j, m) * qp(j, m)).sum();
+            assert!((w - 1.0).abs() < 5e-4, "m={} sum={}", m, w);
+            assert!((mean - 1.0).abs() < 2e-3, "m={} mean={}", m, mean);
+            for j in 1..10 {
+                assert!(qp(j, m) < qp(j + 1, m), "qp not increasing at m={} j={}", m, j);
+            }
+        }
+    }
+
+    fn mat(rows: [[f64; 3]; 3]) -> M3 {
+        let mut a: M3 = [[0.0; 4]; 4];
+        for i in 0..3 {
+            for j in 0..3 {
+                a[i + 1][j + 1] = rows[i][j];
+            }
+        }
+        a
+    }
+
+    #[test]
+    fn ethrinv_inverts_symmetric() {
+        let a0 = mat([[4.0, 1.0, 0.5], [1.0, 3.0, 0.2], [0.5, 0.2, 2.0]]);
+        let mut a = a0;
+        let mut ind = 9;
+        ethrinv(&mut a, 3, &mut ind);
+        assert_eq!(ind, 0);
+        let mut p: M3 = [[0.0; 4]; 4];
+        eabcmat(&a0, &a, &mut p);
+        for i in 1..=3 {
+            for j in 1..=3 {
+                assert!((p[i][j] - if i == j { 1.0 } else { 0.0 }).abs() < 1e-13);
+                assert_eq!(a[i][j], a[j][i]);
+            }
+        }
+        // the 2 x 2 block alone
+        let mut b = a0;
+        ethrinv(&mut b, 2, &mut ind);
+        let det = 4.0 * 3.0 - 1.0;
+        assert!((b[1][1] - 3.0 / det).abs() < 1e-15 && (b[1][2] + 1.0 / det).abs() < 1e-15);
+        // a zero pivot stops with kimerr=1
+        let mut z = mat([[0.0, 1.0, 0.0], [1.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
+        ethrinv(&mut z, 3, &mut ind);
+        assert_eq!(ind, 1);
+    }
+
+    #[test]
+    fn eabcmat_product() {
+        let a = mat([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]]);
+        let i = mat([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
+        let mut c: M3 = [[5.0; 4]; 4];
+        eabcmat(&a, &i, &mut c);
+        assert_eq!(&c[1..], &a[1..].iter().map(|r| [5.0, r[1], r[2], r[3]]).collect::<Vec<_>>()[..]);
+        eabcmat(&a, &a, &mut c);
+        assert_eq!((c[1][1], c[2][3], c[3][2]), (30.0, 96.0, 126.0));
+    }
 }

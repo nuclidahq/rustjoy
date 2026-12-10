@@ -988,4 +988,68 @@ mod tests {
         // <1 0 1 0|0 0> case of the Fortran formula: -sqrt(1/3)
         assert_eq!(cleb(1, 1, 0), -1.0 * sqrt(1.0f64 / 3.0) * 1.0 * 1.0);
     }
+
+    /// log10 of n! (n up to 20, exact enough for the floor).
+    fn lf(n: i32) -> f64 {
+        (2..=n).map(|k| (k as f64).log10()).sum()
+    }
+
+    /// The two powers of ten of `cleb` (`nept`), and the exact
+    /// <l1 0 l2 0|L 0> (Racah formula).
+    fn racah(l1: i32, l2: i32, l: i32) -> (i32, i32, f64) {
+        let fl = |n: i32| lf(n).floor() as i32;
+        let g = (l1 + l2 + l) / 2;
+        let n1 = fl(l1 + l2 - l) + fl(l1 - l2 + l) + fl(-l1 + l2 + l) - fl(l1 + l2 + l + 1);
+        let n2 = fl(g) - fl(g - l1) - fl(g - l2) - fl(g - l);
+        let d = lf(l1 + l2 - l) + lf(l1 - l2 + l) + lf(-l1 + l2 + l) - lf(l1 + l2 + l + 1);
+        let a = lf(g) - lf(g - l1) - lf(g - l2) - lf(g - l);
+        let sign = if (g + l) % 2 == 1 { -1.0 } else { 1.0 };
+        (n1, n2, sign * ((2 * l + 1) as f64).sqrt() * 10f64.powf(d / 2.0 + a))
+    }
+
+    #[test]
+    fn cleb_matches_racah_or_fortran_integer_power() {
+        // The Fortran scales with the integer 10**nept: for a negative
+        // nept that is 0, so cleb is 0. Otherwise cleb is the
+        // Clebsch-Gordan coefficient <l1 0 l2 0|L 0>.
+        let (mut exact, mut zero) = (0, 0);
+        for l1 in 0..=6i32 {
+            for l2 in 0..=6i32 {
+                for l in (l1 - l2).abs()..=(l1 + l2) {
+                    if (l1 + l2 + l) % 2 != 0 {
+                        assert_eq!(cleb(l1, l2, l), 0.0);
+                        continue;
+                    }
+                    let (n1, n2, want) = racah(l1, l2, l);
+                    let got = cleb(l1, l2, l);
+                    if n1 < 0 || n2 < 0 {
+                        assert_eq!(got, 0.0, "{} {} {}", l1, l2, l);
+                        zero += 1;
+                    } else if n1 <= 9 && n2 <= 9 {
+                        assert!((got - want).abs() < 1e-7, "{} {} {}: {} {}", l1, l2, l, got, want);
+                        exact += 1;
+                    }
+                }
+            }
+        }
+        // Most cases are 0 (for example <1 0 1 0|2 0>, where nept = -1).
+        assert!(exact >= 4 && zero > 100, "exact {} zero {}", exact, zero);
+        assert_eq!(cleb(1, 1, 2), 0.0);
+    }
+
+    #[test]
+    fn matrixin_heavy_target() {
+        // for a very heavy target the cm and lab frames are the same: row 2
+        // is (0, 1, 0, ...)
+        let mut res = [0.0f64; 11];
+        matrixin(1e8, &mut res);
+        assert!(res[1].abs() < 1e-8);
+        assert!((res[2] - 1.0).abs() < 1e-15);
+        assert!(res[3].abs() < 1e-8 && res[4].abs() < 1e-16);
+        // the terms fall off as powers of 1/A
+        matrixin(12.0, &mut res);
+        for i in 3..10 {
+            assert!(res[i + 1].abs() < res[i].abs(), "i={}", i);
+        }
+    }
 }
