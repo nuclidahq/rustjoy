@@ -1,6 +1,6 @@
 # Plan: port COVR
 
-Status: steps 1 to 4 done; step 5 (variants and coverage) next.
+Status: steps 1 to 4 done; step 5 (variants and coverage) in progress.
 
 ## Goal
 
@@ -148,3 +148,20 @@ The ERRORR run before each COVR call sets the code path:
   (MF34), 18_1 (MF35), 20_1 (first matrix null, NUL `hlibid`), 65_1
   (explicit zeros), and `nout` < 0. All 9 are identical to NJOY2016
   (listing, tape, terminal output, exit status).
+
+### Step 5
+
+* `tools/make_variants_covr.py` makes 46 cases (MODER, RECONR, BROADR,
+  sometimes GROUPR, and ERRORR by the Fortran, then COVR). All 46 are
+  identical to NJOY2016. 9 stop with the same error in both programs:
+  the 6 `err_*` cases, `plt_epmin_hi` (`truncg`: "bad data"),
+  `plt_mat1` (`finds`: mat 9999 not on the tape) and `lib_noutneg`
+  (gfortran run-time error: with `nout` < 0 the library cards are read
+  as plot cards).
+* No MF40 case: ERRORR stops on the Hf-177 MF40 data (`gridd`: lty=30
+  is not coded; see docs/ERRORR_PLAN.md).
+* `examples/h2-covr`: ERRORR, then COVR three times (color plots of a
+  list of pairs, card 2' with `epmin`, and the library option with
+  `matype` 4). Its `reference.txt` is from NJOY2016.
+* `tools/run_all.sh` builds the COVR corpus and variants, compares
+  them, runs the 1-thread check on the corpus, and measures coverage.

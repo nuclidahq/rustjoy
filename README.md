@@ -2,7 +2,7 @@
 
 A Rust port of the **MODER**, **RECONR**, **BROADR**, **HEATR**, **THERMR**,
 **UNRESR**, **GASPR**, **PURR**, **LEAPR**, **MIXR**, **RESXSR**, **DTFR**,
-**GAMINR**, **GROUPR**, **POWR** and **ERRORR** modules of [NJOY2016](https://github.com/njoy/NJOY2016) (commit `ab27c64`,
+**GAMINR**, **GROUPR**, **POWR**, **ERRORR** and **COVR** modules of [NJOY2016](https://github.com/njoy/NJOY2016) (commit `ab27c64`,
 version 2016.80), with a harness that checks them against the Fortran
 program byte for byte.
 
@@ -60,6 +60,9 @@ program byte for byte.
   files (MF31 to MF35 and MF40, and the resonance parameter covariances
   of MF32, also LRF=7 with the SAMMY derivatives) and writes them on a
   covariance tape for COVR.
+* COVR reads an ERRORR covariance tape and makes plots of the
+  correlation matrices and standard deviations (for VIEWR), or a
+  condensed covariance library in the BOXER format.
 
 ## Speed
 
@@ -378,6 +381,15 @@ most of the unresolved fluctuation integrals (`egnrl`); lumped MTs (851 to 870);
 the ENDF-IV cards; `derext` in `samm.f90` (no data has R-external
 parameters). ERRORR uses no worker threads.
 
+## Results: COVR
+
+| Check | Cases | Identical |
+| --- | --- | --- |
+| Every COVR run that `build_corpus.py` finds in the NJOY2016 test suite (9 tests: MF33 with all MTs or a list of pairs, MF31, MF34, MF35, `epmin`, `irelco`), binary and ASCII forms | 27 | **27** |
+| Variants: `icolor` 0, 1 and 2 (card 2' with 3 to 9 levels, the `tlev` reset message), `epmin`, `irelco=0`, `noleg`, `nstart`, `ndiv`, negative `mt`/`mat1`/`mt1`, `mat1` not equal to `mat`, no plot unit, a binary input tape, two runs in one deck, 30 to 187 groups; MF31, MF34 and MF35 tapes; the library option (`matype` 3 and 4, a list of pairs, a first matrix that is null, all defaults, `nout` < 0, matrices of more than one page); 6 error exits, and 3 runs that stop part way with the same error in both programs (`epmin` above all groups, a `mat1` not on the tape, and `nout` < 0, which reads the library cards as plot cards) | 46 | **46** |
+
+COVR uses no worker threads.
+
 ## Results: PURR
 
 | Check | Cases | Identical |
@@ -532,10 +544,11 @@ versions), which is why synthetic data was needed to test them at all.
 | `gaminr.f90` (1,517 lines) | `src/rustjoy/gaminr.rs` | all routines |
 | `groupr.f90` (12,690 lines) | `src/rustjoy/groupr/` (`mod.rs`, `weight.rs`, `core.rs`, `mf6.rs`, `dist.rs`, `conver.rs`) and `src/rustjoy/groupr_tables.rs` (group structures and weight functions, made from the Fortran by a script) | all routines; the Madland-Nix spectrum (MF5 LF=12 in `anased`, which needs `e1` and `gami`) stops with a message |
 | `errorr.f90` (11,152 lines) | `src/rustjoy/errorr/` (`mod.rs`: main routine and input; `grid.rs`, `grpav.rs`, `gendf.rs`: groups, weights and cross sections; `covcal.rs`, `covout.rs`: MF31/MF33 and the output tape; `mf3435.rs`: MF34 and MF35; `mf32.rs`, `resfun.rs`, `rpxsamm.rs`: MF32) | all routines |
+| `covr.f90` (2,250 lines) | `src/rustjoy/covr.rs` | all routines |
 | `powr.f90` (4,902 lines) | `src/rustjoy/powr/` (`mod.rs`: main routine and the fast library; `therm.rs`; `cpm.rs` and `cpm4.rs`: the CPM library) | all routines |
 | `mathm.f90` | `src/rustjoy/mathm.rs` | `erfc` with `csevl` and `initds` (SLATEC), `legndr` |
 | `endf.f90` (`skip6`, `intgio`) | `src/rustjoy/endf.rs` | added for HEATR and MODER |
-| `main.f90` | `src/rustjoy/main.rs`, `src/rustjoy/deck.rs` | banner and module loop (`moder`, `reconr`, `broadr`, `heatr`, `thermr`, `unresr`, `gaspr`, `purr`, `leapr`, `mixr`, `resxsr`, `dtfr`, `gaminr`, `groupr`, `powr`, `errorr`) |
+| `main.f90` | `src/rustjoy/main.rs`, `src/rustjoy/deck.rs` | banner and module loop (`moder`, `reconr`, `broadr`, `heatr`, `thermr`, `unresr`, `gaspr`, `purr`, `leapr`, `mixr`, `resxsr`, `dtfr`, `gaminr`, `groupr`, `powr`, `errorr`, `covr`) |
 | — | `src/rustjoy/prefetch.rs` | worker threads for the parallel prefetch (no Fortran equivalent) |
 | gfortran runtime | `src/rustjoy/fio.rs`, `src/common/ffmt.rs`, `src/rustjoy/fmath.rs` | sequential units, formatted I/O, `__powidf2`, libm calls |
 | — | `src/rustjoy/tape.rs` | tapes in memory (`Tape`, `TapeStore`); `main.rs` reads and writes the `tapeNN` files |
@@ -564,7 +577,7 @@ the listing goes to `output`, tapes are `tapeNN` files:
 ```
 
 Decks may contain `moder`, `reconr`, `broadr`, `heatr`, `thermr`, `unresr`,
-`gaspr`, `purr`, `leapr`, `mixr`, `resxsr`, `dtfr`, `gaminr`, `groupr`, `powr`, `errorr` and `--` cards; any other module name
+`gaspr`, `purr`, `leapr`, `mixr`, `resxsr`, `dtfr`, `gaminr`, `groupr`, `powr`, `errorr`, `covr` and `--` cards; any other module name
 stops with `illegal module name`. For other modules in a chain, run them
 with the Fortran `njoy` on the same tapes.
 
@@ -729,6 +742,9 @@ runs thousands of cases made from the NJOY2016 test suite.
    `tools/make_lcomp1.py` makes one of them: it converts the MF32
    LRF=7 LCOMP=2 data of Mo-95 to LCOMP=1, because no evaluation in
    the test files has LRF=7 LCOMP=1.
+   **COVR corpus**: the same for every COVR call (27 cases), and
+   `tools/make_variants_covr.py` adds 46 variants (MODER, RECONR,
+   BROADR, sometimes GROUPR, and ERRORR by the Fortran, then COVR).
 5. **Comparison** (`tools/compare.py`): each case is run with the Fortran
    `njoy` and with `rustjoy` in separate directories. Every tape written,
    the listing `output`, standard output and the exit status are compared

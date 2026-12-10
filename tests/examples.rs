@@ -61,6 +61,7 @@ examples! {
     b10_gaspr => "b10-gaspr",
     fe_groupr => "fe-groupr",
     h2_errorr => "h2-errorr",
+    h2_covr => "h2-covr",
     h2_reconr => "h2-reconr",
     mixr_h2_b10 => "mixr-h2-b10",
     parah_leapr => "parah-leapr",

@@ -9,8 +9,8 @@ run.input is COVR alone (sometimes two COVR runs).
            noleg, nstart, ndiv, negative mt/mat1/mt1, mat1 not equal to
            mat, a binary input tape, two COVR runs in one deck (the
            saved tlev), large group counts
-  mf_*     MF31 (nubar), MF34 (angular distributions), MF35 (fission
-           spectra) and MF40 tapes, plot and library options
+  mf_*     MF31 (nubar), MF34 (angular distributions) and MF35 (fission
+           spectra) tapes, plot and library options
   lib_*    library option: matype 3 and 4, 1 and more cases, group
            counts for each ncf, a matrix of more than one page, a
            first matrix that is null (hlibid not set), nout < 0
@@ -24,7 +24,6 @@ import sys
 H2 = ("n-001_H_002-ENDF8.0.endf", 128)
 FE56 = ("n-026_Fe_056-JEFF3.3.endf", 2631)
 PU240 = ("n-094_Pu_240-ENDF8.0.endf", 9440)
-HF177 = ("n-072_Hf_177-TENDL2021.endf", 7234)
 
 
 def pre(mat, ign=3, mfcov=33, gendf=None, ascii=True, c7=None):
@@ -113,9 +112,8 @@ def main():
     PA = pre(m, mfcov=34, gendf=" 3/\n 3 251/\n", c7="0 34 1 1 1")
     case("mf_34_plot", f, PA, plot("25 0 35", ["1", "", "", "%d" % m]))
     case("mf_34_lib", f, PA, "covr\n 25 26/\n 3/\n 'fe56'/\n 'mubar'/\n %d/\n" % m)
-    f, m = HF177
-    PP = pre(m, mfcov=40, gendf=" 3/\n 10/\n")
-    case("mf_40_plot", f, PP, plot("25 0 35", ["1", "", "", "%d" % m]))
+    # no MF40 case: ERRORR stops on the Hf-177 MF40 data (gridd: lty=30
+    # is not coded), see docs/ERRORR_PLAN.md
 
     # library option, H-2
     f, m = H2
