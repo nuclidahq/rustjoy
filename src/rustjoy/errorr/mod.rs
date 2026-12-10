@@ -5,8 +5,7 @@
 //! variables of `errorm` (which keep their values from one ERRORR run to
 //! the next, as in the Fortran) are the fields of `Errorr`.
 //!
-//! The port is done in steps (see `docs/ERRORR_PLAN.md`). A routine that is
-//! not ported yet stops the run with an error message (`not_ported`).
+//! The port was done in steps (see `docs/ERRORR_PLAN.md`).
 
 #![allow(clippy::too_many_lines)]
 #![allow(clippy::too_many_arguments)]
@@ -41,6 +40,7 @@ mod grpav;
 mod mf3435;
 mod mf32;
 mod resfun;
+mod rpxsamm;
 
 fn geti(v: &Option<Val>, d: i32) -> i32 {
     match v {
@@ -307,6 +307,8 @@ pub struct Errorr {
     ugg: RV,
     uee: RV,
     utt: RV,
+    /// `crr(ngn,ngn,nmt,nmt)` from `rpxsamm`, flat in column-major order.
+    crr: Vec<f64>,
 
     // errorr locals that keep their value (no initial value in the
     // Fortran; the value of the last run is kept here)
@@ -515,6 +517,7 @@ impl Default for Errorr {
             ugg: RV::default(),
             uee: RV::default(),
             utt: RV::default(),
+            crr: Vec::new(),
             ii: 0,
             ii1: 0,
             ii2: 0,
@@ -562,10 +565,6 @@ impl Errorr {
         Self::default()
     }
 
-    /// A routine that is not ported yet: stop with an error.
-    fn not_ported(&self, c: &mut Ctx, name: &str) -> ! {
-        c.error("errorr", &format!("{} is not ported yet", name), " ");
-    }
 
     /// Produce cross section covariances from error files in ENDF format.
     pub fn errorr(&mut self, c: &mut Ctx) {

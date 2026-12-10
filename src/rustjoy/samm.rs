@@ -2,10 +2,14 @@
 //! uses for LRF=7 (R-matrix limited) resonance parameters.
 //!
 //! RECONR sets `Want_Partial_Derivs`, `Want_Angular_Dist`, `Want_SAMRML_BW`
-//! and `Want_SAMRML_RM` to false, and nothing changes them. All code that is
-//! only reachable with one of those flags set (derivatives, Legendre
-//! coefficients) is therefore dead in RECONR and is not ported; the places
-//! are marked "flag-guarded".
+//! and `Want_SAMRML_RM` to false. ERRORR (`rpxsamm`) sets
+//! `Want_Partial_Derivs` to true: the partial derivatives of the cross
+//! sections with respect to the resonance parameters (`babb`, `setqri`,
+//! `settri`, `derres`, `derext` and the guarded parts of `betset`,
+//! `abpart`, `crosss` and `cssammy`) are ported for it. Only the
+//! angle-integrated part is ported: the code for the other flags (Legendre
+//! coefficients) is dead in both modules and is not ported; the places are
+//! marked "flag-guarded".
 //!
 //! Module arrays are flat column-major memory with the declared shape (plus
 //! slack), so out-of-shape index arithmetic behaves as in the Fortran.
@@ -225,6 +229,18 @@ pub struct Samm {
     cscs: FA,
     ddddd: FA,
     par: FA,
+    // derivative arrays (Want_Partial_Derivs, used by ERRORR)
+    br: FA,
+    bi: FA,
+    pr: FA,
+    pii: FA,
+    deriv: FA,
+    dsigma: FA,
+    upr: FA,
+    upi: FA,
+    tr: FA,
+    ti: FA,
+    tx: FA,
 
     // SAVEd locals
     findsp_ifneg: i32,
@@ -263,7 +279,19 @@ impl Samm {
                 }
             }
         }
-        // Want_Angular_Dist / Want_Partial_Derivs: flag-guarded (false)
+        // Want_Angular_Dist: flag-guarded (false)
+        if self.want_partial_derivs {
+            for i in 1..=self.npar {
+                sigd[(i, 1)] = self.dsigma[(1, i, ier)];
+                sigd[(i, 2)] = self.dsigma[(2, i, ier)];
+                if nmtres > 2 {
+                    for l in 3..=nmtres {
+                        sigd[(i, l)] = self.dsigma[(l, i, ier)];
+                        sigd[(i, 2)] = sigd[(i, 2)] - self.dsigma[(l, i, ier)];
+                    }
+                }
+            }
+        }
     }
 
     // ============================================================ s2sammy
@@ -1250,7 +1278,10 @@ impl Samm {
             *nresp = self.npar;
         }
         *ncoef = 1;
-        // Want_Angular_Dist / Want_Partial_Derivs: flag-guarded (false)
+        // Want_Angular_Dist: flag-guarded (false)
+        if self.want_partial_derivs {
+            self.babb(ier);
+        }
     }
 
     fn allo(&mut self) {
@@ -1326,6 +1357,20 @@ impl Samm {
         self.cscs = FA::new(&[2, nt, nerm]);
         self.ddddd = FA::new(&[npp, nerm]);
         self.par = FA::new(&[self.npar]);
+        if self.want_partial_derivs {
+            let np = self.npar;
+            self.br = FA::new(&[nt, np, nerm]);
+            self.bi = FA::new(&[nt, np, nerm]);
+            self.pr = FA::new(&[nt, np, nerm]);
+            self.pii = FA::new(&[nt, np, nerm]);
+            self.deriv = FA::new(&[npp, np, nerm]);
+            self.dsigma = FA::new(&[npp, np, nerm]);
+            self.upr = FA::new(&[np, nerm]);
+            self.upi = FA::new(&[np, nerm]);
+            self.tr = FA::new(&[npp, nt, nerm]);
+            self.ti = FA::new(&[npp, nt, nerm]);
+            self.tx = FA::new(&[2, nt, nt, nerm]);
+        }
     }
 
     fn checkqn(&mut self, c: &mut Ctx, ier: i32) {
@@ -1481,7 +1526,13 @@ impl Samm {
     fn betset(&mut self, c: &mut Ctx, ier: i32) {
         let zero = 0.0f64;
         let half = 0.5e0f64;
-        let knpar = 0;
+        let mut knpar = 0;
+        let mut dum = FA::new(&[self.mchan, self.nres]);
+        // dp and drho keep their values from one resonance to the next
+        // (Fortran locals that are not always set)
+        let mut dp = 0.0f64;
+        let mut drho = 0.0f64;
+        let mut last_ires = 0;
         if self.nres > 0 {
             let mut minres = 1;
             for ig in 1..=self.ngroupm[ier as usize] {
@@ -1491,6 +1542,7 @@ impl Samm {
                     let ipx = self.ipp[(j, ig, ier)];
                     for ires in minres..=self.nresg[(ig, ier)] {
                         self.betapr[(j, ires, ier)] = 0.0;
+                        dum[(j, ires)] = 0.0;
                         let mut p = 1.0;
                         let g = self.gamma[(j, ires, ier)];
                         if g != zero {
@@ -1504,14 +1556,19 @@ impl Samm {
                                 if ex != zero {
                                     ex = sqrt(ex);
                                     let rho = self.zkte[(j, ig, ier)] * ex;
+                                    let mut er = self.eres[(ires, ier)];
+                                    if er < zero {
+                                        er = -er;
+                                    }
+                                    drho = self.zkte[(j, ig, ier)] * sqrt(er) / ex;
                                     if self.zeta[(j, ig, ier)] == zero {
                                         p = pf(rho, lsp);
-                                        let (mut hr, mut hi, mut dp, mut ds, mut iffy) = (0.0, 0.0, 0.0, 0.0, 0);
+                                        let (mut hr, mut hi, mut ds, mut iffy) = (0.0, 0.0, 0.0, 0);
                                         pgh(rho, lsp, self.bound[(j, ig, ier)], &mut hr, &mut hi, &mut p, &mut dp, &mut ds, self.ishift[(ipx, ier)], &mut iffy);
                                     } else {
                                         let eta = self.zeta[(j, ig, ier)] / ex;
                                         let jdopha = 0;
-                                        let (mut hr, mut hi, mut dp, mut ds, mut iffy) = (0.0, 0.0, 0.0, 0.0, 0);
+                                        let (mut hr, mut hi, mut ds, mut iffy) = (0.0, 0.0, 0.0, 0);
                                         let (mut sp, mut cp, mut dph) = (0.0, 0.0, 0.0);
                                         pghcou(
                                             c, rho, lsp, self.bound[(j, ig, ier)], &mut hr, &mut hi, &mut p, &mut dp, &mut ds,
@@ -1519,10 +1576,12 @@ impl Samm {
                                         );
                                         if p < zero {
                                             p = 1.0;
+                                            dp = 0.0;
                                             let s = format!("p<0 set to 1 at eres={}", ffmt::e1p(self.eres[(ires, ier)], 12, 4));
                                             c.mess("betset", &s, " ");
                                         } else if p == zero {
                                             p = 1.0;
+                                            dp = 0.0;
                                             let s = format!("p=0 set to 1 at eres={}", ffmt::e1p(self.eres[(ires, ier)], 12, 4));
                                             c.mess("betset", &s, " ");
                                         }
@@ -1533,7 +1592,10 @@ impl Samm {
                             if g < zero {
                                 self.betapr[(j, ires, ier)] = -self.betapr[(j, ires, ier)];
                             }
-                            // dum(j,ires) is only used for derivatives
+                            dum[(j, ires)] = dp * drho * self.betapr[(j, ires, ier)] / (2.0 * p);
+                            if self.eres[(ires, ier)] < zero {
+                                dum[(j, ires)] = -dum[(j, ires)];
+                            }
                         }
                     }
                 }
@@ -1554,11 +1616,63 @@ impl Samm {
                     }
                     self.gbetpr[(3, ires, ier)] = sq(self.gbetpr[(2, ires, ier)]);
                 }
-                // Want_Partial_Derivs: flag-guarded (false)
+                //--convert from u parameters if needed
+                if self.want_partial_derivs {
+                    let mmaxc2 = mmaxc + 2;
+                    // value of the Fortran DO variable after the loop
+                    last_ires = minres.max(self.nresg[(ig, ier)] + 1);
+                    for ires in minres..=self.nresg[(ig, ier)] {
+                        for m in 1..=mmaxc2 {
+                            knpar += 1;
+                            self.iduu[(knpar, ier)] = 0;
+                            // Want_Partial_U is false
+                            if m == 1 {
+                                self.uuuu[(knpar, ier)] = sqrt(self.eres[(ires, ier)].abs());
+                                self.uuuu[(knpar, ier)] = 2.0 * self.uuuu[(knpar, ier)];
+                                self.duuu[(knpar, ier)] = 0.0;
+                                self.iduu[(knpar, ier)] = 1;
+                            } else if m == 2 {
+                                self.uuuu[(knpar, ier)] = 4.0 * self.gbetpr[(1, ires, ier)].abs();
+                                self.duuu[(knpar, ier)] = 0.0;
+                            } else {
+                                let m2 = m - 2;
+                                if self.gamma[(m2, ires, ier)] != zero {
+                                    self.uuuu[(knpar, ier)] = 2.0 * self.gamma[(m2, ires, ier)] / self.betapr[(m2, ires, ier)];
+                                    self.duuu[(knpar, ier)] = dum[(m2, ires)];
+                                } else {
+                                    self.uuuu[(knpar, ier)] = 0.0;
+                                    self.duuu[(knpar, ier)] = 0.0;
+                                }
+                            }
+                        }
+                    }
+                }
                 minres = self.nresg[(ig, ier)] + 1;
             }
         }
         self.nparr = knpar;
+
+        //--rexternal parameters
+        if self.nrext > 0 && self.want_partial_derivs {
+            // the Fortran loops to ngroupm(ires), with ires left from above
+            let ires = last_ires;
+            for kgroup in 1..=self.ngroupm[ires as usize] {
+                let mmaxc = self.nchan[(kgroup, ier)];
+                for j in 1..=mmaxc {
+                    for _kqq in 1..=7 {
+                        knpar += 1;
+                        self.iduu[(knpar, ier)] = 0;
+                    }
+                    self.uuuu[(1, ier)] = self.backgrdata[(j, kgroup, ier, 1)];
+                    self.uuuu[(2, ier)] = self.backgrdata[(j, kgroup, ier, 2)];
+                    self.uuuu[(3, ier)] = self.backgrdata[(j, kgroup, ier, 3)];
+                    self.uuuu[(4, ier)] = self.backgrdata[(j, kgroup, ier, 4)];
+                    self.uuuu[(5, ier)] = sqrt(self.backgrdata[(j, kgroup, ier, 6)]);
+                    self.uuuu[(6, ier)] = self.backgrdata[(j, kgroup, ier, 7)];
+                    self.uuuu[(7, ier)] = self.backgrdata[(j, kgroup, ier, 5)];
+                }
+            }
+        }
         self.npar = knpar;
     }
 
@@ -1573,24 +1687,99 @@ impl Samm {
             self.alphar[(n, ier)] = self.difen[(n, ier)] * self.xden[(n, ier)];
             self.alphai[(n, ier)] = self.gbetpr[(2, n, ier)] * self.xden[(n, ier)];
         }
-        // Want_Partial_Derivs: flag-guarded (false)
+        if self.want_partial_derivs {
+            //--Generate Upr and Upi = Energy-Dependent part of partial derivs
+            let mut ipar = 0;
+            let mut maxres = 0;
+            for igr in 1..=self.ngroupm[ier as usize] {
+                let minres = maxres + 1;
+                maxres = self.nresg[(igr, ier)];
+                let n2 = self.nchan[(igr, ier)] + 2;
+                if maxres >= minres {
+                    for n in minres..=maxres {
+                        for m in 1..=n2 {
+                            ipar += 1;
+                            self.upr[(ipar, ier)] = self.alphar[(n, ier)];
+                            self.upi[(ipar, ier)] = self.alphai[(n, ier)];
+                            if m == 1 {
+                                // variable is resonance-energy
+                                self.upi[(ipar, ier)] = self.upr[(ipar, ier)] * self.upi[(ipar, ier)];
+                                self.upr[(ipar, ier)] = self.xden[(n, ier)] - 2.0 * self.upr[(ipar, ier)] * self.upr[(ipar, ier)];
+                            } else if m == 2 {
+                                // variable is capture width
+                                self.upr[(ipar, ier)] = self.upr[(ipar, ier)] * self.upi[(ipar, ier)];
+                                self.upi[(ipar, ier)] = self.xden[(n, ier)] - 2.0 * self.upi[(ipar, ier)] * self.upi[(ipar, ier)];
+                            }
+                        }
+                    }
+                }
+            }
+
+            //--Multiply by BR and BI to give partial of R wrt U-parameters
+            for i in 1..=self.ntriag {
+                for j in 1..=self.npar {
+                    self.pr[(i, j, ier)] = 0.0;
+                    self.pii[(i, j, ier)] = 0.0;
+                }
+            }
+            for k in 1..=self.npar {
+                if self.upr[(k, ier)] != 0.0 || self.upi[(k, ier)] != 0.0 {
+                    let mut ij = 0;
+                    for i in 1..=self.mchan {
+                        for _j in 1..=i {
+                            ij += 1;
+                            if self.br[(ij, k, ier)] != 0.0 {
+                                self.pr[(ij, k, ier)] = self.br[(ij, k, ier)] * self.upr[(k, ier)];
+                            }
+                            if self.bi[(ij, k, ier)] != 0.0 {
+                                self.pii[(ij, k, ier)] = self.bi[(ij, k, ier)] * self.upi[(k, ier)];
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fn crosss(&mut self, c: &mut Ctx, ier: i32) {
         let fourpi = 4.0 * PI / 100.0;
+        let pd = self.want_partial_derivs;
         for i in 1..=self.nppm[ier as usize] {
             self.sigmas[(i, ier)] = 0.0;
         }
+        if pd {
+            let n = self.npp * self.npar;
+            if n != 0 {
+                for i in 1..=self.npp {
+                    for j in 1..=self.npar {
+                        self.dsigma[(i, j, ier)] = 0.0;
+                    }
+                }
+            }
+        }
+        let mut kstart = 0;
+        let mut jstart = self.nparr;
         let mut maxr = 0;
         for n in 1..=self.ngroupm[ier as usize] {
             for i in 1..=self.nppm[ier as usize] {
                 self.crss[(i, ier)] = 0.0;
             }
+            if pd {
+                for i in 1..=self.nppm[ier as usize] {
+                    for j in 1..=self.npar {
+                        self.deriv[(i, j, ier)] = 0.0;
+                    }
+                }
+            }
+            let nn2 = self.nchan[(n, ier)] * (self.nchan[(n, ier)] + 1);
+            let nn = nn2 / 2;
             let minr = maxr + 1;
             maxr = self.nresg[(n, ier)];
             let mut nchann = self.nchan[(n, ier)];
             let nentnn = self.nent[(n, ier)];
             let nextnn = self.next[(n, ier)];
+            let nnnn = n;
+            let npr = (nchann + 2) * (maxr - minr + 1);
             let mut lrmat = 0;
             self.setr(c, n, &mut lrmat, minr, maxr, nentnn, &mut nchann, ier);
             if lrmat == 1 {
@@ -1599,13 +1788,386 @@ impl Samm {
                 self.yinvrs(c, nchann, ier);
                 self.setxqx(nchann, ier);
             }
+            let needxq = if npr != 0 && lrmat == 0 { 0 } else { 1 };
             self.sectio(n, nentnn, nextnn, nchann, ier);
             for ip in 1..=self.nppm[ier as usize] {
                 self.sigmas[(ip, ier)] = self.crss[(ip, ier)] + self.sigmas[(ip, ier)];
             }
+            if pd {
+                if needxq == 0 {
+                    self.setqri(nchann, nn, ier);
+                    self.settri(n, nentnn, nextnn, nchann, nn, ier);
+                }
+                if lrmat == 0 {
+                    self.derres(n, nentnn, nchann, minr, maxr, kstart, npr, nn, ier);
+                }
+                if self.nrext != 0 {
+                    self.derext(c, n, nchann, &mut jstart, nnnn, ier);
+                }
+                for ip in 1..=self.nppm[ier as usize] {
+                    for mm in 1..=npr {
+                        let m = kstart + mm;
+                        self.dsigma[(ip, m, ier)] = self.dsigma[(ip, m, ier)] + self.deriv[(ip, m, ier)];
+                    }
+                }
+                kstart += npr;
+                jstart += self.nchan[(n, ier)];
+            }
         }
         for ip in 1..=self.nppm[ier as usize] {
             self.sigmas[(ip, ier)] = self.sigmas[(ip, ier)] * fourpi / self.su;
+        }
+        if pd {
+            //--normalize by fourpi/su, and divide by uuuu (Want_Partial_U is false)
+            for m in 1..=self.npar {
+                let mut u = self.uuuu[(m, ier)];
+                if u != 0.0 {
+                    u = fourpi / self.su / u;
+                    if self.iduu[(m, ier)] == 1 {
+                        for mx in 1..=self.mchan {
+                            let mplus = m + mx + 1;
+                            if mplus > self.npar {
+                                break;
+                            }
+                            if self.iduu[(mplus, ier)] > 0 {
+                                break;
+                            }
+                            if self.duuu[(mplus, ier)] != 0.0 {
+                                for ip in 1..=self.nppm[ier as usize] {
+                                    self.dsigma[(ip, m, ier)] =
+                                        self.dsigma[(ip, m, ier)] - self.duuu[(mplus, ier)] * self.dsigma[(ip, mplus, ier)];
+                                }
+                            }
+                        }
+                    }
+                    for ip in 1..=self.nppm[ier as usize] {
+                        self.dsigma[(ip, m, ier)] = self.dsigma[(ip, m, ier)] * u;
+                    }
+                } else {
+                    for ip in 1..=self.nppm[ier as usize] {
+                        self.dsigma[(ip, m, ier)] = 0.0;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Energy-independent part of the partial of R with respect to the
+    /// U-parameters.
+    fn babb(&mut self, ier: i32) {
+        let zero = 0.0f64;
+        for kj in 1..=self.ntriag {
+            for ipar in 1..=self.npar {
+                self.br[(kj, ipar, ier)] = 0.0;
+                self.bi[(kj, ipar, ier)] = 0.0;
+            }
+        }
+        let mut ipar = 0;
+        let mut maxres = 0;
+        for igr in 1..=self.ngroup {
+            let minres = maxres + 1;
+            maxres = self.nresg[(igr, ier)];
+            let mmax = self.nchan[(igr, ier)];
+            let mmax2 = mmax + 2;
+            for ires in minres..=maxres {
+                for m in 1..=mmax2 {
+                    ipar += 1;
+                    if m == 1 {
+                        // U-parameter is resonance energy
+                        self.par[(ipar, 1)] = self.eres[(ires, ier)];
+                        let d1 = 2.0 * sqrt(self.eres[(ires, ier)].abs());
+                        let mut kj = 0;
+                        for k in 1..=mmax {
+                            for _j in 1..=k {
+                                kj += 1;
+                                let d = self.beta[(kj, ires, ier)] * d1;
+                                self.br[(kj, ipar, ier)] = d;
+                                self.bi[(kj, ipar, ier)] = -d - d;
+                            }
+                        }
+                    } else if m == 2 {
+                        // U-parameter is gamma-sub-gamma
+                        self.par[(ipar, 1)] = self.gamgam[(ires, ier)];
+                        let d1 = self.gbetpr[(1, ires, ier)];
+                        let mut kj = 0;
+                        for k in 1..=mmax {
+                            for _j in 1..=k {
+                                kj += 1;
+                                let mut d = self.beta[(kj, ires, ier)] * d1;
+                                d = d + d;
+                                self.br[(kj, ipar, ier)] = -d - d;
+                                self.bi[(kj, ipar, ier)] = d;
+                            }
+                        }
+                    } else {
+                        // U-parameters are gamma-sub-channel(m-2)
+                        let mmm = m - 2;
+                        self.par[(ipar, 1)] = self.gamma[(mmm, ires, ier)];
+                        let mut kj = 0;
+                        for k in 1..=mmax {
+                            for j in 1..=k {
+                                kj += 1;
+                                if j == mmm {
+                                    let mut d = self.betapr[(k, ires, ier)];
+                                    if k == mmm {
+                                        d = d + d;
+                                    }
+                                    self.br[(kj, ipar, ier)] = d;
+                                    self.bi[(kj, ipar, ier)] = d;
+                                }
+                            }
+                            if k != mmax {
+                                let kk = k + 1;
+                                for j in kk..=mmax {
+                                    if j == mmm {
+                                        let jk = (j * (j - 1)) / 2 + k;
+                                        let mut d = self.betapr[(k, ires, ier)];
+                                        if k == mmm {
+                                            d = d + d;
+                                        }
+                                        self.br[(jk, ipar, ier)] = d;
+                                        self.bi[(jk, ipar, ier)] = d;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for iipar in 1..=self.npar {
+            let mut kj = 0;
+            for k in 1..=self.mchan {
+                for _j in 1..=k {
+                    kj += 1;
+                    if self.br[(kj, iipar, ier)] != zero {
+                        self.br[(kj, iipar, ier)] = 2.0 * self.br[(kj, iipar, ier)];
+                    }
+                    if self.bi[(kj, iipar, ier)] != zero {
+                        self.bi[(kj, iipar, ier)] = 2.0 * self.bi[(kj, iipar, ier)];
+                    }
+                }
+            }
+        }
+    }
+
+    /// qr, qi: partial of xxxx(kl) with respect to r(ij).
+    fn setqri(&mut self, nchan: i32, _nn: i32, ier: i32) {
+        let zero = 0.0f64;
+        //--xq = rootp*yinv
+        for i in 1..=nchan {
+            let plri = self.rootp[(i, ier)] * self.elinvr[(i, ier)];
+            let plii = self.rootp[(i, ier)] * self.elinvi[(i, ier)];
+            for k in 1..=nchan {
+                let ik = ijkl(i, k);
+                self.xqr[(k, i, ier)] = plri * self.yinv[(1, ik, ier)] - plii * self.yinv[(2, ik, ier)];
+                self.xqi[(k, i, ier)] = plri * self.yinv[(2, ik, ier)] + plii * self.yinv[(1, ik, ier)];
+                if self.psmall[(k, ier)] != zero {
+                    self.xqr[(k, i, ier)] = self.xqr[(k, i, ier)] * self.psmall[(k, ier)];
+                    self.xqi[(k, i, ier)] = self.xqi[(k, i, ier)] * self.psmall[(k, ier)];
+                }
+            }
+        }
+        for i in 1..=self.mchan {
+            for j in 1..=self.mchan {
+                self.qr[(i, j, ier)] = 0.0;
+                self.qi[(i, j, ier)] = 0.0;
+            }
+        }
+        let mut ij = 0;
+        for i in 1..=nchan {
+            for j in 1..=i {
+                ij += 1;
+                let mut kl = 0;
+                for k in 1..=nchan {
+                    for l in 1..=k {
+                        kl += 1;
+                        let (xr, xi) = (&self.xqr, &self.xqi);
+                        let mut r = xr[(i, k, ier)] * xr[(j, l, ier)] - xi[(i, k, ier)] * xi[(j, l, ier)];
+                        let mut q = xr[(i, k, ier)] * xi[(j, l, ier)] + xi[(i, k, ier)] * xr[(j, l, ier)];
+                        if i != j {
+                            r = r + xr[(j, k, ier)] * xr[(i, l, ier)] - xi[(j, k, ier)] * xi[(i, l, ier)];
+                            q = q + xr[(j, k, ier)] * xi[(i, l, ier)] + xi[(j, k, ier)] * xr[(i, l, ier)];
+                        }
+                        self.qr[(kl, ij, ier)] = r;
+                        self.qi[(kl, ij, ier)] = q;
+                    }
+                }
+            }
+        }
+    }
+
+    /// tr, ti: half the real and imaginary parts of the partial of crss
+    /// with respect to r (angle-integrated part only).
+    fn settri(&mut self, n: i32, nent: i32, _next: i32, nchan: i32, _nn: i32, ier: i32) {
+        let zero = 0.0f64;
+        let half = 0.5e0f64;
+        for i in 1..=self.npp {
+            for j in 1..=self.ntriag {
+                self.tr[(i, j, ier)] = 0.0;
+                self.ti[(i, j, ier)] = 0.0;
+            }
+        }
+
+        //--integrated elastic, diagonal in channel numbers
+        let mut kl = 0;
+        for k in 1..=nent {
+            let zz = powi(self.zke[(k, n, ier)], 2);
+            kl += k;
+            let mut ij = 0;
+            for i in 1..=nchan {
+                for _j in 1..=i {
+                    ij += 1;
+                    let (qr, qi) = (self.qr[(kl, ij, ier)], self.qi[(kl, ij, ier)]);
+                    if qi != zero || qr != zero {
+                        let ar = qr * (-self.sin2ph[(k, ier)] * half) + qi * (-self.sinsqr[(k, ier)]);
+                        let ai = qi * (-self.sin2ph[(k, ier)] * half) - qr * (-self.sinsqr[(k, ier)]);
+                        self.tr[(1, ij, ier)] = self.tr[(1, ij, ier)] + ar / zz;
+                        self.ti[(1, ij, ier)] = self.ti[(1, ij, ier)] + ai / zz;
+                    }
+                }
+            }
+        }
+
+        //--absorption only, diagonal in channel numbers
+        kl = 0;
+        for k in 1..=nent {
+            let zz = 2.0 * powi(self.zke[(k, n, ier)], 2);
+            kl += k;
+            let mut ij = 0;
+            for i in 1..=nchan {
+                for _j in 1..=i {
+                    ij += 1;
+                    if self.qi[(kl, ij, ier)] != zero {
+                        self.tr[(2, ij, ier)] = self.tr[(2, ij, ier)] + self.qi[(kl, ij, ier)] / zz;
+                    }
+                    if self.qr[(kl, ij, ier)] != zero {
+                        self.ti[(2, ij, ier)] = self.ti[(2, ij, ier)] - self.qr[(kl, ij, ier)] / zz;
+                    }
+                }
+            }
+        }
+
+        //--not-necessarily diagonal pieces of elastic & capture
+        kl = 0;
+        for k in 1..=nent {
+            let zz = powi(self.zke[(k, n, ier)], 2);
+            for l in 1..=k {
+                kl += 1;
+                let mut ij = 0;
+                for i in 1..=nchan {
+                    for _j in 1..=i {
+                        ij += 1;
+                        let (qr, qi) = (self.qr[(kl, ij, ier)], self.qi[(kl, ij, ier)]);
+                        if qi != zero || qr != zero {
+                            let mut ar = qr * self.xxxxr[(kl, ier)] + qi * self.xxxxi[(kl, ier)];
+                            let mut ai = qi * self.xxxxr[(kl, ier)] - qr * self.xxxxi[(kl, ier)];
+                            if k != l {
+                                ar = ar * 2.0;
+                                ai = ai * 2.0;
+                            }
+                            self.tr[(1, ij, ier)] = self.tr[(1, ij, ier)] + ar / zz;
+                            self.ti[(1, ij, ier)] = self.ti[(1, ij, ier)] + ai / zz;
+                            self.tr[(2, ij, ier)] = self.tr[(2, ij, ier)] - ar / zz;
+                            self.ti[(2, ij, ier)] = self.ti[(2, ij, ier)] - ai / zz;
+                        }
+                    }
+                }
+            }
+        }
+
+        //--reactions
+        if nchan > nent {
+            kl = 0;
+            for k in 1..=nchan {
+                let m = self.ipp[(k, n, ier)];
+                for l in 1..=k {
+                    kl += 1;
+                    if l <= nent && k > nent {
+                        let zz = powi(self.zke[(l, n, ier)], 2);
+                        let mut ij = 0;
+                        for i in 1..=nchan {
+                            for _j in 1..=i {
+                                ij += 1;
+                                let (qr, qi) = (self.qr[(kl, ij, ier)], self.qi[(kl, ij, ier)]);
+                                if qi != zero || qr != zero {
+                                    self.tr[(m, ij, ier)] =
+                                        self.tr[(m, ij, ier)] + (qr * self.xxxxr[(kl, ier)] + qi * self.xxxxi[(kl, ier)]) / zz;
+                                    self.ti[(m, ij, ier)] =
+                                        self.ti[(m, ij, ier)] + (qi * self.xxxxr[(kl, ier)] - qr * self.xxxxi[(kl, ier)]) / zz;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Want_Angular_Dist: flag-guarded (false)
+    }
+
+    /// deriv(k,ipar): partial of crss(k) with respect to u(ipar) for the
+    /// resonance parameters.
+    fn derres(&mut self, n: i32, _nent: i32, nchan: i32, _minres: i32, _maxres: i32, kstart: i32, npr: i32, _nn: i32, ier: i32) {
+        let zero = 0.0f64;
+        for mm in 1..=npr {
+            let m = kstart + mm;
+            let mut ij = 0;
+            for ip in 1..=self.npp {
+                self.ddddd[(ip, ier)] = 0.0;
+            }
+            for i in 1..=nchan {
+                for _j in 1..=i {
+                    ij += 1;
+                    let p = self.pii[(ij, m, ier)];
+                    if p != zero {
+                        for ip in 1..=self.npp {
+                            self.ddddd[(ip, ier)] = self.ddddd[(ip, ier)] - p * self.ti[(ip, ij, ier)];
+                        }
+                    }
+                    let p = self.pr[(ij, m, ier)];
+                    if p != zero {
+                        for ip in 1..=self.npp {
+                            self.ddddd[(ip, ier)] = self.ddddd[(ip, ier)] + p * self.tr[(ip, ij, ier)];
+                        }
+                    }
+                }
+            }
+            for ip in 1..=self.npp {
+                self.deriv[(ip, m, ier)] = self.goj[(n, ier)] * self.ddddd[(ip, ier)] + self.deriv[(ip, m, ier)];
+            }
+        }
+    }
+
+    /// Derivatives of the cross sections with respect to the R-external
+    /// parameters.
+    fn derext(&mut self, c: &mut Ctx, n: i32, nchan: i32, jstart: &mut i32, nnnn: i32, ier: i32) {
+        let mut ij = 0;
+        let su = self.su;
+        for i in 1..=nchan {
+            //--only for the Sammy background option
+            if self.backgr[(i, nnnn, ier)] != 2 {
+                c.error("derext", "Partial derivatives are only coded for the Sammy formalism", "");
+            }
+            ij += i;
+            let a = 2.0 * self.goj[(n, ier)];
+            let bg = |k: i32| self.backgrdata[(i, nnnn, ier, k)];
+            let (b1, b2, b6, b7) = (bg(1), bg(2), bg(6), bg(7));
+            let npp = self.npp.min(2);
+            for q in 0..7 {
+                *jstart += 1;
+                for m in 1..=npp {
+                    let t = self.tr[(m, ij, ier)];
+                    self.deriv[(m, *jstart, ier)] = match q {
+                        0 => -t * a * (b6 + b7 * b1) / (su - b1),
+                        1 => -t * a * (b6 + b7 * b2) / (b2 - su),
+                        2 => t * a,
+                        3 => t * a * su,
+                        4 => -2.0 * t * a * sqrt(b6) * log((b2 - su) / (su - b1)),
+                        5 => -t * a * ((b2 - b1) + su * log((b2 - su) / (su - b1))),
+                        _ => t * a * powi(su, 2),
+                    };
+                }
+            }
         }
     }
 

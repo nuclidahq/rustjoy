@@ -37,7 +37,7 @@ fn fi(v: i32, w: usize) -> String {
 impl Errorr {
     /// Prepare the tables of the resonance-parameter contributions to the
     /// coarse-group covariances.
-    pub(super) fn resprx(&mut self, c: &mut Ctx, nwscr: i32, a: &mut RV, cflx: &RV) {
+    pub(super) fn resprx(&mut self, c: &mut Ctx, nwscr: i32, a: &mut RV, cflx: &RV, csig: &RM) {
         let (mut nb, mut nw) = (0i32, 0i32);
         let mxlru2 = 100usize;
         let mut amur = RM::new(3, mxlru2 + SLACK);
@@ -102,10 +102,12 @@ impl Errorr {
             let ner = c.n1h;
 
             //--loop over energy ranges
-            for ier in 1..=ner {
-                self.ier = ier;
+            // the Fortran DO variable is the module variable ier, which
+            // rpxsamm sets to 1; the trip count is fixed at the start
+            self.ier = 1;
+            for _trip in 1..=ner {
                 indx += 1;
-                c.io.se(&format!("\n Energy range : {}/{}", fi(ier, 5), fi(ner, 5)));
+                c.io.se(&format!("\n Energy range : {}/{}", fi(self.ier, 5), fi(ner, 5)));
                 c.contio(self.nendf, 0, 0, &mut a.at(iscr), &mut nb, &mut nw);
                 self.elr = c.c1h;
                 self.ehr = c.c2h;
@@ -249,7 +251,7 @@ impl Errorr {
 
                 //--Resolved with sammy method
                 } else if self.nmtres > 0 {
-                    self.not_ported(c, "rpxsamm");
+                    self.rpxsamm(c, nwscr, a, cflx, csig);
 
                 //--Resolved with errorj method
                 } else {
@@ -259,6 +261,7 @@ impl Errorr {
                         self.rpxlc12(c, nwscr, a, iest, ieed, cflx);
                     }
                 }
+                self.ier += 1;
             }
         }
         self.isrr = nis.max(0) + 1;
@@ -1852,7 +1855,7 @@ impl Errorr {
 
     /// Skip to the resonance parameters of the subsection given by `ni`
     /// and `ne`.
-    fn rskiprp(&mut self, c: &mut Ctx, iu: i32, adim: &mut RV, ni: i32, ne: i32, _maxad: i32) {
+    pub(super) fn rskiprp(&mut self, c: &mut Ctx, iu: i32, adim: &mut RV, ni: i32, ne: i32, _maxad: i32) {
         let (mut nb, mut nw) = (0i32, 0i32);
         c.repoz(iu);
         c.contio(iu, 0, 0, &mut adim.at(1), &mut nb, &mut nw);
@@ -2407,13 +2410,28 @@ impl Errorr {
 
     /// Add the File 32 contributions (`resprp` or `resprx`) to the
     /// covariance from File 33 for this range of coarse groups.
-    pub(super) fn rescon(&mut self, c: &mut Ctx, ix: usize, ixp: usize, csig: &RM, cova: &mut RM, izero: &mut i32) {
+    pub(super) fn rescon(&mut self, _c: &mut Ctx, ix: usize, ixp: usize, csig: &RM, cova: &mut RM, izero: &mut i32) {
         let zero = 0.0f64;
         let ngn = self.ngn;
 
         //--special branch for sammy method
         if self.nmtres > 0 {
-            self.not_ported(c, "rescon (sammy)");
+            for ig in 1..=ngn {
+                for ig2 in 1..=ngn {
+                    // the Fortran does not check the bounds of crr
+                    let r = self.crr_off(ig, ig2, ix as i32, ixp as i32);
+                    cova[(ig, ig2)] = cova[(ig, ig2)] + self.crr.get(r).copied().unwrap_or(0.0);
+                }
+            }
+            for ig in 1..=ngn {
+                if cova[(ig, ig)] != zero {
+                    *izero = 1;
+                }
+                if *izero == 1 {
+                    break;
+                }
+            }
+            return;
         }
 
         if self.mats[ixp] != 0 {

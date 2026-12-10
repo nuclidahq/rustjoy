@@ -151,7 +151,7 @@ impl Errorr {
             if self.irespr == 0 {
                 self.resprp(c, nwds, &cflx, &mut scr);
             } else if self.irespr == 1 {
-                self.resprx(c, nwds, &mut scr, &cflx);
+                self.resprx(c, nwds, &mut scr, &cflx, &csig);
             }
         } else if self.mfcov == 34 {
             self.musigc(c, &mut csig, &mut cflx, &mut scr, &mut alp);
@@ -785,6 +785,7 @@ impl Errorr {
         ] {
             *v = RV::default();
         }
+        self.crr = Vec::new();
         self.plele = RM::default();
         self.cov = cov;
         if nout == 0 {

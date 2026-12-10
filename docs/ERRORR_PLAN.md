@@ -1,6 +1,6 @@
 # Plan: port ERRORR
 
-Status: steps 1 to 5 done; step 6 is next.
+Status: steps 1 to 6 done; step 7 is next.
 
 ## Goal
 
@@ -285,3 +285,39 @@ Not tested yet (no case reaches it): `rpxlc0` (LCOMP=0), `rpxlc2`
 `resprp` (`irespr=0`), `isr=1` and `isru` (scattering-radius
 uncertainty) and `nlrs>0`.
 Step 7 adds variants for them.
+
+### Step 6 (MF32 LRF=7, SAMMY)
+
+New file: `errorr/rpxsamm.rs` (`rpxsamm`, with the four covariance
+formats LRF=3/7 and LCOMP=1/2). `crr(ngn,ngn,nmt,nmt)` is a flat module
+field that `covout` frees. `resprx` gets `csig` from `covout`, and the
+`rescon` SAMMY branch adds `crr`. In `samm.rs`, `Want_Partial_Derivs`
+code is ported: `babb`, `setqri`, `settri` (angle-integrated part only),
+`derres`, `derext`, and the guarded parts of `betset`, `abpart`,
+`crosss`, `cssammy` and `ppsammy`. The arrays `br`, `bi`, `pr`, `pii`,
+`deriv`, `dsigma`, `upr`, `upi`, `tr`, `ti` and `tx` are allocated only
+when the flag is set.
+
+Result: the full corpus gives 35 of 35 identical cases (20_2 is now
+identical). An extra case (Mo-95 ENDF/B-VIII beta, MF32 LRF=7 LCOMP=2,
+reconr/broadr/groupr then errorr) is identical. RECONR on the four test
+files with LRF=7 (cl35rml, Ca-40, Sr-88, Mo-95) is identical, so the
+RECONR output does not change. `cargo test --release` passes.
+
+Fortran behavior that the port keeps:
+
+- `rpxsamm` sets the module variable `ier` to 1, and `ier` is the DO
+  variable of the `resprx` range loop. `resprx` counts the trips and
+  increments `self.ier` after each trip.
+- `betset`: `dp` and `drho` are locals that keep their values from one
+  resonance to the next. The R-external block loops to `ngroupm(ires)`,
+  with `ires` left from the last DO loop.
+- `crosss` adds only the resonance part (`npr` columns) of `deriv` to
+  `dsigma`; the R-external columns from `derext` are not added.
+- `sigs` columns above `nmtres+2` are not zeroed in the Fortran; the
+  port zeros them. If no `ek` interval holds the energy (`k=0`), the
+  Fortran reads `akxy` outside the array; the port uses zero. `rescon`
+  reads `crr` without a bounds check; the port uses zero outside it.
+
+Not tested yet: LRF=3 with SAMMY (`rpxsamm` LCOMP=1 and 2), LRF=7
+LCOMP=1, and `derext` (R-external parameters). Step 7 adds variants.
