@@ -356,3 +356,166 @@ impl Acer {
         }
     }
 }
+
+/// `ascle`: automatic scale for a linear axis (the same in `aceth`,
+/// `acepn` and `acefc`).
+pub fn ascle(m: i32, z1: &mut f64, z2: &mut f64, major: &mut i32, minor: &mut i32) {
+    let one = 1.0f64;
+    let ten = 10.0f64;
+    let tentho = 10000.0f64;
+
+    //--check input
+    //--exit if parameters are unreasonable
+    let mut zmin = *z1;
+    let mut zmax = *z2;
+    if zmax <= zmin || m <= 0 || m > 20 {
+        *major = 1;
+        *minor = 0;
+        *z1 = 0.0;
+        *z2 = 2.0 * *z2;
+        return;
+    }
+
+    //--find minimum span per interval
+    let fm = m as f64;
+    if zmax == 0.0 || zmin == 0.0 {
+        zmax = zmax - zmax.abs() / 1000000.0;
+        zmin = zmin + zmin.abs() / 1000000.0;
+    } else {
+        let zbar = zmax / zmin;
+        if zbar.abs() / 1000.0 >= one {
+            zmin = 0.0;
+        }
+        if zbar.abs() * 1000.0 <= one {
+            zmax = 0.0;
+            zmax = zmax - zmax.abs() / 1000000.0;
+            zmin = zmin + zmin.abs() / 1000000.0;
+        } else {
+            if ((zbar - 1.0).abs() - 5.0 * fm / 100000.0) > 0.0 {
+                zmax = zmax - zmax.abs() / 1000000.0;
+                zmin = zmin + zmin.abs() / 1000000.0;
+            } else {
+                let zbar = (zmax + zmin) / 2.0;
+                let z = 26.0 * fm * zbar.abs() / 1000000.0;
+                zmax = zbar + z;
+                zmin = zbar - z;
+            }
+        }
+    }
+    let mut p = (zmax - zmin) / fm;
+
+    //--determine k such that 10**k.le.p.lt.10**(k+1)
+    let mut iflag = 0;
+    let mut tenk = 1.0f64;
+    if p < one {
+        iflag = 1;
+        p = 1.0 / p;
+    }
+    while p >= tentho {
+        p = p / 10000.0;
+        tenk = tenk * 10000.0;
+    }
+    while p >= ten {
+        p = p / 10.0;
+        tenk = tenk * 10.0;
+    }
+    if iflag != 0 {
+        p = 10.0 / p;
+        tenk = one / 10.0 / tenk;
+    }
+
+    //--determine dz such that dz = 1, 2 or 5 times 10**k
+    let nm;
+    let mut test = 2.0 + one / 100.0;
+    if p <= test {
+        test = 2.0 - one / 100.0;
+        if p <= test {
+            p = 1.0;
+            nm = 5;
+        } else {
+            p = 2.0;
+            nm = 4;
+        }
+    } else {
+        test = 5.0 - one / 100.0;
+        if p < test {
+            p = 2.0;
+            nm = 4;
+        } else {
+            p = 5.0;
+            nm = 5;
+        }
+    }
+    let dz = p * tenk;
+
+    //--find the integers n1 and n2 of the new limits
+    let mut n1 = (zmin / dz) as i32;
+    let fn1 = n1 as f64;
+    let mut z = fn1 * dz;
+    if z > zmin {
+        z = z - dz;
+        n1 = n1 - 1;
+    }
+    *z1 = z;
+    let mut n2 = (zmax / dz) as i32;
+    let fn2 = n2 as f64;
+    let mut z = fn2 * dz;
+    if z < zmax {
+        n2 = n2 + 1;
+        z = z + dz;
+    }
+    *z2 = z;
+
+    //--the values of major and minor can be set
+    *major = n2 - n1;
+    *minor = nm * *major;
+}
+
+/// `ascll`: adjust axis limits for a log scale (`aceth` and `acepn`;
+/// `acefc` then makes the limits differ, `differ=true`).
+pub fn ascll(amin: &mut f64, amax: &mut f64, differ: bool) {
+    let b2 = 0.301e0;
+    let b3 = 0.699e0;
+    let b4 = 1.0e0;
+    let ohoh1 = 0.001e0;
+    let ten = 10.0f64;
+    let top = amax.log10();
+    let mut itop = top as i32;
+    if top < 0.0 {
+        itop -= 1;
+    }
+    let fi = itop as f64;
+    let mut a = (itop + 1) as f64;
+    if top <= fi + b3 + ohoh1 {
+        a = fi + b3;
+    }
+    if top <= fi + b2 + ohoh1 {
+        a = fi + b2;
+    }
+    if top <= fi + ohoh1 {
+        a = fi;
+    }
+    *amax = ten.powf(a);
+    let bot = amin.log10();
+    let mut ibot = bot as i32;
+    if bot < 0.0 {
+        ibot -= 1;
+    }
+    let fb = ibot as f64;
+    let mut a = fb;
+    if bot >= fb + b2 - ohoh1 {
+        a = fb + b2;
+    }
+    if bot >= fb + b3 - ohoh1 {
+        a = fb + b3;
+    }
+    if bot >= fb + b4 - ohoh1 {
+        a = fb + b4;
+    }
+    *amin = ten.powf(a);
+    // make sure amin and amax differ.
+    if differ && *amin == *amax {
+        *amin = 0.1f32 as f64 * *amin;
+        *amax = 10.0 * *amax;
+    }
+}

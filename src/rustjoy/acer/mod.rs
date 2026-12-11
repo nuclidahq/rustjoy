@@ -20,6 +20,7 @@
 pub mod acecm;
 mod acedo;
 mod acepa;
+mod aceth;
 
 use crate::endf::Ctx;
 use crate::ffmt;
@@ -84,6 +85,7 @@ pub struct Acer {
     typen: acecm::Typen,
     dos: acedo::Dos,
     pho: acepa::Pho,
+    th: aceth::Th,
 }
 
 impl Default for Acer {
@@ -99,7 +101,7 @@ fn li(label: &str, v: i32) -> String {
 
 impl Acer {
     pub fn new() -> Acer {
-        Acer { hk: " ".repeat(70), typen: acecm::Typen::default(), dos: acedo::Dos::new(), pho: acepa::Pho::new() }
+        Acer { hk: " ".repeat(70), typen: acecm::Typen::default(), dos: acedo::Dos::new(), pho: acepa::Pho::new(), th: aceth::Th::new() }
     }
 
     /// `acer`: the module.
@@ -284,6 +286,11 @@ impl Acer {
             for i in 2..=nza as usize {
                 s.push_str(&format!("\n{}{}", " ".repeat(40), ffmt::i(izn[i - 1], 10)));
             }
+            // with one value the '/' before the (40x,i10) group still ends
+            // the record: an empty record follows
+            if nza == 1 {
+                s.push('\n');
+            }
             c.io.so(&s);
             for i in 0..nza as usize {
                 if izn[i] <= 0 {
@@ -334,7 +341,13 @@ impl Acer {
         let mut xss = acecm::new_xss();
         match iopt {
             1 => not_yet("fast data (iopt=1)"),
-            2 => not_yet("thermal data (iopt=2)"),
+            2 => {
+                let t = &therm;
+                self.acesix(
+                    c, &mut xss, npend, nace, ndir, matd, tempd, &t.tname.clone(), suff, &izn, &awn, t.mti, t.nbint,
+                    t.mte, t.ielas, t.nmix, t.emax, t.iwt, iprint, mcnpx,
+                )
+            }
             3 => self.acedos(c, &mut xss, matd, tempd, npend, nace, ndir, itype, iprint, mcnpx, suff, &izn, &awn),
             4 => self.acepho(c, &mut xss, nendf, npend, nace, ndir, matd, mcnpx, iprint, itype, suff, &izn, &awn),
             5 => not_yet("photo-nuclear data (iopt=5)"),
@@ -371,7 +384,9 @@ impl Acer {
                 //--call the appropriate fix routine for this file type
                 match ht.chars().next().unwrap_or(' ') {
                     'c' | 'h' | 'o' | 'r' | 's' | 'a' => not_yet("fast fix (acefix)"),
-                    't' => not_yet("thermal fix (thrfix)"),
+                    't' => self.thrfix(
+                        c, &mut xss, itype, npend, nace, ndir, iprint, ngend, mcnpx, suff, nxtra, &mut izn, &mut awn,
+                    ),
                     'p' => self.phofix(
                         c, &mut xss, itype, npend, nace, ndir, iprint, mcnpx, suff, nxtra, &mut izn, &mut awn,
                     ),
@@ -408,7 +423,6 @@ struct FastIn {
 
 /// The thermal data input (cards 8 and 9).
 #[derive(Default)]
-#[allow(dead_code)]
 struct ThermIn {
     tname: String,
     mti: i32,

@@ -1,6 +1,6 @@
 # Plan: port ACER
 
-Status: steps 1 and 2 done; step 3 (thermal) next.
+Status: steps 1 to 3 done; step 4 (photonuclear) next.
 
 ## Goal
 
@@ -153,3 +153,19 @@ notes record what each step found.
 * An `iopt=4` run and an `iopt=7` run of the same tape in one deck
   stops at end of file (exit 2): `phoout` does not close the ACE
   unit. Rust does the same.
+
+### Step 3 (thermal)
+
+* `aceth.rs`: `acesix`, `thrlod`, `thrprt`, `throut`, `thrfix`,
+  `tplots`. `ascle` and `ascll` are in `acecm.rs` (the `acefc` copy of
+  `ascll` also makes `amin` and `amax` differ: the `differ` flag).
+* The listing line `(... iza ...,i10/(40x,i10))` with one ZA value
+  gives an empty line: the `/` before the repeat group still ends the
+  record.
+* `acesix` stops with "End of record" (exit 2) when a cosine is not in
+  [-1,1]: the message is longer than `strng` (60 characters).
+* `tplots` never ends when `ifeng=2` and `nie` is 20, 21 or 22
+  (`iskip=0`). Rust stops with a message there.
+* The MCNPX thermal fix (`iopt=-7`) cannot run in NJOY2016: the zaid
+  read (`f10.0`) of `  lwtr.100nt` stops (exit 2). A numeric name gives
+  the class `n`, which has no fix routine. Rust does the same.
