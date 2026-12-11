@@ -11,6 +11,7 @@ pub mod farr;
 #[path = "../common/ffmt.rs"]
 pub mod ffmt;
 pub mod gaspr;
+pub mod graph;
 pub mod groupr;
 pub mod powr;
 pub mod groupr_tables;
@@ -32,3 +33,4 @@ pub mod resxsr;
 pub mod samm;
 pub mod tape;
 pub mod util;
+pub mod viewr;
