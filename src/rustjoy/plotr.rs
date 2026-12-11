@@ -7,9 +7,8 @@
 //! (which keep their values from one PLOTR run to the next) are the
 //! fields of `Plotr`.
 //!
-//! Status (see `docs/PLOTR_PLAN.md`): steps 1 and 2. GENDF data (step 3)
-//! and the 3D plots (step 4) are not ported yet: a GENDF 2D curve has no
-//! points, and a 3D plot is not written.
+//! Status (see `docs/PLOTR_PLAN.md`): steps 1 to 3. The 3D plots (step 4)
+//! are not ported yet: a 3D plot is not written.
 
 #![allow(clippy::too_many_lines)]
 #![allow(clippy::collapsible_if)]
@@ -22,7 +21,7 @@ use crate::endf::Ctx;
 use crate::farr::{RV, F};
 use crate::ffmt;
 use crate::fio::{Kind, Val};
-use crate::fmath::{exp, int, log10, nint, pow, powi};
+use crate::fmath::{exp, int, log, log10, nint, pow, powi};
 use crate::viewr::ascalv;
 
 const MMAX: i32 = 20000; // same in plotr and viewr
@@ -289,6 +288,9 @@ impl Plotr {
         let mut iverf2 = 0i32;
         let mut mfd2 = 0i32;
         let mut lttt = 0i32;
+        let mut jbase = 0i32;
+        let mut locngn = 0i32;
+        let mut sigig = 0.0f64;
         let mut factx = 1.0f64;
         let mut facty = 1.0f64;
         let mut xll = 0.0f64;
@@ -1494,9 +1496,258 @@ impl Plotr {
                     lab = 110;
                 }
 
-                //--gendf data (step 3)
+                //--gendf data
+                //--locate desired material and temperature
                 400 => {
+                    c.repoz(nin);
+                    c.tpidio(nin, 0, 0, &mut a.all(), &mut nb, &mut nw);
+                    if nin2 != 0 {
+                        c.repoz(nin2);
+                        c.tpidio(nin2, 0, 0, &mut a.all(), &mut nb, &mut nw);
+                    }
+                    jnoth = 0;
+                    let mut loc;
+                    // label 410
+                    loop {
+                        c.contio(nin, 0, 0, &mut a.all(), &mut nb, &mut nw);
+                        if c.math == matd {
+                            // label 430
+                            loc = 7;
+                            c.listio(nin, 0, 0, &mut a.at(loc), &mut nb, &mut nw);
+                            let temp = a[7];
+                            test = 1.0;
+                            test = test / 1000.0;
+                            if (temp - temper).abs() < test {
+                                break;
+                            }
+                            c.tomend(nin, 0, 0, &mut a.all());
+                            continue;
+                        }
+                        if c.math < 0 {
+                            let strng = format!(
+                                "2desired mat and temp not found {}{}",
+                                ffmt::i(matd, 4),
+                                ffmt::f(temper, 10, 1)
+                            );
+                            c.error("plotr", &strng, " ");
+                        }
+                        if c.mfh == 0 {
+                            continue;
+                        }
+                        c.tomend(nin, 0, 0, &mut a.all());
+                    }
+                    // label 440
+                    while nb != 0 {
+                        loc += nw;
+                        c.moreio(nin, 0, 0, &mut a.at(loc), &mut nb, &mut nw);
+                    }
+                    if nin2 != 0 {
+                        // label 441
+                        loop {
+                            loc += nw;
+                            loc2 = loc;
+                            c.contio(nin2, 0, 0, &mut a.at(loc), &mut nb, &mut nw);
+                            if c.math == matd2 {
+                                // label 442
+                                loc += 6;
+                                c.listio(nin2, 0, 0, &mut a.at(loc), &mut nb, &mut nw);
+                                let temp = a[loc];
+                                test = 1.0;
+                                test = test / 1000.0;
+                                if (temp - temper).abs() < test {
+                                    break;
+                                }
+                                c.tomend(nin2, 0, 0, &mut a.at(loc));
+                                continue;
+                            }
+                            if c.math < 0 {
+                                // as in the Fortran, the message gives matd
+                                let strng = format!(
+                                    "3desired mat and temp not found {}{}",
+                                    ffmt::i(matd, 4),
+                                    ffmt::f(temper, 10, 1)
+                                );
+                                c.error("plotr", &strng, " ");
+                            }
+                            if c.mfh == 0 {
+                                continue;
+                            }
+                            c.tomend(nin2, 0, 0, &mut a.at(loc));
+                        }
+                        // label 443
+                        while nb != 0 {
+                            loc += nw;
+                            c.moreio(nin2, 0, 0, &mut a.at(loc), &mut nb, &mut nw);
+                        }
+                    }
+                    // label 444
+                    let nsigz = nint(a[4]);
+                    let ntw = nint(a[6]);
+                    let ngn = nint(a[9]);
+                    let ngg = nint(a[10]);
+                    jbase = 12;
+                    jbase += ntw;
+                    jbase += nsigz;
+                    locngn = jbase + 1;
+                    jbase = jbase + ngn + 1;
+                    jbase = jbase + ngg + 1;
+                    jbase += 1;
+                    if i3d == 1 {
+                        lab = 3400;
+                        continue;
+                    }
+                    let mut nl = 0i32;
+                    let mut nz = 0i32;
+
+                    //--locate desired list records
+                    let mut ig1 = 0i32;
+                    let mut ig = ngn;
+                    loop {
+                        // label 455
+                        if ig >= ngn {
+                            c.contio(nin, 0, 0, &mut a.at(jbase), &mut nb, &mut nw);
+                            if nin2 != 0 {
+                                c.contio(nin2, 0, 0, &mut a.at(jbase + 6), &mut nb, &mut nw);
+                            }
+                            if c.math == 0 {
+                                break;
+                            }
+                            if c.mfh > mfd {
+                                break;
+                            }
+                            if c.mfh == 0 || c.mth == 0 {
+                                continue;
+                            }
+                            nl = c.l1h;
+                            nz = c.l2h;
+                        }
+                        // label 465
+                        c.listio(nin, 0, 0, &mut a.at(jbase), &mut nb, &mut nw);
+                        let ng2 = c.l1h;
+                        let ig2lo = c.l2h;
+                        ig = c.n2h;
+                        let mut nwa = jbase + nw;
+                        while nb != 0 {
+                            c.moreio(nin, 0, 0, &mut a.at(nwa), &mut nb, &mut nw);
+                            nwa += nw;
+                            if nw + c.npage + 12 > NWAMAX as i32 {
+                                c.error("plotr", "storage exceeded2", " ");
+                            }
+                        }
+                        if nin2 != 0 {
+                            loc2 = nwa + nw;
+                            nwa = loc2;
+                            c.listio(nin2, 0, 0, &mut a.at(nwa), &mut nb, &mut nw);
+                            nwa += nw;
+                            while nb != 0 {
+                                c.moreio(nin2, 0, 0, &mut a.at(nwa), &mut nb, &mut nw);
+                                nwa += nw;
+                                if nw + c.npage + 12 > NWAMAX as i32 {
+                                    c.error("plotr", "storage exceeded3", " ");
+                                }
+                            }
+                        }
+                        // label 467
+
+                        //--process desired records
+                        if c.mth != mtd {
+                            continue;
+                        }
+                        if mfd == 6 && c.mfh == 3 {
+                            // label 495
+                            if ig != nth {
+                                continue;
+                            }
+                            sigig = a[jbase + 6 + nl * nz];
+                            continue;
+                        }
+                        if c.mfh != mfd {
+                            continue;
+                        }
+                        if c.mfh == 6 {
+                            // label 490
+                            if ig == nth {
+                                for j in 2..=ng2 {
+                                    let jj = ig2lo + j - 2;
+                                    let jnow = 2 * (j - 2);
+                                    aa[ox + jnow + 1] = a[locngn + jj - 1] * factx;
+                                    aa[ox + jnow + 2] = a[locngn + jj] * factx;
+                                    s = a[jbase + 6 + nl * nz * (j - 1)];
+                                    let dener = a[locngn + jj] - a[locngn + jj - 1];
+                                    s = s / dener;
+                                    s = s / sigig;
+                                    aa[oy + jnow + 1] = s * facty;
+                                    aa[oy + jnow + 2] = s * facty;
+                                    if s != ZERO {
+                                        n = jnow + 2;
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+                        if c.mfh != 3 {
+                            continue;
+                        }
+                        if ig1 == 0 {
+                            ig1 = ig;
+                        }
+                        let jnow = 2 * (ig - ig1);
+                        aa[ox + jnow + 1] = a[locngn + ig - 1] * factx;
+                        aa[ox + jnow + 2] = a[locngn + ig] * factx;
+                        let b = jbase + 6 + nth * nl * nz + (nkh - 1);
+                        let b2 = loc2 + 6 + nth * nl * nz + (nkh - 1);
+                        if ntp > 0 {
+                            if ntp < 20 {
+                                s = a[b + nl * (ntp - 1)];
+                            } else if ntp < 40 {
+                                s = 0.0;
+                                let k = nl * (ntp - 21);
+                                if a[b + k] != ZERO {
+                                    s = 100.0 * (a[b2 + k] - a[b + k]) / a[b + k];
+                                }
+                            } else {
+                                s = 0.0;
+                                let k = nl * (ntp - 41);
+                                if a[b + k] != ZERO {
+                                    s = a[b2 + k] / a[b + k];
+                                }
+                            }
+                        } else {
+                            if ntp > -20 {
+                                s = 0.0;
+                                if a[b] != ZERO {
+                                    s = a[b + nl * (-ntp - 1)] / a[b];
+                                }
+                            } else if ntp > -40 {
+                                s = 0.0;
+                                let k = nl * (-ntp - 21);
+                                if a[b2] != ZERO {
+                                    s = 100.0 * ((a[b2 + k] / a[b2]) - (a[b + k] / a[b])) / (a[b + k] / a[b]);
+                                }
+                            } else {
+                                s = 0.0;
+                                let k = nl * (-ntp - 41);
+                                if a[b2] != ZERO {
+                                    s = (a[b2 + k] / a[b2]) / (a[b + k] / a[b]);
+                                }
+                            }
+                        }
+                        if nth == 0 {
+                            let dleth = log(a[locngn + ig] / a[locngn + ig - 1]);
+                            s = s / dleth;
+                        }
+                        aa[oy + jnow + 1] = s * facty;
+                        aa[oy + jnow + 2] = s * facty;
+                        if s != ZERO {
+                            n = jnow + 2;
+                        }
+                    }
                     lab = 610;
+                }
+
+                //--gendf 3d plots (step 4)
+                3400 => {
+                    lab = 110;
                 }
 
                 //--experimental data

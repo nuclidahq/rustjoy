@@ -1,6 +1,6 @@
 # Plan: port PLOTR
 
-Status: steps 1 and 2 done.
+Status: steps 1 to 3 done.
 
 ## Goal
 
@@ -146,3 +146,21 @@ what each step found.
   * Ag-109 ENDF/B-VII.1 and VIII.0: automatic ratio loop over all MF3
     sections (75 plots), with the alignment of the two tapes and a
     fixed vertical scale (`iyauto`).
+
+### GENDF 2D plots (step 3)
+
+* Labels 400 to 495 are one block of the label loop. The second tape
+  (percent difference and ratio, `|ntp|>20`) is read after the first
+  one in the same array, as in the Fortran.
+* As in the Fortran, `n` is not reset for a GENDF curve: a group with a
+  zero value does not change it, so it can keep the value of the curve
+  before. `sigig` (the group cross section of an MF6 spectrum) keeps
+  its value from the curve before when no MF3 record sets it.
+* The "3desired mat and temp not found" message gives `matd`, not
+  `matd2`, as in the Fortran.
+* Hand case (Ni-61, RECONR and two GROUPR runs with weight functions 3
+  and 5, two sigma-zero values), identical to NJOY2016: MF3 total at
+  both sigma-zero values, flux per unit lethargy (`nth=0`), a
+  self-shielding factor (`ntp=-2`), percent difference and ratio of the
+  two tapes (`ntp` 21, 42, -22 and -42) and an MF6 elastic spectrum
+  (`nth=20`). Corpus and the hand cases of step 2 are still the same.
