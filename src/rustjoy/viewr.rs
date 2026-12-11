@@ -1166,7 +1166,7 @@ fn log_limits(amin: &mut f64, amax: &mut f64) {
 }
 
 /// Choose axis limits and a step (`ascalv`). Returns `major`.
-fn ascalv(m: i32, z1: &mut f64, z2: &mut f64) -> i32 {
+pub(crate) fn ascalv(m: i32, z1: &mut f64, z2: &mut f64) -> i32 {
     let zero = 0.0f64;
     let one = 1.0f64;
     let ten = 10.0f64;

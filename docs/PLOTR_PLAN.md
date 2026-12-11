@@ -1,6 +1,6 @@
 # Plan: port PLOTR
 
-Status: step 1 done.
+Status: steps 1 and 2 done.
 
 ## Goal
 
@@ -109,3 +109,40 @@ what each step found.
 * The `x`, `y`, `b`, `dxm`, `dxp`, `dym` and `dyp` arrays are
   equivalenced into `aa` in the Fortran; the port uses one array with
   the same offsets.
+
+### ENDF and PENDF 2D plots (step 2)
+
+* The main routine is a loop over the Fortran labels (`110`, `320`,
+  `321`, `335`, `360` to `390`, `610`, `700`, ...), so the `go to`
+  order is the same. The saved variables of `getz`, `gety4` and `gety6`
+  are fields of `Plotr`.
+* `getz` is the same as `gety` of MIXR (one set of pointers per tape,
+  up to 10 tapes). As in the Fortran, the return at the end of the last
+  page does not save the pointers.
+* `gety6` uses `ylast` from the call before, but the Fortran does not
+  save it. With gfortran -O0 it keeps its stack value, so the port
+  saves it.
+* `fixl7` (MF6 law 7) is not reachable: when `lf=7`, the main routine
+  sets `mmf=1` and reads the curve with `gety1`. The port keeps it.
+* `rname`: the table has 415 names. In the Fortran, a name in double
+  quotes keeps both apostrophes (`(n,n''f)`). For `iverf<6`, MT443 is
+  "damage" and MT444 is "kerma" (swapped, as in the Fortran).
+* The `ascale` of the vertical rescale is `ascalv` of VIEWR (the same
+  code).
+* Single precision constants: `1.e3` (the `jnoth` test) and `.01` (the
+  MF7 temperature test at label 1440).
+* Results: corpus 12_1 is identical. In 06_1 only the 3D plots differ
+  (step 4). Hand cases, all identical to NJOY2016:
+  * Be-9 ENDF/B-VIII.0, automatic reaction loop over all MF3 sections
+    (18 plots, with the low-energy passes of `jnoth`).
+  * U-235 MF5 (fission spectrum at the second incident energy), Ni-61
+    MF15 with a tag, Be-9 MF4 P1 and P2 coefficients (`gety4`).
+  * Ni-61 MF6 law 1 (`gety6`, two secondary energies), Be-9 MF6 law 7
+    (`mmf=1`).
+  * H in H2O MF7: S against alpha (`nkh` 1 and 2) and S against beta
+    (label 1440, `nkh=3`).
+  * Fe-56 JEFF-3.3 and TENDL-2019: percent difference (MT102) and ratio
+    (MT16) of two tapes (`getz`).
+  * Ag-109 ENDF/B-VII.1 and VIII.0: automatic ratio loop over all MF3
+    sections (75 plots), with the alignment of the two tapes and a
+    fixed vertical scale (`iyauto`).
