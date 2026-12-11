@@ -18,7 +18,7 @@
 use crate::endf::Ctx;
 use crate::ffmt;
 use crate::fio::{Kind, ListInput, Val};
-use crate::fmath::{int, log10, powi};
+use crate::fmath::{int, log10, nint, pow, powi};
 use crate::graph::Graph;
 
 const MMAX: usize = 20000;
@@ -935,11 +935,236 @@ impl Viewr {
         self.g.vect3(c, xxx, yyy, zero, xpp, ypp, zero, wt, ivec);
     }
 
-    /// Draw a 3D plot (`set3d`): not ported yet (step 4).
-    fn set3d(&mut self, _c: &mut Ctx, _iplot: i32, _naa: usize) {}
+    /// Set up a 3D plot (`set3d`). The curves are in `aa`: for each
+    /// curve, y, n and n (x,z) pairs; n = 0 ends the list.
+    fn set3d(&mut self, c: &mut Ctx, iplot: i32, _nxyz: usize) {
+        const LENGTH: usize = 2000;
+        let big = 1.0e10f64;
+        let kmax = 1999usize;
+        let zero = 0.0f64;
+        let one = 1.0f64;
+        let wt = self.wline;
+
+        if self.csize > zero {
+            self.hlab = self.csize;
+        }
+        if self.csize < zero {
+            self.hlab = -self.csize * self.wh;
+        }
+        if iplot == 1 {
+            self.g.initp(c, self.lori, self.xpage, self.ypage, self.istyle, self.hlab, self.wline, 0, self.ipcol);
+        }
+        let (t1, t2) = (self.t1.clone(), self.t2.clone());
+        self.g.window(c, self.xll, self.yll, self.ww, self.wh, self.wr, t1.as_bytes(), self.n1, t2.as_bytes(), self.n2, 0);
+        self.g.init3(self.x3, self.y3, self.z3, self.xv, self.yv, self.zv, self.iwcol);
+
+        let (mut xlo, mut xhi, mut ylo, mut yhi, mut zlo, mut zhi) = (big, -big, big, -big, big, -big);
+        let mut lll = vec![0usize; LENGTH + 1];
+        let mut i = 1usize;
+        let mut j = 1usize;
+        let mut nn = 1i32;
+        while nn != 0 {
+            lll[j] = i;
+            let yn = self.aa[i];
+            nn = nint(self.aa[i + 1]);
+            if nn != 0 {
+                if yn < ylo {
+                    ylo = yn;
+                }
+                if yn > yhi {
+                    yhi = yn;
+                }
+                for k in 1..=nn as usize {
+                    let xn = self.aa[i + 2 * k];
+                    if xn < xlo {
+                        xlo = xn;
+                    }
+                    if xn > xhi {
+                        xhi = xn;
+                    }
+                    let zn = self.aa[i + 2 * k + 1];
+                    if zn < zlo {
+                        zlo = zn;
+                    }
+                    if zn > zhi {
+                        zhi = zn;
+                    }
+                }
+                i += 2 + 2 * nn as usize;
+                j += 1;
+                if j > LENGTH {
+                    c.error("set3d", "array overflow, increase the length parameter", " ");
+                }
+            }
+        }
+        let ncurv = j - 1;
+
+        if self.zstp == zero {
+            self.zmin = zlo;
+            self.zmax = zhi;
+            if self.jtype == 1 {
+                let major = ascalv(2, &mut self.zmin, &mut self.zmax);
+                self.zstp = (self.zmax - self.zmin) / major as f64;
+            } else {
+                log_limits(&mut self.zmin, &mut self.zmax);
+            }
+        }
+        if self.ystp == zero {
+            self.ymin = ylo;
+            self.ymax = yhi;
+            if self.itype == 1 || self.itype == 3 {
+                let major = ascalv(2, &mut self.ymin, &mut self.ymax);
+                self.ystp = (self.ymax - self.ymin) / major as f64;
+            } else {
+                log_limits(&mut self.ymin, &mut self.ymax);
+            }
+        }
+        if self.xstp == zero {
+            self.xmin = xlo;
+            self.xmax = xhi;
+            if self.itype == 1 || self.itype == 2 {
+                let major = ascalv(2, &mut self.xmin, &mut self.xmax);
+                self.xstp = (self.xmax - self.xmin) / major as f64;
+            } else {
+                log_limits(&mut self.xmin, &mut self.xmax);
+            }
+        }
+
+        let (x3, y3, z3) = (self.x3, self.y3, self.z3);
+        let (xmin, xmax, ymin, ymax, zmin, zmax) = (self.xmin, self.xmax, self.ymin, self.ymax, self.zmin, self.zmax);
+        let (xl, yl, rl) = (self.xl.clone(), self.yl.clone(), self.rl.clone());
+        let (nx, ny, nr) = (self.nx as i32, self.ny as i32, self.nr as i32);
+        let g = &mut self.g;
+        let mut zop = self.zstp;
+        if self.jtype == 2 {
+            zop = 0.0;
+        }
+        let xz = if x3 > zero { zero } else { x3 };
+        g.axis3(c, zmin, zmax, zop, rl.as_bytes(), nr, 1, 1, z3, xz, zero, zero, zero, zero, one, zero, -one, zero, 1);
+
+        let mut xop = self.xstp;
+        if self.itype == 3 || self.itype == 4 {
+            xop = 0.0;
+        }
+        g.axis3(c, xmin, xmax, xop, xl.as_bytes(), -nx, -1, 0, x3, zero, zero, zero, one, zero, zero, zero, one, zero, 0);
+
+        let mut yop = self.ystp;
+        if self.itype == 2 || self.itype == 4 {
+            yop = 0.0;
+        }
+        // xa: x3 when x3 > 0, else 0; xb: the other one
+        let (xa, xb) = if x3 > zero { (x3, zero) } else { (zero, x3) };
+        g.axis3(c, ymin, ymax, yop, yl.as_bytes(), -ny, -1, 0, y3, xa, zero, zero, zero, one, zero, -one, zero, zero, 0);
+        g.axis3(c, ymin, ymax, yop, b" ", 0, 0, 0, y3, xb, zero, zero, zero, one, zero, -one, zero, zero, 0);
+        g.axis3(c, ymin, ymax, yop, b" ", 0, 0, 0, y3, xb, zero, z3, zero, one, zero, -one, zero, zero, 0);
+        g.axis3(c, zmin, zmax, zop, b" ", 0, 0, 0, z3, xb, y3, zero, zero, zero, one, zero, -one, zero, 0);
+        g.axis3(c, zmin, zmax, zop, b" ", 0, 0, 0, z3, xa, y3, zero, zero, zero, one, zero, -one, zero, 0);
+        g.axis3(c, xmin, xmax, xop, b" ", 0, 0, 0, x3, zero, y3, zero, one, zero, zero, zero, one, zero, 0);
+        g.axis3(c, xmin, xmax, xop, b" ", 0, 0, 0, x3, zero, y3, z3, one, zero, zero, zero, one, zero, 0);
+
+        if self.igrid == 1 {
+            g.grid3(c, 1, 1, 0);
+            if x3 > zero {
+                g.grid3(c, 0, 1, 1);
+            } else {
+                g.grid3(c, -1, 1, 1);
+            }
+            g.grid3(c, 1, -1, 1);
+        }
+
+        let mut x = vec![0.0f64; 2000];
+        let mut y = vec![0.0f64; 2000];
+        let mut z = vec![0.0f64; 2000];
+        for j in 1..=ncurv {
+            let l = lll[ncurv - j + 1];
+            let yy = self.aa[l];
+            if yy >= ymin && yy <= ymax {
+                let n = nint(self.aa[l + 1]) as usize;
+                x[0] = self.aa[l + 2];
+                y[0] = yy;
+                z[0] = zmin;
+                let mut k = 2usize;
+                for i in 1..=n {
+                    if k < kmax {
+                        let mut xk = self.aa[l + 2 * i];
+                        if xk < xmin {
+                            xk = xmin;
+                        }
+                        if xk > xmax {
+                            xk = xmax;
+                        }
+                        x[k - 1] = xk;
+                        y[k - 1] = yy;
+                        let mut zk = self.aa[l + 2 * i + 1];
+                        if zk < zmin {
+                            zk = zmin;
+                        }
+                        if zk > zmax {
+                            zk = zmax;
+                        }
+                        z[k - 1] = zk;
+                        k += 1;
+                    }
+                }
+                if k >= kmax {
+                    c.mess("set3d", "curve truncated", " ");
+                }
+                x[k - 1] = self.aa[l + 2 * n];
+                y[k - 1] = yy;
+                z[k - 1] = zmin;
+                self.g.curv3(c, &mut x, &mut y, &mut z, k, wt);
+            }
+        }
+    }
 }
 
 /// The text of the plot file on unit `infile` (from its current position).
+/// The log-axis limits of `set3d` (whole, .301 or .699 of a decade).
+fn log_limits(amin: &mut f64, amax: &mut f64) {
+    let d0 = 0.001f64;
+    let d3 = 0.301f64;
+    let d7 = 0.699f64;
+    let zero = 0.0f64;
+    let ten = 10.0f64;
+    let top = log10(*amax);
+    let mut itop = int(top);
+    if top < zero {
+        itop -= 1;
+    }
+    let it = itop as f64;
+    let mut a = it + 1.0;
+    if top <= it + d7 + d0 {
+        a = it + d7;
+    }
+    if top <= it + d3 + d0 {
+        a = it + d3;
+    }
+    if top <= it + d0 {
+        a = it;
+    }
+    *amax = pow(ten, a);
+    let bot = log10(*amin);
+    let mut ibot = int(bot);
+    if bot < zero {
+        ibot -= 1;
+    }
+    let ib = ibot as f64;
+    let mut b = ib;
+    if bot >= ib + d3 - d0 {
+        b = ib + d3;
+    }
+    if bot >= ib + d7 - d0 {
+        b = ib + d7;
+    }
+    if bot >= ib + 1.0 - d0 {
+        b = ib + 1.0;
+    }
+    *amin = pow(ten, b);
+    if *amax / *amin > powi(ten, 13) {
+        *amin = powi(ten, itop - 13);
+    }
+}
+
 /// Choose axis limits and a step (`ascalv`). Returns `major`.
 fn ascalv(m: i32, z1: &mut f64, z2: &mut f64) -> i32 {
     let zero = 0.0f64;

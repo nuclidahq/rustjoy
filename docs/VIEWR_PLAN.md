@@ -1,6 +1,6 @@
 # Plan: port VIEWR
 
-Status: steps 1 to 3 done (frame, PostScript core, 2D plots). Next: step 4 (3D plots).
+Status: steps 1 to 4 done (frame, PostScript core, 2D and 3D plots). Next: step 5 (variants, coverage, example).
 
 ## Goal
 
@@ -106,3 +106,11 @@ what each step found.
 * `stripv` in `axis3` works on the 20-character number buffer in place
   and does not blank the tail, because `text3` reads one character past
   the end of the string.
+
+### 3D plots (step 4)
+
+* `graph.rs` has `init3` and `curv3`; `viewr.rs` has `set3d`. On the 16
+  cases that the NJOY2016 self-check has finished so far, the listing
+  and all tapes are the same as NJOY2016.
+* In `init3`, `u` and `v` have no initial value when `bx` is 0. The
+  port uses 0 (the corpus has no such case).

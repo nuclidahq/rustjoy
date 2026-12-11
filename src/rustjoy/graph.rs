@@ -1854,6 +1854,120 @@ impl Graph {
     }
 }
 
+impl Graph {
+    /// Initialize a 3D perspective plot (box `bx,by,bz`, view point
+    /// `vx,vy,vz`).
+    pub fn init3(&mut self, bx: f64, by: f64, bz: f64, vx: f64, vy: f64, vz: f64, iwcol: i32) {
+        let zero = 0.0f64;
+        self.ibg = 1 + iwcol;
+        self.ifg = 1;
+        self.wt = self.width;
+        self.wg = self.wt / 2.0;
+        self.wa = self.wt;
+        let ht = self.ht;
+        self.tic = ht / 2.0;
+        self.gap = 4.0 * ht / 10.0;
+        self.lfont = self.ifont;
+        self.hf = 3.0;
+        self.hf /= 4.0;
+        self.hl = ht;
+        self.hn = ht;
+        self.ro = sqrt(vx * vx + vy * vy + vz * vz);
+        self.rp = sqrt(vx * vx + vy * vy);
+        self.ct = self.rp / self.ro;
+        self.st = vz / self.ro;
+        self.cp = vx / self.rp;
+        self.sp = vy / self.rp;
+        self.rs = self.ro / sqrt(bx * bx + by * by + bz * bz);
+        self.du = 0.0;
+        self.dv = 0.0;
+        let mut umin = 1000.0f64;
+        let mut umax = -1000.0f64;
+        let mut vmin = 1000.0f64;
+        let mut vmax = -1000.0f64;
+        // u and v keep their last values when bx is zero
+        let (mut u, mut v) = (0.0f64, 0.0f64);
+        let mut upd = |u: f64, v: f64| {
+            if u < umin {
+                umin = u;
+            }
+            if u > umax {
+                umax = u;
+            }
+            if v < vmin {
+                vmin = v;
+            }
+            if v > vmax {
+                vmax = v;
+            }
+        };
+        let mut yy = -5.0 * ht;
+        if bx > zero {
+            (u, v) = self.trans3(zero, yy, zero);
+        }
+        if bx < zero {
+            (u, v) = self.trans3(bx, yy, zero);
+        }
+        upd(u, v);
+        if bx > zero {
+            (u, v) = self.trans3(zero, by, bz + ht);
+        }
+        if bx < zero {
+            (u, v) = self.trans3(bx, by, bz + ht);
+        }
+        upd(u, v);
+        let xx = bx + 2.0 * ht;
+        yy = -7.0 * ht / 2.0;
+        if bx > zero {
+            (u, v) = self.trans3(xx, yy, zero);
+        }
+        if bx < zero {
+            (u, v) = self.trans3(zero, yy, zero);
+        }
+        upd(u, v);
+        let dx = 3.0 * ht;
+        let dy = 2.0 * ht;
+        if bx > zero {
+            (u, v) = self.trans3(bx + dx, by + dy, zero);
+        }
+        if bx < zero {
+            (u, v) = self.trans3(dx, by + dy, zero);
+        }
+        upd(u, v);
+        let su = self.www / (umax - umin);
+        let sv = self.wwh / (vmax - vmin);
+        let mut s = su;
+        if sv < su {
+            s = sv;
+        }
+        self.rs *= s;
+        self.du = (self.www - s * (umax - umin)) / 2.0 - s * umin;
+        self.dv = (self.wwh - s * (vmax - vmin)) / 2.0 - s * vmin;
+    }
+
+    /// Draw a filled 3D curve (x, y, z are 0-based with room for n+1).
+    pub fn curv3(&mut self, c: &mut Ctx, x: &mut [f64], y: &mut [f64], z: &mut [f64], n: usize, w: f64) {
+        x[n] = x[0];
+        y[n] = y[0];
+        z[n] = z[0];
+        let max = n + 1;
+        for i in 0..max {
+            let xn = self.xscale(x[i]);
+            let yn = self.yscale(y[i]);
+            let zn = self.zscale(z[i]);
+            let (wu, wv) = self.trans3(xn, yn, zn);
+            let (u, v) = self.transw(wu, wv);
+            if i == 0 {
+                self.moveh(c, u, v);
+            } else {
+                self.drawh(c, u, v, w, 0);
+            }
+        }
+        let backgr = 1.0;
+        self.fillh(c, backgr);
+    }
+}
+
 /// The font names.
 const FONT: [&str; 3] = ["Times-Roman              ", "Helvetica                ", "Symbol                   "];
 
