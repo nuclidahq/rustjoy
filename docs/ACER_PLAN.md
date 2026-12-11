@@ -1,6 +1,6 @@
 # Plan: port ACER
 
-Status: steps 1 to 3 done; step 4 (photonuclear) next.
+Status: steps 1 to 4 done; step 5 next.
 
 ## Goal
 
@@ -172,3 +172,23 @@ notes record what each step found.
 * Results: 18 corpus cases (25_x, 49_1, 67_1 to 70_1, 74_1 and the `_a`
   copies) and 15 hand cases (`hand3`: binary, emax, MCNPX, iprint 0,
   nace 0, fixes with plots, suff and nxtra) are identical.
+
+### Step 4 (photonuclear)
+
+* `acepn.rs`: `acephn`, `law33`, `copynubar`, `phnfix`, `phnprt`,
+  `phnout`, `phnplo`. `ptleg2`, `pttab2`, `bachaa` and `eavl` are in
+  `acecm.rs`.
+* An MCNPX photonuclear fix (`iopt=-7`) never reaches `phnfix`: the
+  zaid line starts with a space, so `read(hz,'(f10.0,a3)')` gives the
+  class `p`, and NJOY2016 runs `phofix` on the photonuclear data. With
+  `jflo=0` it prints `xss(0)` (the malloc header: prints as zero) and
+  `typen` stores `xss(0)` into `hl(0)`, outside the line buffer, so the
+  value is not written. Rust does the same.
+* That run prints `exp` of large values as `Infinity`. `ffmt` now
+  writes Inf and NaN as gfortran does (`Infinity`, `-Inf`, `NaN`,
+  stars when the field is too short).
+* A type 2 fix (`iopt=8`) stops at end of file (exit 2), as in step 2.
+* Results: all 34 corpus cases (56, 57, 58, 64, 66, 78; `_1` to `_3`
+  and the `_a` copies) and 7 hand cases (`hand4`: type 2, MCNPX build
+  and fix, `nxtra`, fix with no plot unit, fix with plots and
+  iprint 1) are identical.

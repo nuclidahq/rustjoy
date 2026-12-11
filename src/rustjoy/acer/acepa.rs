@@ -578,7 +578,13 @@ impl Acer {
             c.io.so("\n\n fluorescence data\n -----------------");
             c.io.so("\n          edge       phi         y           f\n    ----------   -------   -------   ---------");
             for i in 1..=nflo {
-                let v = |j: i32| xss[jflo + i - 1 + nflo * (j - 1)];
+                // xss(0) (jflo=0, a photonuclear file read as photo-atomic)
+                // is the malloc header before the array in gfortran: a tiny
+                // number that prints as zero.
+                let v = |j: i32| {
+                    let k = jflo + i - 1 + nflo * (j - 1);
+                    if k < 1 { 0.0 } else { xss[k] }
+                };
                 c.io.so(&format!(
                     "   {}{}{}  {}",
                     ffmt::f(v(1), 11, 7),

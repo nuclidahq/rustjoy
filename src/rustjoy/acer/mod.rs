@@ -20,6 +20,7 @@
 pub mod acecm;
 mod acedo;
 mod acepa;
+mod acepn;
 mod aceth;
 
 use crate::endf::Ctx;
@@ -85,6 +86,7 @@ pub struct Acer {
     typen: acecm::Typen,
     dos: acedo::Dos,
     pho: acepa::Pho,
+    phn: acepn::Phn,
     th: aceth::Th,
 }
 
@@ -101,7 +103,7 @@ fn li(label: &str, v: i32) -> String {
 
 impl Acer {
     pub fn new() -> Acer {
-        Acer { hk: " ".repeat(70), typen: acecm::Typen::default(), dos: acedo::Dos::new(), pho: acepa::Pho::new(), th: aceth::Th::new() }
+        Acer { hk: " ".repeat(70), typen: acecm::Typen::default(), dos: acedo::Dos::new(), pho: acepa::Pho::new(), phn: acepn::Phn::new(), th: aceth::Th::new() }
     }
 
     /// `acer`: the module.
@@ -350,7 +352,9 @@ impl Acer {
             }
             3 => self.acedos(c, &mut xss, matd, tempd, npend, nace, ndir, itype, iprint, mcnpx, suff, &izn, &awn),
             4 => self.acepho(c, &mut xss, nendf, npend, nace, ndir, matd, mcnpx, iprint, itype, suff, &izn, &awn),
-            5 => not_yet("photo-nuclear data (iopt=5)"),
+            5 => self.acephn(
+                c, &mut xss, nendf, npend, nace, ndir, matd, iprint, mcnpx, itype, suff, &izn, &awn, izaoption,
+            ),
             _ => {
                 //--print or edit ace files
                 itype = iopt - 6;
@@ -390,7 +394,9 @@ impl Acer {
                     'p' => self.phofix(
                         c, &mut xss, itype, npend, nace, ndir, iprint, mcnpx, suff, nxtra, &mut izn, &mut awn,
                     ),
-                    'u' => not_yet("photo-nuclear fix (phnfix)"),
+                    'u' => self.phnfix(
+                        c, &mut xss, itype, npend, nace, ndir, iprint, ngend, mcnpx, suff, nxtra, &mut izn, &mut awn,
+                    ),
                     'y' => self.dosfix(
                         c, &mut xss, itype, npend, nace, ndir, iprint, mcnpx, suff, nxtra, &mut izn, &mut awn,
                     ),
