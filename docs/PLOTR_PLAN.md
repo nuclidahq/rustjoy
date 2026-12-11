@@ -1,6 +1,6 @@
 # Plan: port PLOTR
 
-Status: steps 1 to 4 done.
+Status: steps 1 to 5 done.
 
 ## Goal
 
@@ -196,3 +196,34 @@ what each step found.
     "grid thinned" messages).
   * Ni-61 GENDF MF6 elastic matrix on two tapes (`gg3d`, log and linear
     axes).
+
+### Variants and coverage (step 5)
+
+* `tools/make_variants_plotr.py` writes 44 cases (the hand cases of
+  steps 2 to 4 and new ones). All are identical to NJOY2016, and so are
+  the 2 corpus cases.
+* The Fortran limits that the variants keep away from (each gives
+  bytes that come from memory that is not set, an endless loop or a
+  runtime error in NJOY2016):
+  * input data as the first curve of a run, or after an automatic
+    curve (`iauto` is not set);
+  * a 3D plot of an isotropic MF4 section (see step 4);
+  * a percent or ratio plot with both curves on one tape: the Fortran
+    reads both from one unit and stops with "illegal TAB1";
+  * a 3D GENDF plot of a matrix that is not on the tape: the Fortran
+    reads past the end of the tape (gfortran "End of file").
+* The second "error in axis input" test for card 7 (`nz>2` with
+  `rstep=0`) can not be true.
+* The resonance-range pages of the automatic loop (labels after 335
+  that use `ee1` and `ee2`) do not run: the first pass jumps back to
+  label 320, which sets `ee1` and `ee2` to zero again.
+* gcov line coverage of `plotr.f90` on the 46 cases: 1,647 of 1,782
+  executable lines (92.4%). What is not run, apart from the two items
+  above: records that go on over more than one `moreio` read in some
+  paths, the "storage exceeded" exits, the "energy range truncated"
+  messages, the "too many groups" exits of `gg3d`, a second GENDF tape
+  with another material before the one asked for, the "desired gendf
+  matrix not found" exit (see above), and some cases of `ascale`.
+* Example deck `examples/b10-plotr` (MODER, RECONR, BROADR, PLOTR and
+  VIEWR): ENDF and 600 K PENDF curves of B-10 with a legend, a ratio
+  plot and a 3D MF4 plot. Its results are the same as NJOY2016.

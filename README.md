@@ -2,7 +2,7 @@
 
 A Rust port of the **MODER**, **RECONR**, **BROADR**, **HEATR**, **THERMR**,
 **UNRESR**, **GASPR**, **PURR**, **LEAPR**, **MIXR**, **RESXSR**, **DTFR**,
-**GAMINR**, **GROUPR**, **POWR**, **ERRORR**, **COVR** and **VIEWR** modules of [NJOY2016](https://github.com/njoy/NJOY2016) (commit `ab27c64`,
+**GAMINR**, **GROUPR**, **POWR**, **ERRORR**, **COVR**, **PLOTR** and **VIEWR** modules of [NJOY2016](https://github.com/njoy/NJOY2016) (commit `ab27c64`,
 version 2016.80), with a harness that checks them against the Fortran
 program byte for byte.
 
@@ -63,6 +63,13 @@ program byte for byte.
 * COVR reads an ERRORR covariance tape and makes plots of the
   correlation matrices and standard deviations (for VIEWR), or a
   condensed covariance library in the BOXER format.
+* PLOTR reads ENDF, PENDF and GENDF tapes (or data given in the input)
+  and writes plot commands for VIEWR: 2D curves of cross sections (MF3),
+  Legendre coefficients (MF4), spectra (MF5, MF6 and MF15) and thermal
+  scattering laws (MF7), percent difference and ratio plots of two
+  tapes, an automatic loop over all sections of a file, GENDF group
+  values, flux and self-shielding factors, and 3D plots of angular and
+  energy distributions.
 * VIEWR draws the plot files of ACER, PLOTR, COVR and DTFR (or plot
   files written by hand) as PostScript: 2D plots (linear and log axes,
   symbols, dash patterns, colours, shading, legends, tags, error bars,
@@ -416,6 +423,25 @@ VIEWR uses no worker threads. A VIEWR run keeps some state of the VIEWR
 run before it in the same deck (the dash pattern and line width), as in
 NJOY2016.
 
+## Results: PLOTR
+
+| Check | Cases | Identical |
+| --- | --- | --- |
+| Every PLOTR run that `build_corpus.py` finds in the NJOY2016 test suite (tests 06 and 12: MF3 curves, input data with error bars, 3D MF4 and MF5 plots, MF5 spectra) | 2 | **2** |
+| Variants (`tools/make_variants_plotr.py`, the tapes made by RECONR, BROADR, GROUPR and THERMR of the Fortran): MF3 curves on the four axis types with each grid option, given and automatic scales, factors, windows, rotation, page and window colours, portrait pages, the roman font, legends and tags, alternate axes (linear and log); PENDF tapes at two temperatures; input data with error bars; MF4 Legendre coefficients, MF5 and MF15 spectra, MF6 laws 1 and 7 and thermal MT221 data, MF7 S against alpha and beta (three `nkh` options, a LASYM tape); percent difference and ratio plots of two tapes; the automatic loop on ENDF/B-IV, V and VI tapes, on a PENDF tape and as ratios of two tapes; GENDF cross sections at each sigma zero, flux, self-shielding factors, percent difference and ratio, MF6 spectra; 3D plots of MF4 (LTT 1, 2 and 3), MF5, MF6 (laws 1, 2, 3 and 7, MT221) and GENDF matrices, the automatic 3D loop; 17 error exits | 44 | **44** |
+
+Fortran line coverage of the 46 cases: `plotr.f90` 1,647 of 1,782
+executable lines run (**92.4%**). What is not run: records that go on
+over more than one `moreio` read in some paths, the "storage exceeded"
+and "too many groups" exits, the "energy range truncated" messages, a
+second GENDF tape with another material first, some cases of `ascale`,
+and two paths that can not run (see `docs/PLOTR_PLAN.md`). The variants
+keep away from inputs where NJOY2016 uses memory that is not set or
+stops with a runtime error: a 3D plot of an isotropic MF4 section, input
+data as the first curve or after an automatic curve, a percent or ratio
+plot with both curves on one tape, a 3D GENDF plot of a matrix that is
+not on the tape. PLOTR uses no worker threads.
+
 ## Results: PURR
 
 | Check | Cases | Identical |
@@ -571,11 +597,12 @@ versions), which is why synthetic data was needed to test them at all.
 | `groupr.f90` (12,690 lines) | `src/rustjoy/groupr/` (`mod.rs`, `weight.rs`, `core.rs`, `mf6.rs`, `dist.rs`, `conver.rs`) and `src/rustjoy/groupr_tables.rs` (group structures and weight functions, made from the Fortran by a script) | all routines; the Madland-Nix spectrum (MF5 LF=12 in `anased`, which needs `e1` and `gami`) stops with a message |
 | `errorr.f90` (11,152 lines) | `src/rustjoy/errorr/` (`mod.rs`: main routine and input; `grid.rs`, `grpav.rs`, `gendf.rs`: groups, weights and cross sections; `covcal.rs`, `covout.rs`: MF31/MF33 and the output tape; `mf3435.rs`: MF34 and MF35; `mf32.rs`, `resfun.rs`, `rpxsamm.rs`: MF32) | all routines |
 | `covr.f90` (2,250 lines) | `src/rustjoy/covr.rs` | all routines |
+| `plotr.f90` (3,149 lines) | `src/rustjoy/plotr.rs` | all routines (`gg3d` writes only the frame of the plot, as in the Fortran) |
 | `viewr.f90` (1,669 lines), `graph.f90` (2,899 lines) | `src/rustjoy/viewr.rs`, `src/rustjoy/graph.rs` (PostScript output, made from `graph.f90` with its font and colour tables) | all routines |
 | `powr.f90` (4,902 lines) | `src/rustjoy/powr/` (`mod.rs`: main routine and the fast library; `therm.rs`; `cpm.rs` and `cpm4.rs`: the CPM library) | all routines |
 | `mathm.f90` | `src/rustjoy/mathm.rs` | `erfc` with `csevl` and `initds` (SLATEC), `legndr` |
 | `endf.f90` (`skip6`, `intgio`) | `src/rustjoy/endf.rs` | added for HEATR and MODER |
-| `main.f90` | `src/rustjoy/main.rs`, `src/rustjoy/deck.rs` | banner and module loop (`moder`, `reconr`, `broadr`, `heatr`, `thermr`, `unresr`, `gaspr`, `purr`, `leapr`, `mixr`, `resxsr`, `dtfr`, `gaminr`, `groupr`, `powr`, `errorr`, `covr`, `viewr`) |
+| `main.f90` | `src/rustjoy/main.rs`, `src/rustjoy/deck.rs` | banner and module loop (`moder`, `reconr`, `broadr`, `heatr`, `thermr`, `unresr`, `gaspr`, `purr`, `leapr`, `mixr`, `resxsr`, `dtfr`, `gaminr`, `groupr`, `powr`, `errorr`, `covr`, `plotr`, `viewr`) |
 | — | `src/rustjoy/prefetch.rs` | worker threads for the parallel prefetch (no Fortran equivalent) |
 | gfortran runtime | `src/rustjoy/fio.rs`, `src/common/ffmt.rs`, `src/rustjoy/fmath.rs` | sequential units, formatted I/O, `__powidf2`, libm calls |
 | — | `src/rustjoy/tape.rs` | tapes in memory (`Tape`, `TapeStore`); `main.rs` reads and writes the `tapeNN` files |
@@ -772,6 +799,10 @@ runs thousands of cases made from the NJOY2016 test suite.
    **COVR corpus**: the same for every COVR call (27 cases), and
    `tools/make_variants_covr.py` adds 46 variants (MODER, RECONR,
    BROADR, sometimes GROUPR, and ERRORR by the Fortran, then COVR).
+   **PLOTR corpus**: the same for every PLOTR call (2 cases), and
+   `tools/make_variants_plotr.py` adds 44 variants (RECONR, BROADR,
+   GROUPR and THERMR by the Fortran when a case needs them, then
+   PLOTR).
    **VIEWR corpus**: the same for every VIEWR call (113 cases; the
    modules before VIEWR, often ACER, by the Fortran), and
    `tools/make_variants_viewr.py` adds 83 plot files written by hand
