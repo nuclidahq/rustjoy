@@ -75,6 +75,13 @@ def mask_tape(b):
     while off + 4 <= len(b):
         n = struct.unpack("<i", b[off:off + 4])[0]
         d0 = off + 4
+        if n < 20 or d0 + 20 > len(b):
+            # not an ENDF record (a binary ACE file has records of one
+            # real); nothing to mask
+            first = False
+            in_hol = False
+            off += 8 + max(n, 0)
+            continue
         mat, mf, mt, nb, nw = struct.unpack("<5i", b[d0:d0 + 20])
         data = d0 + 20
         if first:

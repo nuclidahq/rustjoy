@@ -28,7 +28,7 @@ use crate::samm::Samm;
 use crate::tape::{Tape, TapeStore};
 use crate::{
     broadr, covr, dtfr, errorr, ffmt, gaminr, gaspr, groupr, heatr, leapr, mixr, moder, powr, purr, reconr, resxsr, thermr,
-    plotr, unresr, util, viewr,
+    plotr, unresr, util, viewr, acer,
 };
 
 /// Options for a run.
@@ -156,6 +156,7 @@ pub struct DeckState {
     errorr: errorr::Errorr,
     covr: covr::Covr,
     plotr: plotr::Plotr,
+    acer: acer::Acer,
     viewr: viewr::Viewr,
     /// The `samm` module of NJOY2016, shared by RECONR and ERRORR: it is
     /// put in the module while the module runs.
@@ -187,6 +188,7 @@ impl DeckState {
             errorr: errorr::Errorr::new(),
             covr: covr::Covr::new(),
             plotr: plotr::Plotr::new(),
+            acer: acer::Acer::new(),
             viewr: viewr::Viewr::new(),
             samm: Samm::default(),
         }
@@ -228,6 +230,7 @@ impl DeckState {
             }
             "covr" => self.covr.covr(c),
             "plotr" => self.plotr.plotr(c),
+            "acer" => self.acer.acer(c),
             "viewr" => self.viewr.viewr(c),
             "--" => {}
             _ => {

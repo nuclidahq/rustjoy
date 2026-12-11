@@ -260,9 +260,12 @@ impl Io {
     fn unit(&mut self, nun: i32, formatted: bool) -> &mut Unit {
         if !self.units.contains_key(&nun) {
             // implicit open, as gfortran does with fort.N
+            // (gfortran creates the file when it does not exist)
             let path = format!("fort.{}", nun);
-            let recs = self.tapes.read(&path, Mode::from_formatted(formatted)).unwrap_or_default();
-            self.units.insert(nun, Unit { formatted, recs, pos: 0, path: Some(path), dirty: false });
+            let old = self.tapes.read(&path, Mode::from_formatted(formatted));
+            let dirty = old.is_none();
+            let recs = old.unwrap_or_default();
+            self.units.insert(nun, Unit { formatted, recs, pos: 0, path: Some(path), dirty });
         }
         let u = self.units.get_mut(&nun).unwrap();
         if u.formatted != formatted {

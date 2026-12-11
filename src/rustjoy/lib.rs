@@ -33,5 +33,6 @@ pub mod resxsr;
 pub mod samm;
 pub mod tape;
 pub mod util;
+pub mod acer;
 pub mod plotr;
 pub mod viewr;

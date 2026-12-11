@@ -1,0 +1,134 @@
+# Plan: port ACER
+
+Status: step 1 done; step 2 next.
+
+## Goal
+
+Port the ACER module of NJOY2016 to Rust. ACER makes ACE files for
+Monte Carlo codes (MCNP) from ENDF, PENDF and GENDF tapes, and reads,
+prints, checks and plots ACE files that exist. It is the largest NJOY
+module: 30,875 lines in 7 files.
+
+| File | Lines | What it does |
+|---|---|---|
+| `acer.f90` | 546 | input cards, listing, dispatch on `iopt` |
+| `acecm.f90` | 797 | routines that all parts use: `mtname`, `ptleg2`, `pttab2`, `bachaa`, `eavl`, `newsuff`, `typen`, the `xss` array |
+| `acedo.f90` | 600 | dosimetry data (`iopt=3`) |
+| `acepa.f90` | 1,034 | photoatomic data (`iopt=4`) |
+| `aceth.f90` | 2,433 | thermal data (`iopt=2`) |
+| `acepn.f90` | 3,786 | photonuclear data (`iopt=5`) |
+| `acefc.f90` | 19,729 | fast data (`iopt=1`) |
+
+Each data type also has a "fix" path (`iopt=7` text or `iopt=8`
+binary): it reads an ACE file, can change its zaid, comment and
+(iz,aw) list, prints it, checks it (`consis`, fast data only) and
+writes PLOTR input for the standard plots (unit `ngend`).
+
+Rules (the same as for the other modules):
+
+* **Byte for byte.** The ACE file (type 1 text or type 2 binary), the
+  directory file (`ndir`), the plot file, the listing (`output`),
+  standard output and the exit status are the same as NJOY2016
+  (gfortran `-O0`).
+* **No change to a floating-point operation or its order.**
+* **Same state rules as the API plan.** Module variables and local
+  variables that keep their value between calls (`save`, or a value
+  in the declaration) are fields of a struct in `DeckState`, so
+  `deck::run_module("acer", ..)` works and a second ACER run in a deck
+  sees the values of the first, as in the Fortran.
+* All other modules keep their output (all example tests pass).
+
+## What we know before we start
+
+* The branch `acer` starts from `plotr` (it has all modules ported up
+  to now). The fix path writes PLOTR input, so the plot files can be
+  checked with PLOTR and VIEWR in an example deck.
+* `tools/build_corpus.py --module acer` makes 182 cases (98 from the
+  NJOY2016 tests and 84 `_a` copies with text input tapes). By `iopt`:
+  39 fast, 9 thermal, 2 photoatomic, 6 photonuclear and 42 fix
+  (`iopt=7`); no dosimetry (`iopt=3`), no binary input ACE
+  (`iopt=8`) and no MCNPX format (`iopt<0`). Binary output
+  (`itype=2`) is only in the fix cases 13_2 and 14_2. The variants
+  must cover the rest.
+* A fix case reads the ACE file that the ACER run before it in
+  `pre.input` made. `pre.input` runs with NJOY2016, so each fix path
+  can be checked before the path that makes the file is ported.
+* The fast path uses scratch units (10 to 14) that NJOY2016 deletes at
+  the end. The routines before `acelod` (`first`, `convr`, `unionx`,
+  `topfil`, `gamsum`, `gamout`) write only to these units. To check
+  them before `acelod` is ported, use an NJOY2016 that keeps the
+  scratch files (a patch to `openz`) and a Rust debug switch that does
+  the same.
+* `xss` has 50,000,000 reals (400 MB). Allocate it once per run, as the
+  Fortran does, and only touch the part that is used.
+* The ACE header has the date (`mm/dd/yy`) of the run. The compare
+  tools must mask it, or the runs must be on the same day.
+* Most routines have many `go to` jumps (`first`, `unionx`, `acelod`,
+  `acelcp`, `change`, `aplots`): write them as label state machines,
+  as in the other modules.
+
+## Steps
+
+Each step ends with: `cargo test --release` passes, and the corpus
+cases that the step can reach are identical to NJOY2016. The plan
+notes record what each step found.
+
+1. **Corpus and frame.** Check that NJOY2016 run two times gives the
+   same bytes on the corpus. `src/rustjoy/acer/` with the input cards,
+   the listing, the `iopt` dispatch and the error exits; `acecm`
+   (`mtname`, `newsuff`, `typen`, the write helpers); the dosimetry
+   path (`acedos`, `dosfix`, `dosprt`, `dosout`) with type 1 and type 2
+   output, checked on hand cases (IRDFF Fe in `examples/endf`).
+2. **Photoatomic.** `acepho`, `iheat`, `alax` (fluorescence),
+   `phoprt`, `phoout`, `phofix`. Cases 48_1 and 59_1.
+3. **Thermal.** `acesix`, `thrlod`, `thrprt`, `throut`, `thrfix`,
+   `tplots`. The 9 thermal cases and their fix cases.
+4. **Photonuclear.** `acephn`, `phnprt`, `phnout`, `phnfix`, `phnplo`,
+   `copynubar`. The 6 photonuclear cases and their fix cases.
+5. **Fast data: print, output and fix.** `aceprt` (with `acepdd`,
+   `aceppp`, `acepcp`), `aceout`, `change`, `acefix`, `consis` and the
+   plots (`aplots` and the `aplo*` routines, `getl7`, `ascle`,
+   `ascll`). All fast fix cases (the ACE file comes from NJOY2016).
+6. **Fast data: the ENDF stage.** `first`, `convr`, `unionx`,
+   `tabize`, `topfil`, `ptleg`, `pttab`, `cptab`, `fix6`, `gamsum`,
+   `gamout`. The scratch tape before `acelod` is the same as NJOY2016
+   on all fast cases.
+7. **Fast data: neutrons.** `acelod` with `acensd`, `acecpe`, `acelf5`,
+   `acelf6`, `ptlegc`, `coul`. The neutron fast cases are identical.
+8. **Fast data: particle production and charged particles.** `acelpp`,
+   `acelcp`, `fndar1`, `fndar2`, `fmn`. The charged-particle cases
+   (14, 50 to 54, 62, 71) and the cases with particle production.
+9. **Variants and coverage.** `tools/make_variants_acer.py` over the
+   options of each card and each data type (dosimetry, type 2 files,
+   MCNPX format, thinning, `newfor`, `iopp`, `ismooth`, `izaopt`, the
+   thermal options, the fix options, error exits). gcov line coverage
+   of the 7 files, an example deck in `examples/`,
+   `tools/run_all.sh`, README results.
+10. **API.** A typed `acer` function in `api.rs` and in Python, with
+    tests.
+
+## Notes
+
+### Step 1 (frame and dosimetry)
+
+* Fortran self-check (NJOY2016 against itself) on all 182 cases: all
+  identical, so there is no run-to-run noise. The ACE header has the
+  date; both runs must be on the same day.
+* Case 10_1_a ends with a Fortran runtime error (exit 2): the `_a`
+  copy gives tape 21 as text, but the case reads it as ENDF-4. Rust
+  must give the same error when the fast path is ported.
+* `acedos` with `tempd=0`: the temperature loop does not run, so `za`
+  and `awr` are not set. gfortran -O0 gives NaN for `awr`; Rust
+  starts `awr` at NaN.
+* `iopt=8` reads the input ACE file with no `openz`. gfortran opens
+  `fort.N`, makes an empty file and stops at end of file (exit 2).
+  `fio` now makes the empty `fort.N` file on an implicit open.
+* `dosfix` type 2 reads only `jxsd(14)`, `end` and `jxsd2(10)` as
+  single values and reads the `xss` records one value at a time. Rust
+  does the same.
+* `nxtra>0` in a fix run copies the old `izo`/`awo` pairs, not the new
+  ones (a Fortran quirk, kept).
+* `hk` and the `typen` line buffer are saved from one ACER run to the
+  next, as in Fortran.
+* 17 hand cases (dosimetry types 1 and 2, fix of both, error exits of
+  cards 5 to 9 and of `iopt`) are identical to NJOY2016.
