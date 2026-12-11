@@ -114,6 +114,10 @@ CC="$W/corpus-covr"
 python3 "$R/tools/build_corpus.py" "$N" "$CC" --module covr
 CCV="$W/corpus-covr-var"
 python3 "$R/tools/make_variants_covr.py" "$N" "$CCV"
+CW="$W/corpus-viewr"
+python3 "$R/tools/build_corpus.py" "$N" "$CW" --module viewr
+CWV="$W/corpus-viewr-var"
+python3 "$R/tools/make_variants_viewr.py" "$CWV"
 
 echo "== compare Fortran and Rust, byte for byte"
 echo "   reconr:"
@@ -176,6 +180,10 @@ echo "   covr:"
 python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CC" "$W/compare-covr" | tail -1
 echo "   covr variants:"
 python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CCV" "$W/compare-covr-var" | tail -1
+echo "   viewr:"
+python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CW" "$W/compare-viewr" | tail -1
+echo "   viewr variants:"
+python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CWV" "$W/compare-viewr-var" | tail -1
 echo "   powr lib=3 with the card-5 patch (patched Fortran, port with --features powr-cards):"
 python3 "$R/tools/compare.py" "$W/njoy-pfix/njoy" "$RUSTC" "$CPWK" "$W/compare-powr-cards" | tail -1
 echo "   synthetic cases against the patched Fortran:"
@@ -292,5 +300,9 @@ CCA="$W/corpus-covr-all"
 mkdir -p "$CCA"
 for d in "$CC"/* "$CCV"/*; do [ -e "$CCA/$(basename "$d")" ] || ln -s "$d" "$CCA/$(basename "$d")"; done
 bash "$R/tools/coverage.sh" "$W/njoy-cov" "$CCA" "$W/coverage-covr" covr
+CWA="$W/corpus-viewr-all"
+mkdir -p "$CWA"
+for d in "$CW"/* "$CWV"/*; do [ -e "$CWA/$(basename "$d")" ] || ln -s "$d" "$CWA/$(basename "$d")"; done
+bash "$R/tools/coverage.sh" "$W/njoy-cov" "$CWA" "$W/coverage-viewr" viewr graph
 python3 "$R/tools/gcov_union.py" "$W/coverage-powr/powr.f90.gcov" \
   "$W/coverage-powr-cards/powr.f90.gcov" "$R/tools/njoy-powr-cards.patch"

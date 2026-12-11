@@ -11,7 +11,8 @@ Each case has a plot file (tape30) written here; pre.input does nothing
            windows on a page, page and window colours, portrait pages,
            the roman font, text instructions, titles only, factors
   v3_*     3D plots: linear and log axes, flipped boxes, grids, view
-           points, curves out of the y range
+           points, curves out of the y range, a curve that is truncated
+  err_*    error exits
 
 Usage: make_variants_viewr.py CORPUS_DIR
 """
@@ -239,6 +240,40 @@ def main():
         t2="'#F1<r>oman #F2<s>wiss #F3<s>ym #M1abc#M0 #L.3<low#X #E<up#X #H.8<sm#X'",
         xl="'<e>-#ED<2#X ]m[ #LD<x#X #HD<d#X \\\\ back'", yl="'[abcdefghijklmnopqrstuvwxyz]'")
         + curve() + " 0/\n" + data2(L))
+    case("v2_text2", first(
+        t1="'#M1<abc#M0< #E-.3<a#X #L-.2<b#X #O.1<c #O-.1<d (x) ]p[ #M1<]ab['",
+        t2="'#E.2<up#X #L.2<down#X #F1<rom#F2<'",
+        xl="'##x <<y>> [[z]] #M1<abc#M0< #E-.3<a#X #L-.2<b#X #O.1<c'",
+        yl="'#F3<abc#F2< #E.3<e#X #HD<d#X #M1<]a[#M0<'")
+        + curve() + " 0/\n" + data2(L))
+
+    # automatic scales: equal values, a large ratio, a step of 2
+    case("v2_scale_equal", first(c4="1 0 2 0") + curve() + " 0/\n"
+         + data2([(x, 5.0) for x, _ in LIN]))
+    case("v2_scale_ratio", first(c4="1 0 2 0") + curve() + " 0/\n"
+         + data2([(x, -1000 + 1000.5 * i / 40) for i, (x, _) in enumerate(LIN)]))
+    case("v2_scale_two", first(c4="1 0 2 0") + curve() + " 0/\n"
+         + data2([(x * 0.6, 12 * i / 40) for i, (x, _) in enumerate(LIN)]))
+    case("v2_scale_tiny", first(c4="1 0 2 0", c5="0 4e-11 1e-11") + curve() + " 0/\n"
+         + data2([(x * 2e-12, y) for x, y in LIN]))
+    case("v2_log_tiny", first(c4="4 0 2 0", c5="1e-15 1e-11", c6="1e-14 1e-10") + curve()
+         + " 0/\n" + data2(logdata(30, -15, -11, lambda x: 10 * x)))
+
+    # ten pages and more (the page count in the trailer)
+    plot = ""
+    for k in range(12):
+        plot += first(t1="'page %d'" % (k + 1)) + curve() + " 0/\n" + data2(L[::6])
+    case("v2_pages12", plot)
+
+    # circle symbols on a portrait page, and a symbol number past the list
+    plot = first(c4="1 0 2 0", c5="0 10 2", c6="0 10 2")
+    for k, sym in enumerate((15, 16, 22, 23, 30)):
+        if k:
+            plot += more(str(k + 1))
+        plot += curve("-1 %d 0 %d 1 0" % (sym, k))
+        plot += " 0/\n" + data2([(x, 1 + 1.8 * k + 0.3 * y) for x, y in lindata(9, 0.5, 9.5)])
+    case("v2_portrait_circles", plot, c1="0 2 .25 0")
+
     # titles only (itype 0 reads no cards 5 to 8); not the first plot, as
     # nform has no initial value in the Fortran
     titles = " 1/\n 'titles only'/\n 'second line'/\n 0/\n"
@@ -274,6 +309,12 @@ def main():
     case("v3_logy", plot3("-2 1 2 0", d=fam(nc=5, logz=False)))
     case("v3_given", plot3("-1 1 2 0", c5="0 10 2", c6="2 8 2", c7="0 4 1", d=fam(nc=8)))
     case("v3_view", plot3("-1 1 2 0", d=fam(), c11="-10 -20 8 3 5 2"))
+    long = [(2.0, [(i * 0.01, 1 + math.sin(i / 50)) for i in range(2100)]),
+            (4.0, [(i * 0.5, 2.0) for i in range(40)])]
+    case("v3_long_curve", plot3("-1 1 2 0", d=long))
+    # error exit: more than 2000 curves in a 3D plot
+    many = [(1.0 + j * 0.01, [(0.0, 1.0), (1.0, 2.0)]) for j in range(2001)]
+    case("err_3d_curves", plot3("-1 1 2 0", d=many))
     case("v3_two", plot3("-1 1 2 0", d=fam()) + plot3("-4 2 2 0", d=fam(logx=True, logz=True)))
     print("%d cases" % n)
 
