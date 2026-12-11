@@ -7,8 +7,7 @@
 //! (which keep their values from one PLOTR run to the next) are the
 //! fields of `Plotr`.
 //!
-//! Status (see `docs/PLOTR_PLAN.md`): steps 1 to 3. The 3D plots (step 4)
-//! are not ported yet: a 3D plot is not written.
+//! Status (see `docs/PLOTR_PLAN.md`): steps 1 to 4.
 
 #![allow(clippy::too_many_lines)]
 #![allow(clippy::collapsible_if)]
@@ -145,6 +144,47 @@ pub struct Plotr {
     gz: Getz,
     g4: Gety4,
     g6: Gety6,
+    /// `intmu` of `ad3d`: not set for MF6 data in the Fortran, so it
+    /// keeps the value of the call before.
+    intmu: i32,
+}
+
+/// The plot frame that `ad3d`, `ed3d` and `gg3d` take from the main
+/// routine (and in part change).
+struct Frame {
+    iplot: i32,
+    iwcol: i32,
+    itype: i32,
+    jtype: i32,
+    igrid: i32,
+    xleft: f64,
+    xright: f64,
+    xstep: f64,
+    ybot: f64,
+    ytop: f64,
+    ystep: f64,
+    rbot: f64,
+    rtop: f64,
+    rstep: f64,
+    t1: String,
+    t2: String,
+    xl: String,
+    yl: String,
+    rl: String,
+    nx: i32,
+    ny: i32,
+    nr: i32,
+    xv: f64,
+    yv: f64,
+    zv: f64,
+    x3: f64,
+    y3: f64,
+    z3: f64,
+    xll: f64,
+    yll: f64,
+    ww: f64,
+    wh: f64,
+    wr: f64,
 }
 
 impl Plotr {
@@ -291,6 +331,14 @@ impl Plotr {
         let mut jbase = 0i32;
         let mut locngn = 0i32;
         let mut sigig = 0.0f64;
+        let mut locngg = 0i32;
+        let mut ngn = 0i32;
+        let mut ngg = 0i32;
+        let mut ltt = 0i32;
+        let mut law = 0i32;
+        let (mut xv, mut yv, mut zv) = (0.0f64, 0.0f64, 0.0f64);
+        let (mut x3, mut y3, mut z3) = (0.0f64, 0.0f64, 0.0f64);
+
         let mut factx = 1.0f64;
         let mut facty = 1.0f64;
         let mut xll = 0.0f64;
@@ -338,6 +386,37 @@ impl Plotr {
         let mut yl = pad60("");
         let mut rl = pad60("");
         let mut aleg = pad60("");
+
+        // the plot frame passed to (and changed by) ad3d, ed3d and gg3d
+        macro_rules! frame_in {
+            () => {
+                Frame {
+                    iplot, iwcol, itype, jtype, igrid, xleft, xright, xstep, ybot, ytop, ystep, rbot, rtop,
+                    rstep, t1: t1.clone(), t2: t2.clone(), xl: xl.clone(), yl: yl.clone(), rl: rl.clone(),
+                    nx, ny, nr, xv, yv, zv, x3, y3, z3, xll, yll, ww, wh, wr,
+                }
+            };
+        }
+        macro_rules! frame_out {
+            ($f:ident) => {
+                jtype = $f.jtype;
+                xleft = $f.xleft;
+                xright = $f.xright;
+                xstep = $f.xstep;
+                ybot = $f.ybot;
+                ytop = $f.ytop;
+                ystep = $f.ystep;
+                rbot = $f.rbot;
+                rtop = $f.rtop;
+                rstep = $f.rstep;
+                t2 = $f.t2;
+                xl = $f.xl;
+                yl = $f.yl;
+                rl = $f.rl;
+                ny = $f.ny;
+                nr = $f.nr;
+            };
+        }
 
         let mut lab = 110;
         loop {
@@ -611,12 +690,12 @@ impl Plotr {
                             Kind::Real,
                             Kind::Real,
                         ]);
-                        let xv = getr(&v[0], dxv);
-                        let yv = getr(&v[1], dyv);
-                        let zv = getr(&v[2], dzv);
-                        let x3 = getr(&v[3], dx3);
-                        let y3 = getr(&v[4], dy3);
-                        let z3 = getr(&v[5], dz3);
+                        xv = getr(&v[0], dxv);
+                        yv = getr(&v[1], dyv);
+                        zv = getr(&v[2], dzv);
+                        x3 = getr(&v[3], dx3);
+                        y3 = getr(&v[4], dy3);
+                        z3 = getr(&v[5], dz3);
                         let b = " ".repeat(40);
                         c.io.so(&format!(
                             "\n{}\n{}{}\n{}{}\n{}\n{}{}\n{}{}",
@@ -1491,9 +1570,99 @@ impl Plotr {
                     lab = 610;
                 }
 
-                //--endf or pendf 3d plots (step 4)
+                //--endf or pendf 3d plots
                 2300 => {
-                    lab = 110;
+                    law = 0;
+                    if mfd == 4 {
+                        lab = 2410;
+                        continue;
+                    }
+                    if mfd == 5 {
+                        lab = 2510;
+                        continue;
+                    }
+                    if mfd == 7 {
+                        lab = 2610;
+                        continue;
+                    }
+                    if mfd == 6 && (221..=250).contains(&mtd) {
+                        lab = 2520;
+                        continue;
+                    }
+                    let nsk = nkh - 1;
+                    if nsk != 0 {
+                        for _ in 1..=nsk {
+                            c.tab1io(nin, 0, 0, &mut a.all(), &mut nb, &mut nw);
+                            law = c.l2h;
+                            c.tab2io(nin, 0, 0, &mut a.all(), &mut nb, &mut nw);
+                            let ne = c.n2h;
+                            for _ in 1..=ne {
+                                if law != 7 {
+                                    c.listio(nin, 0, 0, &mut a.all(), &mut nb, &mut nw);
+                                    while nb != 0 {
+                                        c.moreio(nin, 0, 0, &mut a.all(), &mut nb, &mut nw);
+                                    }
+                                } else {
+                                    skip_law7(c, nin, &mut a, &mut nb, &mut nw);
+                                }
+                            }
+                        }
+                    }
+                    c.tab1io(nin, 0, 0, &mut a.all(), &mut nb, &mut nw);
+                    law = c.l2h;
+                    lab = match law {
+                        0 | 3 | 4 => 2380,
+                        1 | 7 => 2520,
+                        2 => 2415,
+                        _ => c.error("plotr", "illegal mf6 law.", " "),
+                    };
+                }
+
+                //--no distribution
+                2380 => {
+                    let strng = format!("for mf6/mt{}", ffmt::i(mtd, 3));
+                    c.mess("plotr", "no distribution, no plot", &strng);
+                    c.tosend(nin, 0, 0, &mut a.all());
+                    lab = if iauto > 0 { 321 } else { 110 };
+                }
+
+                //--mf4 and mf6 angular distributions
+                2410 | 2415 => {
+                    if lab == 2410 {
+                        ltt = c.l2h;
+                        c.listio(nin, 0, 0, &mut a.all(), &mut nb, &mut nw);
+                        while nb != 0 {
+                            c.moreio(nin, 0, 0, &mut a.all(), &mut nb, &mut nw);
+                        }
+                    }
+                    let mut f = frame_in!();
+                    self.ad3d(c, nin, nplt, iauto, mfd, mtd, ltt, &mut f, &mut aa, &mut a);
+                    frame_out!(f);
+                    lab = if iauto > 0 { 321 } else { 110 };
+                }
+
+                //--mf5 or mf6 energy distribution plots
+                2510 => {
+                    c.tab1io(nin, 0, 0, &mut a.all(), &mut nb, &mut nw);
+                    lf = c.l2h;
+                    if lf == 1 {
+                        lab = 2520;
+                        continue;
+                    }
+                    c.mess("plotr", "can only plot mf5/lf1", " ");
+                    c.tosend(nin, 0, 0, &mut a.all());
+                    lab = if iauto > 0 { 321 } else { 110 };
+                }
+                2520 => {
+                    let mut f = frame_in!();
+                    self.ed3d(c, nin, nplt, iauto, mfd, mtd, law, &mut f, &mut aa, &mut a);
+                    frame_out!(f);
+                    lab = if iauto > 0 { 321 } else { 110 };
+                }
+
+                //--mf7 s(alapha,beta) 3d plots
+                2610 => {
+                    c.error("plotr", "3d mf7 plots not available", " ");
                 }
 
                 //--gendf data
@@ -1583,13 +1752,14 @@ impl Plotr {
                     // label 444
                     let nsigz = nint(a[4]);
                     let ntw = nint(a[6]);
-                    let ngn = nint(a[9]);
-                    let ngg = nint(a[10]);
+                    ngn = nint(a[9]);
+                    ngg = nint(a[10]);
                     jbase = 12;
                     jbase += ntw;
                     jbase += nsigz;
                     locngn = jbase + 1;
                     jbase = jbase + ngn + 1;
+                    locngg = jbase + 1;
                     jbase = jbase + ngg + 1;
                     jbase += 1;
                     if i3d == 1 {
@@ -1745,9 +1915,25 @@ impl Plotr {
                     lab = 610;
                 }
 
-                //--gendf 3d plots (step 4)
+                //--gendf 3d plots
                 3400 => {
-                    lab = 110;
+                    c.contio(nin, 0, 0, &mut a.at(jbase), &mut nb, &mut nw);
+                    if c.mfh == 0 || c.mth == 0 {
+                        continue;
+                    }
+                    if c.math <= 0 {
+                        c.mess("plotr", "desired gendf matrix not found", " ");
+                        lab = 110;
+                        continue;
+                    }
+                    if c.mfh == mfd && c.mth == mtd {
+                        let mut f = frame_in!();
+                        self.gg3d(c, nin, nplt, iauto, mfd, mtd, &mut f, ngn, ngg, locngn, locngg, jbase, &mut aa, &mut a);
+                        frame_out!(f);
+                        lab = if iauto > 0 { 321 } else { 110 };
+                        continue;
+                    }
+                    c.tosend(nin, 0, 0, &mut a.at(jbase));
                 }
 
                 //--experimental data
@@ -1928,6 +2114,671 @@ impl Plotr {
                 }
             }
         }
+    }
+
+    /// The header of a 3D plot in the plot file (the same in `ad3d`,
+    /// `ed3d` and `gg3d`). `x3sign` is -1 in `ad3d` and `gg3d`; `slash`
+    /// is false in `ed3d` (no `/` after the viewpoint line).
+    fn head3d(c: &mut Ctx, nplt: i32, iauto: i32, mfd: i32, mtd: i32, f: &mut Frame, x3sign: f64, slash: bool) {
+        let qu = "'";
+        let factx1 = 1.0f64;
+        let facty1 = 1.0f64;
+        c.io.write_line(
+            nplt,
+            &format!(
+                "{}{}{}{}{}{}{}{}{}/ 3d plot",
+                ffmt::i(f.iplot, 4),
+                ffmt::i(f.iwcol, 8),
+                ffmt::f(factx1, 7, 2),
+                ffmt::f(facty1, 7, 2),
+                ffmt::f(f.xll, 7, 2),
+                ffmt::f(f.yll, 7, 2),
+                ffmt::f(f.ww, 7, 2),
+                ffmt::f(f.wh, 7, 2),
+                ffmt::f(f.wr, 7, 2)
+            ),
+        );
+        c.io.write_line(nplt, &format!(" {}{}{}/", qu, f.t1, qu));
+        if iauto > 0 {
+            let name = rname(c.iverf, mtd);
+            f.t2 = pad60(&format!("mf={}  mt={}  {}", ffmt::i(mfd, 2), ffmt::i(mtd, 3), name));
+        }
+        c.io.write_line(nplt, &format!(" {}{}{}/", qu, f.t2, qu));
+        c.io.write_line(nplt, &format!("{}{}{}/", ffmt::i(-f.itype, 6), ffmt::i(f.jtype, 6), ffmt::i(f.igrid, 6)));
+        if f.xstep == ZERO {
+            c.io.write_line(nplt, "/");
+        } else {
+            c.io.write_line(nplt, &e3(f.xleft, f.xright, f.xstep));
+        }
+        c.io.write_line(nplt, &format!(" {}{}{}/", qu, f.xl, qu));
+        if f.ystep == ZERO {
+            c.io.write_line(nplt, "/");
+        } else {
+            c.io.write_line(nplt, &e3(f.ybot, f.ytop, f.ystep));
+        }
+        c.io.write_line(nplt, &format!(" {}{}{}/", qu, f.yl, qu));
+        if f.rstep == ZERO {
+            c.io.write_line(nplt, "/");
+        } else {
+            c.io.write_line(nplt, &e3(f.rbot, f.rtop, f.rstep));
+        }
+        c.io.write_line(nplt, &format!(" {}{}{}/", qu, f.rl, qu));
+        c.io.write_line(nplt, "/");
+        let mut line = String::new();
+        for v in [f.xv, f.yv, f.zv, x3sign * f.x3, f.y3, f.z3] {
+            line.push_str(&ffmt::f(v, 9, 3));
+        }
+        if slash {
+            line.push('/');
+        }
+        c.io.write_line(nplt, &line);
+        c.io.write_line(nplt, " 1/");
+    }
+
+    /// Plot a 3D perspective view of an angular distribution from the
+    /// TAB2 structure in File 4 or File 6.
+    fn ad3d(
+        &mut self,
+        c: &mut Ctx,
+        nin: i32,
+        nplt: i32,
+        iauto: i32,
+        mfd: i32,
+        mtd: i32,
+        ltt: i32,
+        f: &mut Frame,
+        aa: &mut RV,
+        a: &mut RV,
+    ) {
+        let (mut nb, mut nw) = (0i32, 0i32);
+        let maxxy = 200i32;
+        let maxx3 = 400i32;
+        let big = 1.0e8f64;
+        let emev = 1.0e6f64;
+        let mut ey3 = [0.0f64; 201];
+
+        c.tab2io(nin, 0, 0, &mut a.all(), &mut nb, &mut nw);
+        let ne = c.n2h;
+        let xmin = f.ybot;
+        let mut xmax = f.ytop;
+        if xmax == ZERO {
+            xmax = big;
+        }
+        let mut locn = 0i32;
+        let mut base = 1.0f64;
+        base = base / 100.0;
+        let nmu = 101i32;
+        let nmum = nmu + 2;
+        let mut dmu = 2.0f64;
+        dmu = dmu / (nmu - 1) as f64;
+        let mut i = 0i32;
+        let mut lang = 0i32;
+        let mut nl = 0i32;
+        let estep = emev / 5.0;
+        let mut varlim = 8.0f64;
+        varlim = varlim / 100.0;
+        let mut nthind = 0;
+        // intmu is not set for MF6 data in the Fortran
+        let mut intmu = self.intmu;
+        let mut nmax = 0i32;
+        for ie in 1..=ne {
+            if c.mfh != 4 || ltt != 2 {
+                c.listio(nin, 0, 0, &mut a.all(), &mut nb, &mut nw);
+                lang = c.l1h;
+                nl = c.n1h;
+            } else {
+                c.tab1io(nin, 0, 0, &mut a.all(), &mut nb, &mut nw);
+                intmu = 4;
+                let mut loc = nw + 1;
+                while nb != 0 {
+                    c.moreio(nin, 0, 0, &mut a.at(loc), &mut nb, &mut nw);
+                    loc += nw;
+                }
+            }
+            let mut k = nw - 3;
+            let en = c.c2h;
+            if en >= xmin - xmin / 1000.0 && en <= xmax + xmax / 1000.0 {
+                if locn + 3 * nmum <= MAXAA as i32 {
+                    if i + 3 <= maxx3 && i < maxxy {
+                        i += 1;
+                        ey3[i as usize] = en;
+                        aa[locn + 1] = base;
+                        locn += 1;
+                        for imu in 1..=nmu {
+                            let amu = 1.0 - dmu * (imu - 1) as f64;
+                            let mut sum = 0.0f64;
+                            if (c.mfh == 4 && ltt == 2) || (c.mfh == 6 && lang > 2) {
+                                while amu < a[k] {
+                                    k -= 2;
+                                }
+                                c.terp1(a[k], a[k + 1], a[k + 2], a[k + 3], amu, &mut sum, intmu);
+                            } else {
+                                let mut pl = 1.0f64;
+                                let mut pn = amu;
+                                sum = 1.0;
+                                sum = sum / 2.0;
+                                for il in 1..=nl {
+                                    sum = sum + (2 * il + 1) as f64 * pn * a[6 + il] / 2.0;
+                                    let g = amu * pn;
+                                    let h = g - pl;
+                                    pl = pn;
+                                    pn = h + g - h / (il + 1) as f64;
+                                }
+                            }
+                            if sum < base {
+                                sum = base;
+                            }
+                            aa[locn + imu] = sum;
+                        }
+                        locn += nmu;
+                        aa[locn + 1] = base;
+                        locn += 1;
+                        nmax = i;
+                        // check for possible thinning
+                        if i != 1 && ie != ne {
+                            if ey3[i as usize] <= ey3[(i - 1) as usize] + estep {
+                                let mut var = 0.0f64;
+                                for imu in 1..=nmu {
+                                    let d = aa[locn - imu - nmum] - aa[locn - imu];
+                                    var = var + d * d;
+                                }
+                                if var <= varlim {
+                                    nthind += 1;
+                                    locn -= nmum;
+                                    i -= 1;
+                                    nmax -= 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        self.intmu = intmu;
+        if nthind > 0 {
+            let strng = format!("for mt={}", ffmt::i(mtd, 3));
+            c.mess("ad3d", "mf4 incident energy grid thinned", &strng);
+        }
+        c.tosend(nin, 0, 0, &mut a.all());
+        if locn + 3 * nmum > MAXAA as i32 || i + 3 > maxx3 {
+            c.mess("ad3d", "too much 3d angular distribution data", "energy range truncated");
+        }
+        if i >= maxxy {
+            c.mess("ad3d", "too many 3d angular distribution energies", "energy range truncated");
+        }
+        if f.nx == 0 {
+            f.xl = pad60("<c>osine");
+        }
+        if f.ny == 0 {
+            f.yl = pad60("<e>nergy (e<v)");
+        }
+        if f.nr == 0 {
+            f.rl = pad60("<p>rob");
+        }
+        Self::head3d(c, nplt, iauto, mfd, mtd, f, -1.0, true);
+        locn = 0;
+        for i in 1..=nmax {
+            c.io.write_line(nplt, &format!("{}/", ffmt::e1p(ey3[i as usize], 13, 4)));
+            c.io.write_line(nplt, &format!("{}{}/", ffmt::e1p(1.0, 13, 4), ffmt::e1p(aa[locn + 1], 13, 4)));
+            locn += 1;
+            for imu in 1..=nmu {
+                let amu = 1.0 - dmu * (imu - 1) as f64;
+                c.io.write_line(nplt, &format!("{}{}/", ffmt::e1p(amu, 13, 4), ffmt::e1p(aa[locn + imu], 13, 4)));
+            }
+            locn += nmu;
+            c.io.write_line(nplt, &format!("{}{}/", ffmt::e1p(-1.0, 13, 4), ffmt::e1p(aa[locn + 1], 13, 4)));
+            locn += 1;
+            c.io.write_line(nplt, " /");
+        }
+        c.io.write_line(nplt, " /");
+    }
+
+    /// Plot a 3D perspective picture of a tabulated energy distribution
+    /// from the TAB2 structure in File 5 or File 6.
+    fn ed3d(
+        &mut self,
+        c: &mut Ctx,
+        nin: i32,
+        nplt: i32,
+        iauto: i32,
+        mfd: i32,
+        mtd: i32,
+        law: i32,
+        f: &mut Frame,
+        aa: &mut RV,
+        a: &mut RV,
+    ) {
+        let (mut nb, mut nw) = (0i32, 0i32);
+        let maxxy = 200i32;
+        let maxx3 = 400i32;
+        let nw7max = 6000i32;
+        let eps = 1.0e-7f64;
+        let big = 1.0e8f64;
+        let small = 1.0e-12f64;
+        let emev = 1.0e6f64;
+        let elow = 1.0e-5f64;
+        let mut ex3 = [0.0f64; 201];
+        let (mut en, mut f2) = (0.0f64, 0.0f64);
+        let mut idis = 0i32;
+
+        //--this tab1io call should be commented out in the unlikely
+        //  event that an njoy99/thermr, or earlier, file is being processed.
+        if mfd == 6 && (221..=250).contains(&mtd) {
+            c.tab1io(nin, 0, 0, &mut a.all(), &mut nb, &mut nw);
+        }
+        c.tab2io(nin, 0, 0, &mut a.all(), &mut nb, &mut nw);
+        let ne = c.n2h;
+        let mut i1 = 0i32;
+        let base = small;
+        let xmin = f.ybot;
+        let mut xmax = f.ytop;
+        if xmax == 0.0 {
+            xmax = big;
+        }
+        let mut ymin = f.xleft;
+        let mut ymax = f.xright;
+        if c.mth < 221 || c.mth > 250 {
+            if ymax == ZERO {
+                ymax = 20.0 * emev;
+            }
+            if ymin == ZERO {
+                ymin = 1.0;
+            }
+        } else {
+            if ymax == ZERO {
+                ymax = 10.0;
+            }
+            if ymin == ZERO {
+                ymin = eps;
+            }
+        }
+        let itype = f.itype;
+        if itype == 2 || itype == 4 {
+            ymin = log10(ymin);
+            ymax = log10(ymax);
+        }
+        let ne2 = 198i32;
+        let ne2m = ne2 + 2;
+        let mut locn = 0i32;
+        if law == 7 {
+            locn += nw7max;
+        }
+        let mut zmax = small;
+        let mut nmax = 0i32;
+        for _ie in 1..=ne {
+            let mut e2 = 0.0f64;
+            if mfd == 5 {
+                c.gety1(e2, &mut en, &mut idis, &mut f2, nin, &mut a.all());
+            }
+            if mfd == 6 {
+                self.gety6(c, 1, e2, &mut en, &mut idis, &mut f2, nin, &mut a.all(), 2, law, &mut aa.all(), nw7max);
+            }
+            let ei = a[2];
+            if i1 < maxxy {
+                if ei >= xmin - xmin / 1000.0 && ei <= xmax + xmax / 1000.0 {
+                    if locn + 3 * ne2m <= MAXAA as i32 && i1 + 3 <= maxx3 {
+                        i1 += 1;
+                        ex3[i1 as usize] = ei;
+                        aa[locn + 1] = base;
+                        locn += 1;
+                        for i2 in 1..=ne2 {
+                            e2 = ymin + (ymax - ymin) * (i2 - 1) as f64 / (ne2 - 1) as f64;
+                            if itype == 2 || itype == 4 {
+                                e2 = pow(TEN, e2);
+                            }
+                            if e2 == ZERO {
+                                e2 = elow;
+                            }
+                            if mfd == 5 {
+                                c.gety1(e2, &mut en, &mut idis, &mut f2, nin, &mut a.all());
+                            }
+                            if mfd == 6 {
+                                self.gety6(
+                                    c,
+                                    1,
+                                    e2,
+                                    &mut en,
+                                    &mut idis,
+                                    &mut f2,
+                                    nin,
+                                    &mut a.all(),
+                                    2,
+                                    law,
+                                    &mut aa.all(),
+                                    nw7max,
+                                );
+                            }
+                            if f2 < base {
+                                f2 = base;
+                            }
+                            if f2 > zmax {
+                                zmax = f2;
+                            }
+                            aa[locn + i2] = f2;
+                        }
+                        locn += ne2;
+                        aa[locn + 1] = base;
+                        locn += 1;
+                        nmax = i1;
+                    }
+                }
+            }
+            let bigg = big;
+            if mfd == 5 {
+                c.gety1(bigg, &mut en, &mut idis, &mut f2, nin, &mut a.all());
+            }
+            if mfd == 6 {
+                self.gety6(c, 1, bigg, &mut en, &mut idis, &mut f2, nin, &mut a.all(), 2, law, &mut aa.all(), nw7max);
+            }
+        }
+        c.tosend(nin, 0, 0, &mut a.all());
+        if locn + 3 * ne2m > MAXAA as i32 || i1 + 3 > maxx3 {
+            c.mess("ed3d", "too much energy distribution data", "energy range truncated");
+        }
+        // fix up z axis
+        zmax = log10(zmax);
+        let mut zmmm = 33.0f64;
+        zmmm = zmmm / 10.0;
+        let mut zmin = zmax - zmmm;
+        let mut i = int(zmin);
+        // float(i) is a default (single precision) real
+        if (i as f32) as f64 > zmin {
+            i -= 1;
+        }
+        zmin = powi(TEN, i);
+        // set up axis labels
+        if f.ny == 0 {
+            f.yl = pad60("<e>nergy (e<v)");
+        }
+        if f.nx == 0 {
+            f.xl = pad60("<s>ec. energy");
+        }
+        if f.nr == 0 {
+            f.rl = pad60("<p>rob/e<v");
+        }
+        Self::head3d(c, nplt, iauto, mfd, mtd, f, 1.0, false);
+        locn = 0;
+        if law == 7 {
+            locn += nw7max;
+        }
+        for i1 in 1..=nmax {
+            c.io.write_line(nplt, &format!("{}/", ffmt::e1p(ex3[i1 as usize], 13, 4)));
+            let mut ii1 = 0;
+            let mut ii2 = 0;
+            for i2 in 1..=ne2m {
+                if ii1 == 0 && aa[locn + i2] >= zmin {
+                    ii1 = i2;
+                }
+                if aa[locn + i2] >= zmin {
+                    ii2 = i2;
+                }
+                if aa[locn + i2] < zmin {
+                    aa[locn + i2] = zmin;
+                }
+            }
+            if ii1 == 0 {
+                ii1 = 2;
+            }
+            if ii2 == 0 {
+                ii2 = 2;
+            }
+            if ii1 > 1 {
+                ii1 -= 1;
+            }
+            if ii2 < ne2m {
+                ii2 += 1;
+            }
+            for i2 in ii1..=ii2 {
+                let mut e2 = ymin + (ymax - ymin) * (i2 - 2) as f64 / (ne2 - 1) as f64;
+                if i2 == 1 {
+                    e2 = ymin;
+                }
+                if i2 == ne2m {
+                    e2 = ymax;
+                }
+                if itype == 2 || itype == 4 {
+                    e2 = pow(TEN, e2);
+                }
+                if e2 == ZERO {
+                    e2 = elow;
+                }
+                c.io.write_line(nplt, &format!("{}{}/", ffmt::e1p(e2, 13, 4), ffmt::e1p(aa[locn + i2], 13, 4)));
+            }
+            locn += ne2m;
+            c.io.write_line(nplt, " /");
+        }
+        c.io.write_line(nplt, " /");
+    }
+
+    /// Plot a 3D perspective view of a group-to-group matrix. As in the
+    /// Fortran, only the frame is written, not the matrix.
+    fn gg3d(
+        &mut self,
+        c: &mut Ctx,
+        nin: i32,
+        nplt: i32,
+        iauto: i32,
+        mfd: i32,
+        mtd: i32,
+        f: &mut Frame,
+        ngn: i32,
+        ngg: i32,
+        locngn: i32,
+        locngg: i32,
+        jbase: i32,
+        aa: &mut RV,
+        a: &mut RV,
+    ) {
+        let (mut nb, mut nw) = (0i32, 0i32);
+        let maxx3 = 400i32;
+        let maxy3 = 400i32;
+        let small = 1.0e-12f64;
+        let elow = 1.0e-5f64;
+        let etop = 1.0e10f64;
+        // the Fortran arrays have 200 words; maxx3 and maxy3 are 400
+        let mut ex3 = [0.0f64; 404];
+        let mut ey3 = [0.0f64; 404];
+
+        let mut ng1 = 0i32;
+        let nl = nint(a[jbase + 2]);
+        let nz = nint(a[jbase + 3]);
+        let ngl = nint(a[jbase + 5]);
+        let mut xmin = f.xleft;
+        let mut xmax = f.xright;
+        if xmax == ZERO {
+            xmax = a[locngn + ngl];
+        }
+        if xmin == ZERO {
+            xmin = a[locngn];
+        }
+        let mut xstp = f.xstep;
+        let mut emin = 0.0f64;
+        let mut ymin = f.ybot;
+        let mut ymax = f.ytop;
+        if mfd == 16 {
+            if ymax == ZERO {
+                ymax = a[locngg + ngg];
+            }
+            if ymin == ZERO {
+                ymin = a[locngg];
+            }
+        } else {
+            if ymax == ZERO {
+                ymax = a[locngn + ngn];
+            }
+            if ymin == ZERO {
+                ymin = a[locngn];
+            }
+        }
+        let mut ystp = f.ystep;
+        let mut locn = 0i32;
+        let mut zmax = -12.0f64;
+        let mut ig = 1i32;
+        let mut j2 = 0i32;
+        while ig < ngl {
+            ng1 += 1;
+            c.listio(nin, 0, 0, &mut a.at(jbase), &mut nb, &mut nw);
+            let mut l = jbase;
+            l += nw;
+            while nb != 0 {
+                c.moreio(nin, 0, 0, &mut a.at(l), &mut nb, &mut nw);
+                l += nw;
+            }
+            let ng2 = nint(a[jbase + 2]);
+            let ig2lo = nint(a[jbase + 3]);
+            ig = nint(a[jbase + 5]);
+            if ng1 + 2 > maxx3 {
+                c.error("gg3d", "too many incident groups for 3d gendf plot", " ");
+            }
+            ex3[ng1 as usize] = a[locngn + ig - 1];
+            if ng1 == 1 {
+                emin = ex3[ng1 as usize];
+            }
+            let mut ngm = ngn + 1;
+            if mfd == 16 {
+                ngm = ngg + 1;
+            }
+            if locn + 2 * ngm + 4 > MAXAA as i32 {
+                c.error("gg3d", "too many data for 3d gendf plot", " ");
+            }
+            ey3[1] = ymin;
+            ey3[2] = ey3[1];
+            j2 = 2;
+            for i2 in 1..=ngm {
+                let mut e2 = a[locngn + i2 - 1];
+                if mfd == 16 {
+                    e2 = a[locngg + i2 - 1];
+                }
+                if e2 > ymin && e2 < ymax {
+                    if j2 + 4 > maxy3 {
+                        c.error("gg3d", "too many secondary groups for 3d gendf plot", " ");
+                    }
+                    ey3[(j2 + 1) as usize] = e2;
+                    ey3[(j2 + 2) as usize] = e2;
+                    j2 += 2;
+                }
+            }
+            ey3[(j2 + 1) as usize] = ymax;
+            ey3[(j2 + 2) as usize] = ymax;
+            j2 += 2;
+            for i2 in 1..=j2 {
+                aa[locn + i2] = -12.0;
+                aa[locn + j2 + i2] = -12.0;
+            }
+            locn += j2;
+            ng1 += 1;
+            ex3[ng1 as usize] = a[locngn + ig - 1];
+            let mut k2 = 1;
+            for j in 2..=ng2 {
+                let ig2 = ig2lo + j - 2;
+                let mut eglo = a[locngn + ig2 - 1];
+                if mfd == 16 {
+                    eglo = a[locngg + ig2 - 1];
+                }
+                let mut eghi = a[locngn + ig2];
+                if mfd == 16 {
+                    eghi = a[locngg + ig2];
+                }
+                if eghi > ymin && eglo <= ymax {
+                    let mut f2 = a[jbase + 6 + nl * nz * (j - 1)] / (eghi - eglo);
+                    if f2 < small {
+                        f2 = small;
+                    }
+                    f2 = log10(f2);
+                    if f2 > zmax {
+                        zmax = f2;
+                    }
+                    k2 += 1;
+                    aa[locn + k2] = f2;
+                    k2 += 1;
+                    aa[locn + k2] = f2;
+                }
+            }
+            locn += j2;
+        }
+        ng1 += 1;
+        ex3[ng1 as usize] = a[locngn + ig];
+        ng1 += 1;
+        ex3[ng1 as usize] = a[locngn + ig] + a[locngn + ig] / 1000.0;
+        for i2 in 1..=j2 {
+            aa[locn + i2] = aa[locn + i2 - 2 * j2];
+            aa[locn + i2 + j2] = aa[locn + i2 - j2];
+        }
+        let nmax = ng1;
+        let emax = ex3[ng1 as usize];
+        // fix up z axis
+        let mut i = int(zmax);
+        if (i as f64) < zmax {
+            i += 1;
+        }
+        zmax = i as f64;
+        let mut zmmm = 33.0f64;
+        zmmm = zmmm / 10.0;
+        let mut zmin = zmax - zmmm;
+        i = int(zmin);
+        if (i as f64) > zmin {
+            i -= 1;
+        }
+        zmin = i as f64;
+        for i1 in 1..=nmax {
+            for i2 in 1..=j2 {
+                let l = i2 + j2 * (i1 - 1);
+                if aa[l] < zmin {
+                    aa[l] = zmin;
+                }
+            }
+        }
+        f.rbot = zmin;
+        f.rtop = zmax;
+        f.rstep = 1.0;
+        // fix up x axis
+        let itype = f.itype;
+        if itype == 3 || itype == 4 {
+            if xmin == ZERO {
+                xmin = elow;
+            }
+            let _ = xmin;
+            xmin = log10(emin);
+            xmax = log10(emax);
+            xstp = 1.0;
+            for i1 in 1..=nmax {
+                ex3[i1 as usize] = log10(ex3[i1 as usize]);
+            }
+        }
+        if xstp == ZERO {
+            xmin = emin;
+            xmax = emax;
+            let major = ascalv(4, &mut xmin, &mut xmax);
+            xstp = (xmax - xmin) / major as f64;
+        }
+        f.xleft = xmin;
+        f.xright = xmax;
+        f.xstep = xstp;
+        // fix up y axis
+        if itype == 2 || itype == 4 {
+            ymin = log10(ymin);
+            ymax = log10(ymax);
+            ystp = 1.0;
+            for i2 in 1..=j2 {
+                ey3[i2 as usize] = log10(ey3[i2 as usize]);
+            }
+        }
+        if ystp == ZERO {
+            let major = ascalv(2, &mut ymin, &mut ymax);
+            ystp = (ymax - ymin) / major as f64;
+        }
+        c.tosend(nin, 0, 0, &mut a.all());
+        f.ybot = ymin;
+        f.ytop = ymax;
+        f.ystep = ystp;
+        let _ = (etop, &ex3, &ey3);
+        // set up axis labels
+        f.rl = pad60("<p>rob/e<v");
+        f.nr = 10;
+        f.jtype = 2;
+        f.yl = pad60("<s>ec. energy");
+        f.ny = 13;
+        Self::head3d(c, nplt, iauto, mfd, mtd, f, -1.0, true);
     }
 
     /// Cards 3 to 5a: the titles, the plot type and the x axis.

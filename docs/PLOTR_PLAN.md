@@ -1,6 +1,6 @@
 # Plan: port PLOTR
 
-Status: steps 1 to 3 done.
+Status: steps 1 to 4 done.
 
 ## Goal
 
@@ -164,3 +164,35 @@ what each step found.
   self-shielding factor (`ntp=-2`), percent difference and ratio of the
   two tapes (`ntp` 21, 42, -22 and -42) and an MF6 elastic spectrum
   (`nth=20`). Corpus and the hand cases of step 2 are still the same.
+
+### 3D plots (step 4)
+
+* `ad3d`, `ed3d` and `gg3d` take the plot frame (axes, titles, labels,
+  viewpoint and window) from the main routine in one struct and give
+  back the values they change (`t2` of an automatic plot, the labels,
+  and in `gg3d` the axes and `jtype`).
+* The viewpoint line of `ed3d` has no `/` at the end, and it gives `x3`
+  with its sign; `ad3d` and `gg3d` write `-x3`. As in the Fortran.
+* `gg3d` writes only the frame of the plot, not the matrix (the data
+  part of the Fortran is not finished).
+* `ed3d` of MF6 law 7 converts each incident energy with `fixl7` into
+  the start of `aa`; the plot data starts at word 6001.
+* `intmu` of `ad3d` is not set for MF6 tabulated angular data; the port
+  keeps the value of the call before (0 at the start).
+* An MF4 section with isotropic data (`LTT=0`) has no TAB2. `ad3d` then
+  reads the SEND record as a TAB2, finds no energies, and `tosend`
+  skips the next section. The Fortran writes the plot with `nmax` and
+  `ey3` of the call before (unset stack values, for example
+  `1.0610-314`). The port writes no energies. So a variant must not
+  plot an isotropic MF4 section in 3D (B-10 and U-235 of ENDF/B-VIII.0
+  have them; Kr-83 has none).
+* Results: both corpus cases are identical. Hand cases, all identical
+  to NJOY2016:
+  * Al-27 MF4 `LTT=2` (tabulated) with an energy range, Fe-56 MF4
+    `LTT=3` with a new viewpoint, B-10 MF6 law 2 (MT700).
+  * Ni-61 MF6 law 1 (log axes), Ni-61 MF6 law 3 ("no distribution"
+    message), Be-9 MF6 law 7 (`fixl7`), U-235 MF5.
+  * Kr-83 automatic loop over all MF4 sections (21 plots, with the
+    "grid thinned" messages).
+  * Ni-61 GENDF MF6 elastic matrix on two tapes (`gg3d`, log and linear
+    axes).
