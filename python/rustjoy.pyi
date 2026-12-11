@@ -463,6 +463,80 @@ def covr(
     characters) returns the covariance library (text). Else returns the
     plot tape for viewr (text), or None with plot=False; levels are the
     correlation bounds for icolor=2 (1 to 9 values that increase)."""
+class _PlotrDataRequired(TypedDict):
+    iverf: int
+    """0 GENDF, 1 to 6 ENDF version (ENDF and PENDF)."""
+    tape: int
+    """Index in tapes (0 is the first tape)."""
+    mat: int
+    mf: int
+    mt: int
+    """mt 0: all MTs of the file (auto mode)."""
+
+class PlotrData(_PlotrDataRequired, total=False):
+    temperature: float
+    nth: int
+    ntp: int
+    nkh: int
+
+class PlotrAxes(TypedDict, total=False):
+    """Cards 3 to 7a, for a new set of axes (iplot 1 or -1)."""
+    title1: str
+    title2: str
+    itype: int
+    jtype: int
+    igrid: int
+    ileg: int
+    xtag: float
+    ytag: float
+    x: Tuple[float, float, float]
+    """(min, max, step)"""
+    xlabel: str
+    y: Tuple[float, float, float]
+    ylabel: str
+    r: Tuple[float, float, float]
+    rlabel: str
+
+class _PlotrCurveRequired(TypedDict):
+    iplot: int
+
+class PlotrCurve(_PlotrCurveRequired, total=False):
+    """One curve: data from a tape, or points (each 2 to 6 values:
+    x, y, dy-, dy+, dx-, dx+)."""
+    iwcol: int
+    factx: float
+    facty: float
+    window: Tuple[float, float, float, float, float]
+    axes: PlotrAxes
+    data: PlotrData
+    second: PlotrData
+    """The second curve of a percent or ratio plot (ntp 2 or 3)."""
+    points: Sequence[Sequence[float]]
+    icon: int
+    isym: int
+    idash: int
+    iccol: int
+    ithick: int
+    ishade: int
+    legend: str
+    tag: Tuple[float, float, float]
+    view: Tuple[float, float, float, float, float, float]
+    """3D view (xv, yv, zv, x3, y3, z3)."""
+
+def plotr(
+    tapes: Sequence[Tape],
+    *,
+    curves: Sequence[PlotrCurve],
+    lori: Optional[int] = None,
+    istyle: Optional[int] = None,
+    size: Optional[float] = None,
+    ipcol: Optional[int] = None,
+    threads: Optional[int] = None,
+) -> Tape:
+    """tapes: ENDF, PENDF or GENDF tapes (text or binary); a curve names
+    its tape by index. The first curve has axes; points can not come first
+    or after an auto (mt 0) curve. Returns the plot tape for viewr (text).
+    Raises ValueError for a bad option."""
 def viewr(plot: Tape, *, threads: Optional[int] = None) -> Tape:
     """plot: a plot tape (text) from covr or dtfr, or written by hand in
     the viewr plot-file format. Returns the PostScript tape (text)."""

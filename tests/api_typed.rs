@@ -20,6 +20,8 @@
 //! * The `h2-viewr` example as function calls gives the NJOY2016 reference
 //!   tapes (the first VIEWR run); viewr on a plot file written by hand gives the same tape as
 //!   its deck.
+//! * The `b10-plotr` example as function calls gives the NJOY2016 reference
+//!   tapes; a plotr call with more options gives the same tape as its deck.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -31,7 +33,7 @@ use common::{mask_tape, mask_text, sha256_hex};
 
 use rustjoy::api::{
     self, BroadrOpts, CovrLibrary, CovrOpts, DataKind, DtfrOpts, ErrorrOpts, ErrorrTapes, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts,
-    LeaprOpts, LeaprTemp, MixrOpts, PowrFast, PowrLib, PowrOpts, PowrThermal, PurrOpts, ReconrOpts, ResxsrOpts,
+    LeaprOpts, LeaprTemp, MixrOpts, PlotrAxes, PlotrCurve, PlotrData, PlotrOpts, PlotrPage, PlotrTapeData, PowrFast, PowrLib, PowrOpts, PowrThermal, PurrOpts, ReconrOpts, ResxsrOpts,
     SelectOpts, TapeOutput, ThermrOpts, UnresrOpts,
 };
 use rustjoy::deck::Options;
@@ -970,4 +972,144 @@ fn viewr_same_as_deck() {
 #[should_panic(expected = "viewr: the plot tape must be text")]
 fn viewr_needs_a_text_tape() {
     let _ = api::viewr(&Tape::new(Mode::Binary), &opts());
+}
+
+/// `examples/b10-plotr` as function calls gives the NJOY2016 tapes.
+#[test]
+fn b10_plotr_gives_the_reference_tapes() {
+    let o = opts();
+    let endf = example_tape("b10-plotr", "tape20");
+    let t21 = api::to_binary(&endf, &o).unwrap().tape;
+    let r = ReconrOpts { label: "pendf for b-10 plotr example".into(), ..ReconrOpts::new(525, 0.01) };
+    let t22 = api::reconr(&t21, &r, &o).unwrap().tape;
+    let t23 = api::broadr(&t21, &t22, &BroadrOpts::new(525, &[600.0], 0.01), &o).unwrap().tape;
+    let t24 = api::to_text(&t23, &o).unwrap().tape;
+    let tape = |t: usize, mf: i32, mt: i32| PlotrTapeData::new(6, t, 525, mf, mt);
+    let at600 = |mf: i32, mt: i32| PlotrTapeData { temperature: Some(600.0), ..tape(1, mf, mt) };
+    let one = |d: PlotrTapeData| PlotrData::Tape { data: d, second: None };
+    let mut c1 = PlotrCurve::new(1, one(tape(0, 3, 107)));
+    c1.axes = Some(PlotrAxes {
+        title1: "<b>-10 (n,alpha) and capture".into(),
+        title2: "endf, 0 k and 600 k".into(),
+        itype: Some(4),
+        jtype: Some(0),
+        igrid: Some(2),
+        ileg: Some(1),
+        x: Some([1e-5, 2e7, 1.0]),
+        ..Default::default()
+    });
+    c1.legend = "endf".into();
+    let mut c2 = PlotrCurve::new(2, one(at600(3, 107)));
+    (c2.icon, c2.isym, c2.idash, c2.iccol) = (Some(0), Some(0), Some(1), Some(3));
+    c2.legend = "600 k".into();
+    let mut c3 = PlotrCurve::new(3, one(tape(0, 3, 102)));
+    (c3.icon, c3.isym, c3.idash, c3.iccol) = (Some(0), Some(0), Some(2), Some(1));
+    c3.legend = "capture".into();
+    let ratio = PlotrTapeData { nth: Some(1), ntp: Some(3), ..at600(3, 2) };
+    let endf2 = PlotrTapeData { temperature: Some(0.0), nth: Some(1), ntp: Some(1), ..tape(0, 3, 2) };
+    let mut c4 = PlotrCurve::new(1, PlotrData::Tape { data: ratio, second: Some(endf2) });
+    c4.axes = Some(PlotrAxes {
+        title1: "<b>-10 elastic".into(),
+        title2: "600 k vs endf".into(),
+        itype: Some(1),
+        x: Some([1e5, 2e7, 5e6]),
+        ..Default::default()
+    });
+    let mut c5 = PlotrCurve::new(1, one(tape(0, 4, 2)));
+    c5.axes = Some(PlotrAxes {
+        title1: "<b>-10 elastic angular distribution".into(),
+        title2: " ".into(),
+        itype: Some(-1),
+        jtype: Some(2),
+        y: Some([1e6, 2e7, 5e6]),
+        ..Default::default()
+    });
+    let p = PlotrOpts { page: PlotrPage::default(), curves: vec![c1, c2, c3, c4, c5] };
+    let t31 = api::plotr(&[&endf, &t24], &p, &o).unwrap();
+    assert!(String::from_utf8_lossy(&t31.listing).contains("plotr"));
+    let t32 = api::viewr(&t31.tape, &o).unwrap().tape;
+    check_reference("b10-plotr", &[("tape24", &t24), ("tape31", &t31.tape), ("tape32", &t32)]);
+}
+
+/// A plotr call with the page and window options, legend tags, an
+/// alternate axis, a percent difference plot, points with error bars, an
+/// MF7 curve and a 3D plot on one page, on text and binary tapes, gives
+/// the same tape as its deck.
+#[test]
+fn plotr_options_same_as_deck() {
+    let o = opts();
+    let b10 = endf("n-005_B_010-ENDF8.0.endf");
+    let zrh = endf("tsl-ZrinZrH-ENDF8.0.endf");
+    let pendf = api::reconr(&b10, &ReconrOpts::new(525, 0.01), &o).unwrap().tape;
+    assert_eq!(pendf.mode, Mode::Binary);
+    let one = |d: PlotrTapeData| PlotrData::Tape { data: d, second: None };
+    let mut c1 = PlotrCurve::new(1, one(PlotrTapeData::new(6, 1, 525, 3, 1)));
+    (c1.iwcol, c1.factx, c1.window) = (Some(1), Some(1e-6), Some([0.5, 0.5, 8.0, 6.0, 0.0]));
+    c1.axes = Some(PlotrAxes {
+        title1: "b-10".into(),
+        title2: "options".into(),
+        itype: Some(3),
+        jtype: Some(1),
+        igrid: Some(1),
+        ileg: Some(2),
+        r: Some([0.0, 10.0, 2.0]),
+        rlabel: "ratio".into(),
+        ..Default::default()
+    });
+    (c1.icon, c1.isym, c1.idash, c1.iccol, c1.ithick) = (Some(2), Some(3), Some(0), Some(2), Some(2));
+    (c1.legend, c1.tag) = ("total".into(), Some([1.0, 5.0, 2.0]));
+    let mut c2 = PlotrCurve::new(2, one(PlotrTapeData::new(6, 0, 525, 3, 2)));
+    (c2.legend, c2.tag) = ("elastic".into(), Some([1.0, 3.0, 2.0]));
+    let percent = PlotrTapeData { nth: Some(1), ntp: Some(2), ..PlotrTapeData::new(6, 1, 525, 3, 2) };
+    let second = Some(PlotrTapeData::new(6, 0, 525, 3, 2));
+    let mut c3 = PlotrCurve::new(-2, PlotrData::Tape { data: percent, second });
+    c3.legend = "percent".into();
+    let pts = vec![[1.0, 2.0, 0.1, 0.0, 0.0, 0.0], [2.0, 3.0, 0.2, 0.3, 0.1, 0.0], [5.0, 4.0, 0.0, 0.0, 0.5, 1.0]];
+    let mut c4 = PlotrCurve::new(3, PlotrData::Points(pts));
+    (c4.legend, c4.tag) = ("data".into(), Some([2.0, 4.0, 0.0]));
+    let sab = PlotrTapeData { temperature: Some(296.0), nth: Some(1), ntp: Some(2), nkh: Some(1), ..PlotrTapeData::new(6, 2, 58, 7, 4) };
+    let mut c5 = PlotrCurve::new(1, one(sab));
+    c5.axes = Some(PlotrAxes { title1: "zr in zrh".into(), title2: "s(alpha)".into(), itype: Some(4), ..Default::default() });
+    let mut c6 = PlotrCurve::new(-1, one(PlotrTapeData::new(6, 0, 525, 6, 700)));
+    c6.axes = Some(PlotrAxes { title1: "b-10 mf6".into(), title2: " ".into(), itype: Some(-4), jtype: Some(2), ..Default::default() });
+    c6.view = Some([10.0, -20.0, 10.0, 2.5, 6.0, 2.5]);
+    let page = PlotrPage { lori: Some(0), istyle: Some(1), size: Some(-0.03), ipcol: Some(3) };
+    let p = PlotrOpts { page, curves: vec![c1, c2, c3, c4, c5, c6] };
+    let out = api::plotr(&[&b10, &pendf, &zrh], &p, &o).unwrap();
+    let cards = "23/\n0 1 -.03 3/\n1 1 1e-6 1 .5 .5 8 6 0/\n'b-10'/\n'options'/\n3 1 1 2/\n/\n/\n/\n/\n0 10 2/\n\
+'ratio'/\n6 -21 525 3 1/\n2 3 0 2 2/\n'total'/\n1 5 2/\n2/\n6 20 525 3 2/\n/\n'elastic'/\n1 3 2/\n-2/\n\
+6 -21 525 3 2 0 1 2/\n6 20 525 3 2/\n/\n'percent'/\n/\n3/\n0/\n/\n'data'/\n2 4 0/\n0/\n1 2 .1/\n2 3 .2 .3 .1/\n\
+5 4 0 0 .5 1/\n/\n1/\n'zr in zrh'/\n's(alpha)'/\n4/\n/\n/\n/\n/\n6 22 58 7 4 296 1 2 1/\n/\n-1/\n'b-10 mf6'/\n\
+' '/\n-4 2/\n/\n/\n/\n/\n/\n/\n6 20 525 6 700/\n10 -20 10 2.5 6 2.5/\n99/\n";
+    let inputs = [("tape20", &b10), ("tape21", &pendf), ("tape22", &zrh)];
+    check_same_as_deck("plotr", &out, "tape23", "plotr", cards, &inputs);
+}
+
+#[test]
+#[should_panic(expected = "plotr: the first curve must not be points")]
+fn plotr_refuses_points_first() {
+    let mut c = PlotrCurve::new(1, PlotrData::Points(vec![[1.0, 1.0, 0.0, 0.0, 0.0, 0.0]]));
+    c.axes = Some(PlotrAxes::default());
+    let _ = api::plotr(&[], &PlotrOpts { curves: vec![c], ..Default::default() }, &opts());
+}
+
+#[test]
+fn plotr_check() {
+    let t = |mt: i32| PlotrData::Tape { data: PlotrTapeData::new(6, 0, 525, 3, mt), second: None };
+    let mut c1 = PlotrCurve::new(1, t(0));
+    c1.axes = Some(PlotrAxes::default());
+    let pts = PlotrCurve::new(2, PlotrData::Points(vec![[1.0, 1.0, 0.0, 0.0, 0.0, 0.0]]));
+    let p = PlotrOpts { curves: vec![c1.clone(), pts], ..Default::default() };
+    assert!(p.check(1).unwrap_err().contains("after an automatic curve"));
+    let p = PlotrOpts { curves: vec![c1.clone()], ..Default::default() };
+    assert!(p.check(1).is_ok());
+    assert!(p.check(0).unwrap_err().contains("no input tape 0"));
+    let same = PlotrTapeData { ntp: Some(2), ..PlotrTapeData::new(6, 0, 525, 3, 2) };
+    let c = PlotrCurve::new(2, PlotrData::Tape { data: same.clone(), second: Some(same) });
+    let p = PlotrOpts { curves: vec![c1.clone(), c], ..Default::default() };
+    assert!(p.check(1).unwrap_err().contains("on another tape"));
+    let mut c = PlotrCurve::new(2, t(1));
+    c.legend = "x".into();
+    let p = PlotrOpts { curves: vec![c1, c], ..Default::default() };
+    assert!(p.check(1).unwrap_err().contains("needs ileg"));
 }

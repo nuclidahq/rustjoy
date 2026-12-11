@@ -18,6 +18,9 @@
 * The h2-viewr example as function calls gives the NJOY2016 reference
   tapes (Linux x86-64 only, the first viewr run); viewr on a plot file
   written by hand, and its argument check.
+* The b10-plotr example as function calls gives the NJOY2016 reference
+  tapes (Linux x86-64 only); plotr with points and a binary tape, and its
+  argument checks.
 """
 
 import hashlib
@@ -463,3 +466,50 @@ def test_h2_viewr():
     assert b"%%EOF" in ps.to_bytes()
     with pytest.raises((ValueError, TypeError)):
         rustjoy.viewr(rustjoy.to_binary(t24))
+
+
+def test_b10_plotr():
+    t20 = example("b10-plotr")
+    t21 = rustjoy.to_binary(t20)
+    t22 = rustjoy.reconr(t21, mat=525, err=0.01, label="pendf for b-10 plotr example")
+    t23 = rustjoy.broadr(t21, t22, mat=525, temperatures=[600], errthn=0.01)
+    t24 = rustjoy.to_text(t23)
+
+    def data(tape, mf, mt, **kw):
+        return dict(iverf=6, tape=tape, mat=525, mf=mf, mt=mt, **kw)
+
+    curves = [
+        dict(iplot=1, axes=dict(title1="<b>-10 (n,alpha) and capture", title2="endf, 0 k and 600 k",
+                                itype=4, jtype=0, igrid=2, ileg=1, x=(1e-5, 2e7, 1)),
+             data=data(0, 3, 107), legend="endf"),
+        dict(iplot=2, data=data(1, 3, 107, temperature=600), icon=0, isym=0, idash=1, iccol=3, legend="600 k"),
+        dict(iplot=3, data=data(0, 3, 102), icon=0, isym=0, idash=2, iccol=1, legend="capture"),
+        dict(iplot=1, axes=dict(title1="<b>-10 elastic", title2="600 k vs endf", itype=1, x=(1e5, 2e7, 5e6)),
+             data=data(1, 3, 2, temperature=600, nth=1, ntp=3), second=data(0, 3, 2, temperature=0, nth=1, ntp=1)),
+        dict(iplot=1, axes=dict(title1="<b>-10 elastic angular distribution", title2=" ", itype=-1, jtype=2,
+                                y=(1e6, 2e7, 5e6)),
+             data=data(0, 4, 2)),
+    ]
+    t31 = rustjoy.plotr([t20, t24], curves=curves)
+    assert t31.mode == "text" and "plotr" in t31.listing
+    t32 = rustjoy.viewr(t31)
+    if LINUX_X86_64:
+        check_reference("b10-plotr", {"tape24": t24, "tape31": t31, "tape32": t32})
+    # points with error bars on a binary tape plot, portrait page
+    pts = [(1e3, 2.0, 0.1), (1e4, 3.0, 0.2, 0.3, 100), (1e5, 4.0)]
+    curves = [dict(iplot=1, axes=dict(title1="b-10", ileg=1), data=data(0, 3, 1), legend="total"),
+              dict(iplot=2, points=pts, isym=3, icon=-1, legend="points")]
+    plot = rustjoy.plotr([t22], curves=curves, lori=0, istyle=1)
+    assert plot.to_bytes().count(b"\n") > 100
+    first = dict(iplot=1, axes={}, data=data(0, 3, 1))
+    for bad in ([dict(iplot=1, axes={}, points=pts)],                      # points first
+                [dict(iplot=1, axes={}, data=data(0, 3, 0)), dict(iplot=2, points=pts)],  # after mt 0
+                [dict(iplot=2, data=data(0, 3, 1))],                       # no axes
+                [first, dict(iplot=2, data=data(1, 3, 1))],                # no tape 1
+                [first, dict(iplot=2, data=data(0, 3, 2, ntp=2), second=data(0, 3, 2))],  # one tape
+                [first, dict(iplot=2, data=data(0, 3, 2), legend="x")],    # ileg 0
+                [dict(iplot=1, axes=dict(title1="x" * 61), data=data(0, 3, 1))],
+                [dict(iplot=1, axes={}, data=dict(tape=0))],
+                [dict(iplot=1, axes={}, data=data(0, 3, 1), colour=1)]):
+        with pytest.raises((ValueError, TypeError)):
+            rustjoy.plotr([t22], curves=bad)

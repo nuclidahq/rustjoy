@@ -1,6 +1,6 @@
 # Plan: port PLOTR
 
-Status: steps 1 to 5 done.
+Status: steps 1 to 6 done.
 
 ## Goal
 
@@ -227,3 +227,20 @@ what each step found.
 * Example deck `examples/b10-plotr` (MODER, RECONR, BROADR, PLOTR and
   VIEWR): ENDF and 600 K PENDF curves of B-10 with a legend, a ratio
   plot and a 3D MF4 plot. Its results are the same as NJOY2016.
+
+### API and Python (step 6)
+
+* `api::plotr(tapes, &PlotrOpts, opts)` and `rustjoy.plotr(tapes,
+  curves=[...])`: the input tapes go on units 20, 21, ... (text or
+  binary), and a curve names its tape by index. The plot tape (text)
+  is on the unit after the last input tape. The function writes cards
+  0 to 11 and the input data, and ends the run with `99/`.
+* `PlotrOpts::check` refuses, before the run, the Fortran limits of
+  step 5 (input data first or after an automatic curve, a percent or
+  ratio plot with both curves on one tape), a missing or extra second
+  curve, a legend or tag that the axes do not ask for, a 3D view on 2D
+  axes, more than one curve on 3D axes, text longer than 60
+  characters, and values out of range. Python raises `ValueError`.
+* Tests: the b10-plotr example as function calls gives the reference
+  tapes (Rust and Python); a deck of input data and a binary PENDF
+  tape is the same as the deck run by NJOY2016; the argument checks.

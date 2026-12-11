@@ -666,7 +666,7 @@ print(pendf.listing)
 
 Functions: `to_binary`, `to_text`, `select_materials`, `reconr`,
 `broadr`, `unresr`, `heatr`, `gaspr`, `thermr`, `purr`, `leapr`, `mixr`,
-`resxsr`, `gaminr`, `groupr`, `dtfr`, `powr`, `errorr`, `covr` and `viewr` (see
+`resxsr`, `gaminr`, `groupr`, `dtfr`, `powr`, `errorr`, `covr`, `plotr` and `viewr` (see
 `python/rustjoy.pyi`). An
 error in a module raises `rustjoy.NjoyError` (with `module`, `message`,
 `exit_code`, `listing`, `terminal` and `tapes`). Tests:

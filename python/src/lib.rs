@@ -14,7 +14,7 @@ use pyo3::types::{PyBytes, PyDict};
 
 use njoy::api::{
     self, BroadrOpts, CovrLibrary, CovrOpts, DataKind, DtfrOpts, ErrorrOpts, ErrorrTapes, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts,
-    LeaprOpts, LeaprSecondary, LeaprTemp, MixrOpts, PowrFast, PowrLib, PowrOpts, PowrThermal, PurrOpts, ReconrOpts,
+    LeaprOpts, LeaprSecondary, LeaprTemp, MixrOpts, PlotrAxes, PlotrCurve, PlotrData, PlotrOpts, PlotrPage, PlotrTapeData, PowrFast, PowrLib, PowrOpts, PowrThermal, PurrOpts, ReconrOpts,
     ResxsrOpts, SelectOpts, TapeOutput, ThermrOpts, UnresrOpts,
 };
 use njoy::deck::{self, Options};
@@ -1139,6 +1139,156 @@ fn covr(
 }
 
 // ---------------------------------------------------------------------------
+// plotr
+
+fn plotr_err(m: &str) -> PyErr {
+    PyValueError::new_err(format!("plotr: {}", m))
+}
+
+/// A dict, or an error that names `what`.
+fn plotr_dict<'py>(d: &Bound<'py, PyAny>, what: &str) -> PyResult<Bound<'py, PyDict>> {
+    d.cast::<PyDict>().map(|d| d.clone()).map_err(|_| plotr_err(&format!("{} must be a dict", what)))
+}
+
+/// The tape data of a curve from a dict (the keys are the `PlotrTapeData`
+/// fields).
+fn plotr_tape_data(d: &Bound<'_, PyAny>) -> PyResult<PlotrTapeData> {
+    let d = plotr_dict(d, "data")?;
+    let mut t = PlotrTapeData::new(0, 0, 0, 0, 0);
+    let mut found = [false; 5];
+    for (k, v) in d.iter() {
+        let k: String = k.extract()?;
+        match k.as_str() {
+            "iverf" => (t.iverf, found[0]) = (v.extract()?, true),
+            "tape" => (t.tape, found[1]) = (v.extract()?, true),
+            "mat" => (t.mat, found[2]) = (v.extract()?, true),
+            "mf" => (t.mf, found[3]) = (v.extract()?, true),
+            "mt" => (t.mt, found[4]) = (v.extract()?, true),
+            "temperature" => t.temperature = v.extract()?,
+            "nth" => t.nth = v.extract()?,
+            "ntp" => t.ntp = v.extract()?,
+            "nkh" => t.nkh = v.extract()?,
+            _ => return Err(plotr_err(&format!("unknown data key {:?}", k))),
+        }
+    }
+    if found.contains(&false) {
+        return Err(plotr_err("data needs the keys iverf, tape, mat, mf and mt"));
+    }
+    Ok(t)
+}
+
+/// New axes from a dict (the keys are the `PlotrAxes` fields).
+fn plotr_axes(d: &Bound<'_, PyAny>) -> PyResult<PlotrAxes> {
+    let d = plotr_dict(d, "axes")?;
+    let mut a = PlotrAxes::default();
+    for (k, v) in d.iter() {
+        let k: String = k.extract()?;
+        match k.as_str() {
+            "title1" => a.title1 = v.extract()?,
+            "title2" => a.title2 = v.extract()?,
+            "itype" => a.itype = v.extract()?,
+            "jtype" => a.jtype = v.extract()?,
+            "igrid" => a.igrid = v.extract()?,
+            "ileg" => a.ileg = v.extract()?,
+            "xtag" => a.xtag = v.extract()?,
+            "ytag" => a.ytag = v.extract()?,
+            "x" => a.x = v.extract()?,
+            "xlabel" => a.xlabel = v.extract()?,
+            "y" => a.y = v.extract()?,
+            "ylabel" => a.ylabel = v.extract()?,
+            "r" => a.r = v.extract()?,
+            "rlabel" => a.rlabel = v.extract()?,
+            _ => return Err(plotr_err(&format!("unknown axes key {:?}", k))),
+        }
+    }
+    Ok(a)
+}
+
+/// A curve from a dict: the `PlotrCurve` fields, with `data` (a tape data
+/// dict, and `second` for a percent difference or ratio plot) or `points`
+/// (a list of 2 to 6 values: x, y, y errors, x errors).
+fn plotr_curve(d: &Bound<'_, PyAny>) -> PyResult<PlotrCurve> {
+    let d = plotr_dict(d, "a curve")?;
+    let (mut data, mut second, mut points) = (None, None, None);
+    let mut c = PlotrCurve::new(0, PlotrData::Points(Vec::new()));
+    let mut has_iplot = false;
+    for (k, v) in d.iter() {
+        let k: String = k.extract()?;
+        match k.as_str() {
+            "iplot" => (c.iplot, has_iplot) = (v.extract()?, true),
+            "iwcol" => c.iwcol = v.extract()?,
+            "factx" => c.factx = v.extract()?,
+            "facty" => c.facty = v.extract()?,
+            "window" => c.window = v.extract()?,
+            "axes" => c.axes = if v.is_none() { None } else { Some(plotr_axes(&v)?) },
+            "data" => data = Some(plotr_tape_data(&v)?),
+            "second" => second = if v.is_none() { None } else { Some(plotr_tape_data(&v)?) },
+            "points" => {
+                let p: Vec<Vec<f64>> = v.extract()?;
+                let mut pts = Vec::new();
+                for q in p {
+                    if !(2..=6).contains(&q.len()) {
+                        return Err(plotr_err("a point has 2 to 6 values"));
+                    }
+                    let mut a = [0.0; 6];
+                    a[..q.len()].copy_from_slice(&q);
+                    pts.push(a);
+                }
+                points = Some(pts);
+            }
+            "icon" => c.icon = v.extract()?,
+            "isym" => c.isym = v.extract()?,
+            "idash" => c.idash = v.extract()?,
+            "iccol" => c.iccol = v.extract()?,
+            "ithick" => c.ithick = v.extract()?,
+            "ishade" => c.ishade = v.extract()?,
+            "legend" => c.legend = v.extract()?,
+            "tag" => c.tag = v.extract()?,
+            "view" => c.view = v.extract()?,
+            _ => return Err(plotr_err(&format!("unknown curve key {:?}", k))),
+        }
+    }
+    if !has_iplot {
+        return Err(plotr_err("a curve needs the key iplot"));
+    }
+    c.data = match (data, points) {
+        (Some(data), None) => PlotrData::Tape { data, second },
+        (None, Some(p)) if second.is_none() => PlotrData::Points(p),
+        _ => return Err(plotr_err("a curve needs data (and second) or points")),
+    };
+    Ok(c)
+}
+
+/// Plot ENDF, PENDF or GENDF data from `tapes` (text or binary), or points
+/// given here. `curves` is a list of dicts (see `rustjoy.pyi`); in a data
+/// dict, `tape` is an index into `tapes`. Returns the plot tape for viewr
+/// (text).
+#[pyfunction]
+#[pyo3(signature = (tapes, *, curves, lori=None, istyle=None, size=None, ipcol=None, threads=None))]
+#[allow(clippy::too_many_arguments)]
+fn plotr(
+    py: Python<'_>,
+    tapes: Vec<Bound<'_, Tape>>,
+    curves: &Bound<'_, PyAny>,
+    lori: Option<i32>,
+    istyle: Option<i32>,
+    size: Option<f64>,
+    ipcol: Option<i32>,
+    threads: Option<usize>,
+) -> PyResult<Tape> {
+    let curves: Vec<PlotrCurve> = curves.try_iter()?.map(|d| plotr_curve(&d?)).collect::<PyResult<_>>()?;
+    let x = PlotrOpts { page: PlotrPage { lori, istyle, size, ipcol }, curves };
+    x.check(tapes.len()).map_err(|m| plotr_err(&m))?;
+    let ts: Vec<tape::Tape> = tapes.iter().map(get).collect();
+    let o = options(threads)?;
+    run(py, || {
+        let refs: Vec<&tape::Tape> = ts.iter().collect();
+        api::plotr(&refs, &x, &o)
+    })
+    .map(Tape::from_output)
+}
+
+// ---------------------------------------------------------------------------
 // viewr
 
 /// Draw a plot tape (from covr or dtfr, or written by hand in the viewr
@@ -1180,6 +1330,7 @@ fn rustjoy(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(powr, m)?)?;
     m.add_function(wrap_pyfunction!(errorr, m)?)?;
     m.add_function(wrap_pyfunction!(covr, m)?)?;
+    m.add_function(wrap_pyfunction!(plotr, m)?)?;
     m.add_function(wrap_pyfunction!(viewr, m)?)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     Ok(())

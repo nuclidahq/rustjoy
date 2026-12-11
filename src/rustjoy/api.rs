@@ -1693,6 +1693,390 @@ pub fn covr(covariances: &Tape, o: &CovrOpts, opts: &Options) -> Result<CovrOutp
 }
 
 // ---------------------------------------------------------------------------
+// plotr
+
+/// The page options of [`plotr`] (card 1). `None` is the NJOY default.
+#[derive(Clone, Debug, Default)]
+pub struct PlotrPage {
+    /// Page orientation: 0 portrait, 1 landscape (NJOY default 1).
+    pub lori: Option<i32>,
+    /// Character style: 1 roman, 2 swiss (NJOY default 2).
+    pub istyle: Option<i32>,
+    /// Character size: positive in page units, negative as a fraction of
+    /// the plot size (NJOY default 0.30).
+    pub size: Option<f64>,
+    /// Page color, 0 (white) to 7 (NJOY default 0).
+    pub ipcol: Option<i32>,
+}
+
+/// A new set of axes (the NJOY input cards 3 to 7a). `None` is the NJOY
+/// default; an empty text is a blank card.
+#[derive(Clone, Debug, Default)]
+pub struct PlotrAxes {
+    /// The first title line (up to 60 characters).
+    pub title1: String,
+    /// The second title line (up to 60 characters). For an automatic plot
+    /// (`mt` 0), PLOTR writes the MT and the reaction name here.
+    pub title2: String,
+    /// Axis types: 1 linear-linear, 2 linear x and log y, 3 log x and
+    /// linear y, 4 log-log; negative for a 3D plot (NJOY default 4).
+    pub itype: Option<i32>,
+    /// Alternate y axis or z axis: 0 none, 1 linear, 2 log (NJOY default 0).
+    pub jtype: Option<i32>,
+    /// 0 no grid or tick marks, 1 grid lines, 2 tick marks outside, 3 tick
+    /// marks inside (NJOY default 2).
+    pub igrid: Option<i32>,
+    /// 0 no legend, 1 a legend block at (`xtag`, `ytag`), 2 a tag on each
+    /// curve (NJOY default 0).
+    pub ileg: Option<i32>,
+    /// Upper left corner of the legend block (default: upper left corner
+    /// of the plot).
+    pub xtag: Option<f64>,
+    /// See `xtag`.
+    pub ytag: Option<f64>,
+    /// x axis (low, high, step); `None` for automatic scales. The step is
+    /// not used for a log axis.
+    pub x: Option<[f64; 3]>,
+    /// x axis label (empty: the NJOY default).
+    pub xlabel: String,
+    /// y axis (low, high, step); `None` for automatic scales.
+    pub y: Option<[f64; 3]>,
+    /// y axis label.
+    pub ylabel: String,
+    /// Alternate y axis or z axis (low, high, step), with `jtype` 1 or 2;
+    /// `None` for automatic scales.
+    pub r: Option<[f64; 3]>,
+    /// Alternate y axis or z axis label, with `jtype` 1 or 2.
+    pub rlabel: String,
+}
+
+/// The data of a curve on an input tape (the NJOY input card 8).
+#[derive(Clone, Debug)]
+pub struct PlotrTapeData {
+    /// 1 for a GENDF tape; else the ENDF format version of the tape (4, 5
+    /// or 6) for ENDF and PENDF tapes.
+    pub iverf: i32,
+    /// The input tape: an index into the `tapes` of [`plotr`].
+    pub tape: usize,
+    /// Material.
+    pub mat: i32,
+    /// File (MF).
+    pub mf: i32,
+    /// Section (MT); 0 loops over all sections of `mf` (an automatic plot).
+    pub mt: i32,
+    /// Temperature in K (NJOY default 0).
+    pub temperature: Option<f64>,
+    /// `nth`, `ntp` and `nkh`: their meaning depends on the file (see the
+    /// NJOY manual). For example, `ntp` 2 or 3 on ENDF MF3 data makes a
+    /// percent difference or ratio plot with `second`. NJOY default 1.
+    pub nth: Option<i32>,
+    /// See `nth`.
+    pub ntp: Option<i32>,
+    /// See `nth`.
+    pub nkh: Option<i32>,
+}
+
+impl PlotrTapeData {
+    /// The data of `mat`, `mf`, `mt` on tape `tape` with the NJOY defaults.
+    pub fn new(iverf: i32, tape: usize, mat: i32, mf: i32, mt: i32) -> PlotrTapeData {
+        PlotrTapeData { iverf, tape, mat, mf, mt, temperature: None, nth: None, ntp: None, nkh: None }
+    }
+
+    /// A second curve is needed: a percent difference or ratio plot.
+    fn needs_second(&self) -> bool {
+        let ntp = self.ntp.unwrap_or(1);
+        (self.iverf > 1 && self.mf == 3 && ntp > 1) || (self.iverf == 1 && ntp.abs() > 20)
+    }
+}
+
+/// The data of a curve.
+#[derive(Clone, Debug)]
+pub enum PlotrData {
+    /// Data on an input tape (card 8). `second` is the second curve of a
+    /// percent difference or ratio plot (card 8a), on another tape.
+    Tape {
+        data: PlotrTapeData,
+        second: Option<PlotrTapeData>,
+    },
+    /// Data given here (cards 12 and 13): x, y, lower and upper y error,
+    /// left and right x error (an error of 0: no error bar; an upper or
+    /// right error of 0 is the same as the lower or left one).
+    Points(Vec<[f64; 6]>),
+}
+
+/// One curve (the NJOY input cards 2 to 13). `None` is the NJOY default.
+#[derive(Clone, Debug)]
+pub struct PlotrCurve {
+    /// 1 new axes on a new page, -1 new axes on the same page, n the nth
+    /// curve on the axes, -n a new set of curves on the alternate y axis.
+    pub iplot: i32,
+    /// Window color, 0 (white) to 7.
+    pub iwcol: Option<i32>,
+    /// Factor for the x values (NJOY default 1).
+    pub factx: Option<f64>,
+    /// Factor for the y values (NJOY default 1).
+    pub facty: Option<f64>,
+    /// The window: lower left corner (x, y), width, height and rotation
+    /// (default: one plot on the page).
+    pub window: Option<[f64; 5]>,
+    /// The new axes, with `iplot` 1 or -1 only.
+    pub axes: Option<PlotrAxes>,
+    /// The data.
+    pub data: PlotrData,
+    /// 2D curve: symbol and connection option (card 9; NJOY default 0).
+    pub icon: Option<i32>,
+    /// 2D curve: symbol number (NJOY default 0).
+    pub isym: Option<i32>,
+    /// 2D curve: line type, 0 solid to 4 dots (NJOY default 0).
+    pub idash: Option<i32>,
+    /// 2D curve: color, 0 (black) to 7 (NJOY default 0).
+    pub iccol: Option<i32>,
+    /// 2D curve: line thickness (NJOY default 1).
+    pub ithick: Option<i32>,
+    /// 2D curve: shade pattern (NJOY default 0).
+    pub ishade: Option<i32>,
+    /// 2D curve: the legend or tag text, when the axes have `ileg` 1 or 2
+    /// (card 10; default blank).
+    pub legend: String,
+    /// 2D curve: tag position and vector point (x, y, x of the vector
+    /// point), when the axes have `ileg` 2 (card 10a).
+    pub tag: Option<[f64; 3]>,
+    /// 3D plot: view point (x, y, z) and work box sides (x, y, z) (card
+    /// 11; NJOY default 15, -15, 15, 2.5, 6.5, 2.5).
+    pub view: Option<[f64; 6]>,
+}
+
+impl PlotrCurve {
+    /// A curve with the NJOY defaults.
+    pub fn new(iplot: i32, data: PlotrData) -> PlotrCurve {
+        PlotrCurve {
+            iplot,
+            iwcol: None,
+            factx: None,
+            facty: None,
+            window: None,
+            axes: None,
+            data,
+            icon: None,
+            isym: None,
+            idash: None,
+            iccol: None,
+            ithick: None,
+            ishade: None,
+            legend: String::new(),
+            tag: None,
+            view: None,
+        }
+    }
+}
+
+/// Options for [`plotr`]: the page and the curves.
+#[derive(Clone, Debug, Default)]
+pub struct PlotrOpts {
+    /// Page options (card 1).
+    pub page: PlotrPage,
+    /// The curves, in order. The first one makes new axes.
+    pub curves: Vec<PlotrCurve>,
+}
+
+impl PlotrOpts {
+    /// Check the options for `ntapes` input tapes; the error is the
+    /// message. Inputs where NJOY2016 reads memory that is not set, or
+    /// does not stop, are refused: points as the first curve or after an
+    /// automatic curve, and the two curves of a percent difference or ratio
+    /// plot on one tape. Not checked (see `docs/PLOTR_PLAN.md`): a 3D plot
+    /// of an isotropic MF4 section, and a 3D GENDF plot of a matrix that is
+    /// not on the tape.
+    pub fn check(&self, ntapes: usize) -> Result<(), String> {
+        let need = |ok: bool, m: &str| if ok { Ok(()) } else { Err(m.to_string()) };
+        let p = &self.page;
+        need(p.lori.is_none_or(|v| v == 0 || v == 1), "lori must be 0 or 1")?;
+        need(p.istyle.is_none_or(|v| v == 1 || v == 2), "istyle must be 1 or 2")?;
+        need(p.ipcol.is_none_or(|v| (0..=7).contains(&v)), "ipcol must be 0 to 7")?;
+        need(!self.curves.is_empty(), "at least one curve is needed")?;
+        let text = |s: &str, what: &str| need(s.chars().count() <= 60, &format!("{} has up to 60 characters", what));
+        let (mut ileg, mut is3d, mut auto) = (0, false, false);
+        for (i, c) in self.curves.iter().enumerate() {
+            let n = i + 1;
+            let new_axes = c.iplot.abs() == 1;
+            need(c.iplot != 0 && c.iplot != 99, &format!("curve {}: iplot must not be 0 or 99", n))?;
+            need(i > 0 || new_axes, "the first curve must have iplot 1 or -1")?;
+            need(c.axes.is_some() == new_axes, &format!("curve {}: axes are given with iplot 1 or -1 only", n))?;
+            need(c.iwcol.is_none_or(|v| (0..=7).contains(&v)), &format!("curve {}: iwcol must be 0 to 7", n))?;
+            if let Some(a) = &c.axes {
+                let itype = a.itype.unwrap_or(4);
+                need((1..=4).contains(&itype.abs()), &format!("curve {}: itype must be 1 to 4 or -1 to -4", n))?;
+                need(a.jtype.is_none_or(|v| (0..=2).contains(&v)), &format!("curve {}: jtype must be 0, 1 or 2", n))?;
+                need(a.igrid.is_none_or(|v| (0..=3).contains(&v)), &format!("curve {}: igrid must be 0 to 3", n))?;
+                need(a.ileg.is_none_or(|v| (0..=2).contains(&v)), &format!("curve {}: ileg must be 0, 1 or 2", n))?;
+                text(&a.title1, "title1")?;
+                text(&a.title2, "title2")?;
+                text(&a.xlabel, "xlabel")?;
+                text(&a.ylabel, "ylabel")?;
+                text(&a.rlabel, "rlabel")?;
+                if let Some(r) = a.r {
+                    need(r[1] >= r[0], &format!("curve {}: the r axis must not decrease", n))?;
+                }
+                need(
+                    a.jtype.unwrap_or(0) != 0 || (a.r.is_none() && a.rlabel.is_empty()),
+                    &format!("curve {}: r and rlabel need jtype 1 or 2", n),
+                )?;
+                ileg = a.ileg.unwrap_or(0);
+                is3d = itype < 0;
+            } else {
+                need(!is3d, &format!("curve {}: a 3D plot has one curve (give new axes)", n))?;
+            }
+            need(is3d || c.view.is_none(), &format!("curve {}: view is for a 3D plot", n))?;
+            need(ileg != 0 || is3d || c.legend.is_empty(), &format!("curve {}: a legend needs ileg 1 or 2", n))?;
+            need(ileg == 2 || c.tag.is_none(), &format!("curve {}: a tag needs ileg 2", n))?;
+            text(&c.legend, "legend")?;
+            match &c.data {
+                PlotrData::Points(p) => {
+                    need(i > 0, "the first curve must not be points (as in NJOY2016)")?;
+                    need(!auto, &format!("curve {}: points must not come after an automatic curve (mt 0)", n))?;
+                    need(!is3d, &format!("curve {}: a 3D plot needs tape data", n))?;
+                    need((1..20000).contains(&p.len()), &format!("curve {}: 1 to 19999 points are needed", n))?;
+                    need(
+                        p.iter().all(|v| !(v[0] == -99.0 && v[1] == -99.0)),
+                        &format!("curve {}: the point (-99, -99) ends the data", n),
+                    )?;
+                    auto = false;
+                }
+                PlotrData::Tape { data, second } => {
+                    for d in std::iter::once(data).chain(second) {
+                        need(d.tape < ntapes, &format!("curve {}: no input tape {}", n, d.tape))?;
+                        need([1, 4, 5, 6].contains(&d.iverf), &format!("curve {}: iverf must be 1, 4, 5 or 6", n))?;
+                    }
+                    need(
+                        second.is_some() == data.needs_second(),
+                        &format!("curve {}: a second curve is given for percent difference and ratio plots only", n),
+                    )?;
+                    if let Some(s) = second {
+                        need(s.tape != data.tape, &format!("curve {}: the second curve must be on another tape", n))?;
+                    }
+                    auto = data.mt == 0;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The NJOY input card 8 of `d` (tapes on units 20, 21, ...).
+fn plotr_card8(d: &PlotrTapeData, tapes: &[&Tape]) -> String {
+    let u = unit(20 + d.tape as i32, tapes[d.tape].mode);
+    card(&[
+        int(d.iverf),
+        int(u),
+        int(d.mat),
+        int(d.mf),
+        int(d.mt),
+        opt_real(d.temperature),
+        d.nth.map(|v| v.to_string()),
+        d.ntp.map(|v| v.to_string()),
+        d.nkh.map(|v| v.to_string()),
+    ])
+}
+
+/// A text card: an empty text is a null card.
+fn text_card(s: &str) -> String {
+    if s.is_empty() {
+        "/\n".to_string()
+    } else {
+        format!("{}/\n", quoted(s))
+    }
+}
+
+/// An optional card of three or more reals.
+fn opt_reals(v: Option<&[f64]>) -> String {
+    v.map_or("/\n".to_string(), |v| card(&v.iter().map(|&x| Some(real(x))).collect::<Vec<_>>()))
+}
+
+/// Plot ENDF, PENDF and GENDF data (or data given here) as PLOTR does:
+/// returns the plot tape (text, for VIEWR). The input tapes (text or
+/// binary) are on units 20, 21, ..., the plot tape on the next unit.
+pub fn plotr(tapes: &[&Tape], o: &PlotrOpts, opts: &Options) -> Result<TapeOutput, NjoyError> {
+    if let Err(m) = o.check(tapes.len()) {
+        panic!("plotr: {}", m);
+    }
+    let nplt = 20 + tapes.len() as i32;
+    let mut cards = ints(&[nplt]);
+    let p = &o.page;
+    cards.push_str(&card(&[
+        p.lori.map(|v| v.to_string()),
+        p.istyle.map(|v| v.to_string()),
+        opt_real(p.size),
+        p.ipcol.map(|v| v.to_string()),
+    ]));
+    let (mut ileg, mut is3d) = (0, false);
+    for c in &o.curves {
+        let mut v = vec![int(c.iplot), c.iwcol.map(|v| v.to_string()), opt_real(c.factx), opt_real(c.facty)];
+        if let Some(w) = c.window {
+            v.extend(w.iter().map(|&x| Some(real(x))));
+        }
+        cards.push_str(&card(&v));
+        if let Some(a) = &c.axes {
+            cards.push_str(&text_card(&a.title1));
+            cards.push_str(&text_card(&a.title2));
+            cards.push_str(&card(&[
+                a.itype.map(|v| v.to_string()),
+                a.jtype.map(|v| v.to_string()),
+                a.igrid.map(|v| v.to_string()),
+                a.ileg.map(|v| v.to_string()),
+                opt_real(a.xtag),
+                opt_real(a.ytag),
+            ]));
+            cards.push_str(&opt_reals(a.x.as_ref().map(|x| &x[..])));
+            cards.push_str(&text_card(&a.xlabel));
+            cards.push_str(&opt_reals(a.y.as_ref().map(|x| &x[..])));
+            cards.push_str(&text_card(&a.ylabel));
+            if a.jtype.unwrap_or(0) != 0 {
+                cards.push_str(&opt_reals(a.r.as_ref().map(|x| &x[..])));
+                cards.push_str(&text_card(&a.rlabel));
+            }
+            ileg = a.ileg.unwrap_or(0);
+            is3d = a.itype.unwrap_or(4) < 0;
+        }
+        match &c.data {
+            PlotrData::Tape { data, second } => {
+                cards.push_str(&plotr_card8(data, tapes));
+                if let Some(s) = second {
+                    cards.push_str(&plotr_card8(s, tapes));
+                }
+            }
+            PlotrData::Points(_) => cards.push_str("0/\n"),
+        }
+        if is3d {
+            cards.push_str(&opt_reals(c.view.as_ref().map(|x| &x[..])));
+        } else {
+            cards.push_str(&card(&[
+                c.icon.map(|v| v.to_string()),
+                c.isym.map(|v| v.to_string()),
+                c.idash.map(|v| v.to_string()),
+                c.iccol.map(|v| v.to_string()),
+                c.ithick.map(|v| v.to_string()),
+                c.ishade.map(|v| v.to_string()),
+            ]));
+            if ileg != 0 {
+                cards.push_str(&text_card(&c.legend));
+            }
+            if ileg == 2 {
+                cards.push_str(&opt_reals(c.tag.as_ref().map(|x| &x[..])));
+            }
+        }
+        if let PlotrData::Points(pts) = &c.data {
+            cards.push_str("0/\n");
+            for pt in pts {
+                cards.push_str(&card(&pt.iter().map(|&x| Some(real(x))).collect::<Vec<_>>()));
+            }
+            cards.push_str("/\n");
+        }
+    }
+    cards.push_str("99/\n");
+    run("plotr", &cards, tapes, nplt, opts)
+}
+
+// ---------------------------------------------------------------------------
 // viewr
 
 /// Draw a plot tape (made by COVR, DTFR or PLOTR, or written by hand in the
