@@ -169,3 +169,6 @@ notes record what each step found.
 * The MCNPX thermal fix (`iopt=-7`) cannot run in NJOY2016: the zaid
   read (`f10.0`) of `  lwtr.100nt` stops (exit 2). A numeric name gives
   the class `n`, which has no fix routine. Rust does the same.
+* Results: 18 corpus cases (25_x, 49_1, 67_1 to 70_1, 74_1 and the `_a`
+  copies) and 15 hand cases (`hand3`: binary, emax, MCNPX, iprint 0,
+  nace 0, fixes with plots, suff and nxtra) are identical.
