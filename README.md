@@ -2,7 +2,7 @@
 
 A Rust port of the **MODER**, **RECONR**, **BROADR**, **HEATR**, **THERMR**,
 **UNRESR**, **GASPR**, **PURR**, **LEAPR**, **MIXR**, **RESXSR**, **DTFR**,
-**GAMINR**, **GROUPR**, **POWR**, **ERRORR** and **COVR** modules of [NJOY2016](https://github.com/njoy/NJOY2016) (commit `ab27c64`,
+**GAMINR**, **GROUPR**, **POWR**, **ERRORR**, **COVR** and **VIEWR** modules of [NJOY2016](https://github.com/njoy/NJOY2016) (commit `ab27c64`,
 version 2016.80), with a harness that checks them against the Fortran
 program byte for byte.
 
@@ -63,6 +63,10 @@ program byte for byte.
 * COVR reads an ERRORR covariance tape and makes plots of the
   correlation matrices and standard deviations (for VIEWR), or a
   condensed covariance library in the BOXER format.
+* VIEWR draws the plot files of ACER, PLOTR, COVR and DTFR (or plot
+  files written by hand) as PostScript: 2D plots (linear and log axes,
+  symbols, dash patterns, colours, shading, legends, tags, error bars,
+  alternate y axes) and 3D families of curves.
 
 ## Speed
 
@@ -396,6 +400,22 @@ to 90; records that go on over more than one `moreio` read; the
 "matrix not symmetric" messages; more plots than fit (`nfigmx`); the
 labels of some MF34 and MF35 reactions. COVR uses no worker threads.
 
+## Results: VIEWR
+
+| Check | Cases | Identical |
+| --- | --- | --- |
+| Every VIEWR run that `build_corpus.py` finds in the NJOY2016 test suite (45 tests: the plot files of ACER, PLOTR, COVR and DTFR, 2D and 3D) | 113 | **113** |
+| Variants: plot files written by hand (`tools/make_variants_viewr.py`): the four axis types with each grid option, given and automatic scales (fractions, scale factors, equal values, a large ratio, very small steps, short and wide log axes), all 25 symbols, the dash patterns and colours, gray shading, hatching and colour shading, legend blocks and tags, x and y error bars, alternate y axes, four windows on a page, rotation, page and window colours, portrait pages, the roman font, the text instructions (shifts, Greek, `E`, `L`, `H`, `O`, `F`, `M`), titles only, 12 pages; 3D plots with linear and log axes, a flipped box, grids, view points, a truncated curve; one error exit | 83 | **83** |
+
+Fortran line coverage of the 196 cases: `viewr.f90` 670 of 674 executable lines run (**99.4%**) and
+`graph.f90` 1,660 of 1,714 (**96.8%**). What is not run: the "data truncated" message (more
+than 500,000 values in one 3D plot), the 2D `ascalv` step of exactly 2,
+and in `graph.f90` the paths that VIEWR does not call (the border of
+`window`, `vect2`, `poly3`, some argument cases of `axis3` and `grid3`).
+VIEWR uses no worker threads. A VIEWR run keeps some state of the VIEWR
+run before it in the same deck (the dash pattern and line width), as in
+NJOY2016.
+
 ## Results: PURR
 
 | Check | Cases | Identical |
@@ -551,10 +571,11 @@ versions), which is why synthetic data was needed to test them at all.
 | `groupr.f90` (12,690 lines) | `src/rustjoy/groupr/` (`mod.rs`, `weight.rs`, `core.rs`, `mf6.rs`, `dist.rs`, `conver.rs`) and `src/rustjoy/groupr_tables.rs` (group structures and weight functions, made from the Fortran by a script) | all routines; the Madland-Nix spectrum (MF5 LF=12 in `anased`, which needs `e1` and `gami`) stops with a message |
 | `errorr.f90` (11,152 lines) | `src/rustjoy/errorr/` (`mod.rs`: main routine and input; `grid.rs`, `grpav.rs`, `gendf.rs`: groups, weights and cross sections; `covcal.rs`, `covout.rs`: MF31/MF33 and the output tape; `mf3435.rs`: MF34 and MF35; `mf32.rs`, `resfun.rs`, `rpxsamm.rs`: MF32) | all routines |
 | `covr.f90` (2,250 lines) | `src/rustjoy/covr.rs` | all routines |
+| `viewr.f90` (1,669 lines), `graph.f90` (2,899 lines) | `src/rustjoy/viewr.rs`, `src/rustjoy/graph.rs` (PostScript output, made from `graph.f90` with its font and colour tables) | all routines |
 | `powr.f90` (4,902 lines) | `src/rustjoy/powr/` (`mod.rs`: main routine and the fast library; `therm.rs`; `cpm.rs` and `cpm4.rs`: the CPM library) | all routines |
 | `mathm.f90` | `src/rustjoy/mathm.rs` | `erfc` with `csevl` and `initds` (SLATEC), `legndr` |
 | `endf.f90` (`skip6`, `intgio`) | `src/rustjoy/endf.rs` | added for HEATR and MODER |
-| `main.f90` | `src/rustjoy/main.rs`, `src/rustjoy/deck.rs` | banner and module loop (`moder`, `reconr`, `broadr`, `heatr`, `thermr`, `unresr`, `gaspr`, `purr`, `leapr`, `mixr`, `resxsr`, `dtfr`, `gaminr`, `groupr`, `powr`, `errorr`, `covr`) |
+| `main.f90` | `src/rustjoy/main.rs`, `src/rustjoy/deck.rs` | banner and module loop (`moder`, `reconr`, `broadr`, `heatr`, `thermr`, `unresr`, `gaspr`, `purr`, `leapr`, `mixr`, `resxsr`, `dtfr`, `gaminr`, `groupr`, `powr`, `errorr`, `covr`, `viewr`) |
 | — | `src/rustjoy/prefetch.rs` | worker threads for the parallel prefetch (no Fortran equivalent) |
 | gfortran runtime | `src/rustjoy/fio.rs`, `src/common/ffmt.rs`, `src/rustjoy/fmath.rs` | sequential units, formatted I/O, `__powidf2`, libm calls |
 | — | `src/rustjoy/tape.rs` | tapes in memory (`Tape`, `TapeStore`); `main.rs` reads and writes the `tapeNN` files |
@@ -618,7 +639,7 @@ print(pendf.listing)
 
 Functions: `to_binary`, `to_text`, `select_materials`, `reconr`,
 `broadr`, `unresr`, `heatr`, `gaspr`, `thermr`, `purr`, `leapr`, `mixr`,
-`resxsr`, `gaminr`, `groupr`, `dtfr`, `powr`, `errorr` and `covr` (see
+`resxsr`, `gaminr`, `groupr`, `dtfr`, `powr`, `errorr`, `covr` and `viewr` (see
 `python/rustjoy.pyi`). An
 error in a module raises `rustjoy.NjoyError` (with `module`, `message`,
 `exit_code`, `listing`, `terminal` and `tapes`). Tests:
@@ -751,6 +772,10 @@ runs thousands of cases made from the NJOY2016 test suite.
    **COVR corpus**: the same for every COVR call (27 cases), and
    `tools/make_variants_covr.py` adds 46 variants (MODER, RECONR,
    BROADR, sometimes GROUPR, and ERRORR by the Fortran, then COVR).
+   **VIEWR corpus**: the same for every VIEWR call (113 cases; the
+   modules before VIEWR, often ACER, by the Fortran), and
+   `tools/make_variants_viewr.py` adds 83 plot files written by hand
+   (VIEWR alone).
 5. **Comparison** (`tools/compare.py`): each case is run with the Fortran
    `njoy` and with `rustjoy` in separate directories. Every tape written,
    the listing `output`, standard output and the exit status are compared

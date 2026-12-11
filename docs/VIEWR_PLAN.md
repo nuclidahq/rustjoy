@@ -1,6 +1,6 @@
 # Plan: port VIEWR
 
-Status: steps 1 to 4 done (frame, PostScript core, 2D and 3D plots). Next: step 5 (variants, coverage, example).
+Status: steps 1 to 6 done.
 
 ## Goal
 
@@ -114,3 +114,31 @@ what each step found.
   and all tapes are the same as NJOY2016.
 * In `init3`, `u` and `v` have no initial value when `bx` is 0. The
   port uses 0 (the corpus has no such case).
+
+### Variants, example and coverage (step 5)
+
+* The corpus self-check of NJOY2016 against itself was stopped after 16
+  cases (all identical), because each case runs its full chain first
+  (about 2 minutes). The other 97 cases were compared with NJOY2016 and
+  rustjoy directly, in 4 parallel jobs.
+* Corpus: 113 of 113 cases are identical to NJOY2016.
+* `tools/make_variants_viewr.py` writes 83 plot files by hand
+  (`pre.input` does nothing); all 83 are identical to NJOY2016. A text
+  instruction ends at the next shift character, so `#M1<abc#M0<` and
+  not `#M1abc#M0`.
+* `examples/h2-viewr`: the two COVR plot files of `h2-covr`, drawn by
+  VIEWR. The second VIEWR run keeps the dash pattern of the first, so it
+  has no first `[] 0 setdash` line.
+* gcov line coverage of the corpus and the variants: `viewr.f90`
+  670 of 674 lines (99.4%), `graph.f90` 1660 of 1714 lines (96.8%). Not run: the `data truncated` message
+  (more than 500,000 values), the `ascalv` step of exactly 2 for a 2D
+  axis, the border of `window` (`ibord` is always 0), `vect2`, `poly3`,
+  and some argument cases of `axis3` and `grid3` that VIEWR does not use.
+
+### API and Python (step 6)
+
+* `api::viewr(plot, opts)` and `rustjoy.viewr(plot)`: the plot tape
+  (text) on unit 20, the PostScript tape on unit 21. A binary tape is
+  refused.
+* Each call starts as a new program; in a deck, a VIEWR run keeps the
+  dash pattern and line width of the run before it (`drawh` saves them).
