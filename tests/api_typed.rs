@@ -17,6 +17,9 @@
 //! * The `h2-covr` example as function calls gives the NJOY2016 reference
 //!   tapes; covr calls with more options give the same tapes as their
 //!   decks.
+//! * The `h2-viewr` example as function calls gives the NJOY2016 reference
+//!   tapes (the first VIEWR run); viewr on a plot file written by hand gives the same tape as
+//!   its deck.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -895,4 +898,76 @@ fn covr_options_same_as_deck() {
     let out = TapeOutput { tape: r.library.unwrap(), listing: r.listing, terminal: r.terminal };
     let cards = "-20 21/\n3 1/\n'h-2'/\n'covariances'/\n128 0 0 0/\n";
     check_same_as_deck("covr_library", &out, "tape21", "covr", cards, &[("tape20", &cov)]);
+}
+
+/// `examples/h2-viewr` as function calls gives the NJOY2016 tapes.
+#[test]
+fn h2_viewr_gives_the_reference_tapes() {
+    let o = opts();
+    let t21 = api::to_binary(&example_tape("h2-viewr", "tape20"), &o).unwrap().tape;
+    let r = ReconrOpts { label: "pendf for h-2 viewr example".into(), ..ReconrOpts::new(128, 0.01) };
+    let t22 = api::reconr(&t21, &r, &o).unwrap().tape;
+    let t23 = api::broadr(&t21, &t22, &BroadrOpts::new(128, &[300.0], 0.01), &o).unwrap().tape;
+    let e = ErrorrOpts { mat: 128, ign: 3, output: Mode::Text, ..Default::default() };
+    let pendf = ErrorrTapes { endf: &t21, pendf: Some(&t23), gendf: None, covariances: None };
+    let t24 = api::errorr(&pendf, &e, &o).unwrap().tape;
+    let c = CovrOpts {
+        cases: vec![(128, 1, 128, 1), (128, 2, 128, 2), (128, 2, 128, 102)],
+        icolor: 1,
+        ..Default::default()
+    };
+    let t35 = api::covr(&t24, &c, &o).unwrap().plot.unwrap();
+    let c = CovrOpts {
+        cases: vec![(128, 0, 0, 0)],
+        icolor: 2,
+        levels: vec![0.05, 0.3, 0.7, 1.0],
+        epmin: 1e3,
+        ..Default::default()
+    };
+    let t36 = api::covr(&t24, &c, &o).unwrap().plot.unwrap();
+    let t37 = api::viewr(&t35, &o).unwrap();
+    assert!(String::from_utf8_lossy(&t37.listing).contains("viewr"));
+    check_reference("h2-viewr", &[("tape35", &t35), ("tape36", &t36), ("tape37", &t37.tape)]);
+    // tape38 is the second VIEWR run of the deck, which keeps the dash
+    // pattern of the first run; a function call starts new, so it is
+    // checked against a deck with one VIEWR run
+    let t38 = api::viewr(&t36, &o).unwrap();
+    check_same_as_deck("viewr_h2", &t38, "tape21", "viewr", "20 21/\n", &[("tape20", &t36)]);
+}
+
+/// viewr on a plot file written by hand (a 2D plot with a legend and a 3D
+/// plot) gives the same tape as its deck.
+#[test]
+fn viewr_same_as_deck() {
+    let o = opts();
+    let mut s = String::from(" 1 2 .30 0/\n 1/\n 'two curves'/\n /\n 4 0 2 1/\n /\n '<e>nergy'/\n /\n");
+    s.push_str(" '[s]'/\n 0/\n 2 15 0 1 1 0/\n 'first'/\n 0/\n");
+    for i in 0..20 {
+        let x = 10f64.powf(i as f64 / 4.0);
+        s.push_str(&format!(" {:e} {:e}/\n", x, 2.0 + (i as f64).sin()));
+    }
+    s.push_str(" /\n 2/\n 0/\n 0 0 1 3 2 0/\n 'second'/\n 0/\n");
+    for i in 0..20 {
+        let x = 10f64.powf(i as f64 / 4.0);
+        s.push_str(&format!(" {:e} {:e}/\n", x, 4.0 + (i as f64).cos()));
+    }
+    s.push_str(" /\n 1/\n 'a 3d plot'/\n /\n -1 1 1 0/\n /\n 'x'/\n /\n 'y'/\n /\n 'z'/\n 0/\n /\n 1/\n");
+    for j in 0..4 {
+        s.push_str(&format!(" {}/\n", j + 1));
+        for i in 0..10 {
+            s.push_str(&format!(" {} {:e}/\n", i, 1.0 + ((i + j) as f64).sin() / 2.0));
+        }
+        s.push_str(" /\n");
+    }
+    s.push_str(" /\n 99/\n");
+    let plot = Tape::from_bytes(Mode::Text, s.as_bytes());
+    let out = api::viewr(&plot, &o).unwrap();
+    assert!(out.tape.to_bytes().starts_with(b"%!PS"));
+    check_same_as_deck("viewr", &out, "tape21", "viewr", "20 21/\n", &[("tape20", &plot)]);
+}
+
+#[test]
+#[should_panic(expected = "viewr: the plot tape must be text")]
+fn viewr_needs_a_text_tape() {
+    let _ = api::viewr(&Tape::new(Mode::Binary), &opts());
 }

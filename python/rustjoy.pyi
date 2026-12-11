@@ -463,3 +463,6 @@ def covr(
     characters) returns the covariance library (text). Else returns the
     plot tape for viewr (text), or None with plot=False; levels are the
     correlation bounds for icolor=2 (1 to 9 values that increase)."""
+def viewr(plot: Tape, *, threads: Optional[int] = None) -> Tape:
+    """plot: a plot tape (text) from covr or dtfr, or written by hand in
+    the viewr plot-file format. Returns the PostScript tape (text)."""

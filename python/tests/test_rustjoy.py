@@ -15,6 +15,9 @@
 * The h2-covr example as function calls gives the NJOY2016 reference
   tapes (Linux x86-64 only); covr with more options, and its argument
   checks.
+* The h2-viewr example as function calls gives the NJOY2016 reference
+  tapes (Linux x86-64 only, the first viewr run); viewr on a plot file
+  written by hand, and its argument check.
 """
 
 import hashlib
@@ -439,3 +442,24 @@ def test_h2_covr():
                 dict(cases=[(128,)], library=True, hlibid="toolong")):
         with pytest.raises((ValueError, TypeError)):
             rustjoy.covr(t24, **bad)
+
+
+def test_h2_viewr():
+    t21 = rustjoy.to_binary(example("h2-viewr"))
+    t22 = rustjoy.reconr(t21, mat=128, err=0.01, label="pendf for h-2 viewr example")
+    t23 = rustjoy.broadr(t21, t22, mat=128, temperatures=[300], errthn=0.01)
+    t24 = rustjoy.errorr(t21, t23, mat=128, ign=3, output="text")
+    t35 = rustjoy.covr(t24, cases=[(128, 1, 128, 1), (128, 2, 128, 2), (128, 2, 128, 102)], icolor=1)
+    t37 = rustjoy.viewr(t35)
+    assert t37.mode == "text" and "viewr" in t37.listing
+    assert t37.to_bytes().startswith(b"%!PS")
+    if LINUX_X86_64:
+        check_reference("h2-viewr", {"tape35": t35, "tape37": t37})
+    # a plot file written by hand: one 2D curve with symbols
+    pts = "".join(" %g %g/\n" % (10 ** (i / 4), 2 + i % 3) for i in range(12))
+    text = " 1 2 .3 0/\n 1/\n 'hand'/\n /\n 4 0 2 0/\n /\n 'x'/\n /\n 'y'/\n 0/\n 1 5 0 2 1 0/\n 0/\n"
+    plot = rustjoy.Tape.from_bytes((text + pts + " /\n 99/\n").encode(), "text")
+    ps = rustjoy.viewr(plot)
+    assert b"%%EOF" in ps.to_bytes()
+    with pytest.raises((ValueError, TypeError)):
+        rustjoy.viewr(rustjoy.to_binary(t24))

@@ -1692,6 +1692,22 @@ pub fn covr(covariances: &Tape, o: &CovrOpts, opts: &Options) -> Result<CovrOutp
     Ok(CovrOutput { library, plot, listing: r.listing, terminal: r.terminal })
 }
 
+// ---------------------------------------------------------------------------
+// viewr
+
+/// Draw a plot tape (made by COVR, DTFR or PLOTR, or written by hand in the
+/// VIEWR plot-file format) as PostScript. The plot tape is on unit 20, the
+/// PostScript tape on unit 21. The plot tape must be text.
+///
+/// Each call starts as a new program. In a deck, a VIEWR run keeps some
+/// state of the VIEWR run before it (as in NJOY2016: the last dash pattern
+/// and line width), so its PostScript can differ by a `setdash` or
+/// `setlinewidth` line.
+pub fn viewr(plot: &Tape, opts: &Options) -> Result<TapeOutput, NjoyError> {
+    assert!(plot.mode == Mode::Text, "viewr: the plot tape must be text");
+    run("viewr", &ints(&[20, 21]), &[plot], 21, opts)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

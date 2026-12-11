@@ -1139,6 +1139,23 @@ fn covr(
 }
 
 // ---------------------------------------------------------------------------
+// viewr
+
+/// Draw a plot tape (from covr or dtfr, or written by hand in the viewr
+/// plot-file format) as PostScript. The plot tape must be text. Returns the
+/// PostScript tape (text).
+#[pyfunction]
+#[pyo3(signature = (plot, *, threads=None))]
+fn viewr(py: Python<'_>, plot: &Bound<'_, Tape>, threads: Option<usize>) -> PyResult<Tape> {
+    let t = get(plot);
+    if t.mode != Mode::Text {
+        return Err(PyValueError::new_err("viewr: the plot tape must be text"));
+    }
+    let o = options(threads)?;
+    run(py, || api::viewr(&t, &o)).map(Tape::from_output)
+}
+
+// ---------------------------------------------------------------------------
 
 #[pymodule]
 fn rustjoy(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -1163,6 +1180,7 @@ fn rustjoy(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(powr, m)?)?;
     m.add_function(wrap_pyfunction!(errorr, m)?)?;
     m.add_function(wrap_pyfunction!(covr, m)?)?;
+    m.add_function(wrap_pyfunction!(viewr, m)?)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     Ok(())
 }
