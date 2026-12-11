@@ -883,3 +883,83 @@ fn fi2(aa: f64) -> f64 {
         ((exp(aa) + exp(-aa)) / aa) - ((exp(aa) - exp(-aa)) / (aa * aa))
     }
 }
+
+/// The format `(<lead>x,'<label>',<pad>x,1p,<n1>e<w1>.<d1>/(12x,7e14.6))`
+/// with the values `vals`. With no values, only the label is written;
+/// with exactly `n1` values, an empty line follows (the `/` ends the
+/// record before the group finds no data).
+pub fn vlines(lead: usize, label: &str, pad: usize, n1: usize, w1: usize, d1: usize, vals: &[f64]) -> String {
+    let mut s = format!("{}{}", " ".repeat(lead), label);
+    if vals.is_empty() {
+        return s;
+    }
+    s.push_str(&" ".repeat(pad));
+    for v in vals.iter().take(n1) {
+        s.push_str(&ffmt::e1p(*v, w1, d1));
+    }
+    if vals.len() >= n1 {
+        s.push('\n');
+        let rest = &vals[n1..];
+        for (k, ch) in rest.chunks(7).enumerate() {
+            if k > 0 {
+                s.push('\n');
+            }
+            s.push_str(&" ".repeat(12));
+            for v in ch {
+                s.push_str(&ffmt::e1p(*v, 14, 6));
+            }
+        }
+    }
+    s
+}
+
+/// The format `(<lead>x,'<label>',20i5)` (the label is written again on
+/// each new line after 20 values).
+pub fn ilines(lead: usize, label: &str, vals: &[i32]) -> String {
+    let mut s = String::new();
+    for (k, ch) in vals.chunks(20).enumerate() {
+        if k > 0 {
+            s.push('\n');
+        }
+        s.push_str(&" ".repeat(lead));
+        s.push_str(label);
+        for v in ch {
+            s.push_str(&ffmt::i(*v, 5));
+        }
+    }
+    s
+}
+
+/// The repeat group `(1x,1p,<per>e14.6)` after a `/`: lines of `per`
+/// values; with no values, one empty line (the empty string).
+pub fn rows(per: usize, vals: &[f64]) -> String {
+    let mut s = String::new();
+    for (k, ch) in vals.chunks(per).enumerate() {
+        if k > 0 {
+            s.push('\n');
+        }
+        s.push(' ');
+        for v in ch {
+            s.push_str(&ffmt::e1p(*v, 14, 6));
+        }
+    }
+    s
+}
+
+/// The reaction name of `mtname` with the second character set to the
+/// incident particle (`name(2:2)` in `aceprt` and the plots).
+pub fn ptitle(iverf: i32, mt: i32, izai: i32) -> String {
+    let mut b = fix(&mtname(iverf, mt, izai), 10).into_bytes();
+    if b[0] == b'(' {
+        match izai {
+            0 => b[1] = b'g',
+            1001 => b[1] = b'p',
+            1002 => b[1] = b'd',
+            1003 => b[1] = b't',
+            2003 => b[1] = b's',
+            2004 => b[1] = b'a',
+            _ => {}
+        }
+    }
+    String::from_utf8_lossy(&b).into_owned()
+}

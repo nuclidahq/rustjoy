@@ -8,8 +8,9 @@
 //! routines (which keep their values from one ACER run to the next, as
 //! in the Fortran), are the fields of `Acer`.
 //!
-//! Status (see `docs/ACER_PLAN.md`): steps 1 (frame and dosimetry) and
-//! 2 (photoatomic).
+//! Status (see `docs/ACER_PLAN.md`): steps 1 (frame and dosimetry), 2
+//! (photoatomic), 3 (thermal), 4 (photonuclear) and 5 (fast data:
+//! print, output, fix and plots).
 
 #![allow(clippy::too_many_lines)]
 #![allow(clippy::collapsible_if)]
@@ -19,6 +20,8 @@
 
 pub mod acecm;
 mod acedo;
+mod acefc;
+mod acefp;
 mod acepa;
 mod acepn;
 mod aceth;
@@ -87,6 +90,7 @@ pub struct Acer {
     dos: acedo::Dos,
     pho: acepa::Pho,
     phn: acepn::Phn,
+    fc: acefc::Fc,
     th: aceth::Th,
 }
 
@@ -103,7 +107,7 @@ fn li(label: &str, v: i32) -> String {
 
 impl Acer {
     pub fn new() -> Acer {
-        Acer { hk: " ".repeat(70), typen: acecm::Typen::default(), dos: acedo::Dos::new(), pho: acepa::Pho::new(), phn: acepn::Phn::new(), th: aceth::Th::new() }
+        Acer { hk: " ".repeat(70), typen: acecm::Typen::default(), dos: acedo::Dos::new(), pho: acepa::Pho::new(), phn: acepn::Phn::new(), fc: acefc::Fc::new(), th: aceth::Th::new() }
     }
 
     /// `acer`: the module.
@@ -387,7 +391,9 @@ impl Acer {
                 }
                 //--call the appropriate fix routine for this file type
                 match ht.chars().next().unwrap_or(' ') {
-                    'c' | 'h' | 'o' | 'r' | 's' | 'a' => not_yet("fast fix (acefix)"),
+                    'c' | 'h' | 'o' | 'r' | 's' | 'a' => self.acefix(
+                        c, &mut xss, npend, itype, nace, ndir, iprint, ngend, suff, nxtra, &mut izn, &mut awn, mcnpx,
+                    ),
                     't' => self.thrfix(
                         c, &mut xss, itype, npend, nace, ndir, iprint, ngend, mcnpx, suff, nxtra, &mut izn, &mut awn,
                     ),

@@ -1,6 +1,6 @@
 # Plan: port ACER
 
-Status: steps 1 to 4 done; step 5 next.
+Status: steps 1 to 5 done; step 6 next.
 
 ## Goal
 
@@ -192,3 +192,24 @@ notes record what each step found.
   and the `_a` copies) and 7 hand cases (`hand4`: type 2, MCNPX build
   and fix, `nxtra`, fix with no plot unit, fix with plots and
   iprint 1) are identical.
+
+### Step 5 (fast data: print, output and fix)
+
+* `acefc.rs`: `acefix`, `aceout`, `change`, `consis` and `aceprt` (with
+  `acepdd`, `aceppp`, `acepcp`). `acefp.rs`: `aplots` and the `aplo*`
+  routines (`aplotr`, `aplopf`, `aplof4`, `aplonu`, `aplodd`,
+  `aplodn`, `aplopp`, `aploxp`) and `getl7`.
+* `aceprt` moves the module pointers down by one for `acepdd` and
+  `aceppp`, then back up for `acepcp`, as in the Fortran.
+* Fortran bugs that are kept: the cumulative `test=test+test/1000` and
+  `ppl=xss(1+n+loci)` (`n` is the reaction index) in the law 4 part of
+  `aplodd`; `j.lt.nd` in the `aplopp` photon plots; the 14 MeV part of
+  `aplopp` does not skip the interpolation table of the yield; `aplodn`
+  changes the module variable `nr`; the s2/s1 mix-up in the UR total
+  plot; the x label `<e>nergy (<m>e>v>)` of `aplopf`.
+* Character widths: `name` is `character(10)` (trailing blanks are
+  written); the `energy` header of the bin tables writes a
+  `character(6)` blank with `a4`.
+* Results: all 83 fast fix cases (`iopt=7`, with the `_a` copies) are
+  identical, with the listing and the plot tape. The corpus runs every
+  plot routine except `aplopf` (no fast fix case has MT 20, 21 or 38).
