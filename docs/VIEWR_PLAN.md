@@ -1,6 +1,6 @@
 # Plan: port VIEWR
 
-Status: step 1 in progress (frame done; the corpus self-check is not finished).
+Status: steps 1 to 3 done (frame, PostScript core, 2D plots). Next: step 4 (3D plots).
 
 ## Goal
 
@@ -91,3 +91,18 @@ what each step found.
 * `nform` and `n` are locals of `viewr` without an initial value. A
   plot with `itype` 0 does not read `nform`, so the first plot of a run
   with `itype` 0 uses a stack value in the Fortran. The port uses 0.
+
+### PostScript core and 2D plots (steps 2 and 3)
+
+* `graph.rs` has the PostScript core of `graph.f90` (page, window,
+  vectors, polygons, text, fonts, colours, clipping) and the 2D routines
+  (`init2`, `axis2`/`axis3`, `grid2`/`grid3`, `curv2`, `dsym`,
+  `circle`). `viewr.rs` has `set2d`, `erbar`, `legndb`, `tagit` and
+  `ascalv`.
+* On the 14 cases that the NJOY2016 self-check has finished so far, the
+  listing is the same in all 14, and the PostScript tape is the same in
+  10. In the other 4 (03_1, 06_1, 13_1, 14_1) all 2D pages are the
+  same; the tape stops at the first 3D page (step 4).
+* `stripv` in `axis3` works on the 20-character number buffer in place
+  and does not blank the tail, because `text3` reads one character past
+  the end of the string.

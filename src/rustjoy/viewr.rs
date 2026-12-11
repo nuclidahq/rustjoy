@@ -18,6 +18,7 @@
 use crate::endf::Ctx;
 use crate::ffmt;
 use crate::fio::{Kind, ListInput, Val};
+use crate::fmath::{int, log10, powi};
 use crate::graph::Graph;
 
 const MMAX: usize = 20000;
@@ -127,6 +128,12 @@ pub struct Viewr {
     yv: f64,
     zv: f64,
 
+    /// `itic` of `set2d` (saved).
+    itic: i32,
+    /// `x` and `y` of `legndb` (saved).
+    lgx: f64,
+    lgy: f64,
+
     /// The local array `aa` of `viewr` (1-based); `x`, `y`, `b`, `dxm`,
     /// `dxp`, `dym` and `dyp` share its storage.
     aa: Vec<f64>,
@@ -202,6 +209,9 @@ impl Viewr {
             xv: 0.0,
             yv: 0.0,
             zv: 0.0,
+            itic: 0,
+            lgx: 0.0,
+            lgy: 0.0,
             aa: vec![0.0; MAXAA + 1],
         }
     }
@@ -576,14 +586,444 @@ impl Viewr {
         c.io.so(&format!(" {}", "*".repeat(77)));
     }
 
-    /// Draw a 2D plot (`set2d`): not ported yet (step 3).
-    fn set2d(&mut self, _c: &mut Ctx, _iplot: i32, _n: usize, _ierrb: i32) {}
+    /// Set up 2D multi-curve plots (`set2d`). The data are in `aa`.
+    fn set2d(&mut self, c: &mut Ctx, iplot: i32, n: usize, ierrb: i32) {
+        let shade = 0.99f64;
+        let bard = 0.03f64;
+        let small = 1.0e-15f64;
+        let twenty = 20e6f64;
+        let grace = 0.0f64;
+        let zero = 0.0f64;
+        let one = 1.0f64;
+        let ten = 10.0f64;
+        let sl = |o: usize| -> Vec<f64> { self.aa[o + 1..=o + n.max(1)].to_vec() };
+        let x = sl(0);
+        let y = sl(MMAX);
+        let dxm = sl(3 * MMAX);
+        let dxp = sl(4 * MMAX);
+        let dym = sl(5 * MMAX);
+        let dyp = sl(6 * MMAX);
+        let wt = self.wline;
+
+        //--initial settings
+        if iplot == 1 {
+            if self.csize > zero {
+                self.hlab = self.csize;
+            }
+            if self.csize < zero {
+                self.hlab = -self.csize * self.wh;
+            }
+            self.hleg = 2.0 * self.hlab / 3.0;
+            self.g.initp(c, self.lori, self.xpage, self.ypage, self.istyle, self.hlab, self.wline, 0, self.ipcol);
+        }
+
+        //--set up subplot area for current axes
+        if iplot.abs() == 1 {
+            let (t1, t2) = (self.t1.clone(), self.t2.clone());
+            self.g.window(c, self.xll, self.yll, self.ww, self.wh, self.wr, t1.as_bytes(), self.n1, t2.as_bytes(), self.n2, 0);
+            if self.itype == 0 {
+                return;
+            }
+            let (_xpos, _ypos, xg, yg) = self.g.init2(c, self.jtype, self.iwcol);
+            self.xg = xg;
+            self.yg = yg;
+        }
+
+        //--set up regular axes or alternate y scale
+        if iplot <= 1 {
+            if iplot < -1 {
+                self.ymin = self.zmin;
+                self.ymax = self.zmax;
+                self.ystp = self.zstp;
+            }
+
+            //--check for automatic scaling
+            let mut xstep = self.xstp;
+            let mut ystep = self.ystp;
+            if self.xstp == zero || self.ystp == zero {
+                if self.xstp == zero {
+                    self.xmin = x[0];
+                    self.xmax = x[0];
+                }
+                if self.ystp == zero || iplot >= -1 {
+                    if self.ystp == zero {
+                        self.ymax = y[0];
+                        self.ymin = y[0];
+                    }
+                    for i in 2..=n {
+                        if self.xstp == zero && iplot >= -1 {
+                            if x[i - 1] < self.xmin {
+                                self.xmin = x[i - 1];
+                            }
+                            if x[i - 1] > self.xmax {
+                                self.xmax = x[i - 1];
+                            }
+                        }
+                        if self.ystp == zero {
+                            if y[i - 1] < self.ymin && y[i - 1] != small {
+                                self.ymin = y[i - 1];
+                            }
+                            if y[i - 1] > self.ymax {
+                                self.ymax = y[i - 1];
+                            }
+                        }
+                    }
+
+                    //--choose limits and step sizes for linear axes, if any
+                    if self.itype <= 2 && iplot >= -1 && self.xstp == zero {
+                        let major = ascalv(4, &mut self.xmin, &mut self.xmax);
+                        xstep = (self.xmax - self.xmin) / major as f64;
+                    }
+                    if (iplot < -1 || self.itype == 1 || self.itype == 3)
+                        && (iplot >= -1 || self.jtype == 1)
+                        && self.ystp == zero
+                    {
+                        let major = ascalv(4, &mut self.ymin, &mut self.ymax);
+                        ystep = (self.ymax - self.ymin) / major as f64;
+                    }
+                }
+            }
+
+            //--adjust limits for log scales
+            if iplot >= -1 && self.itype >= 3 && self.xstp == zero {
+                let top = log10(self.xmax);
+                if self.xmax != twenty {
+                    if top >= zero {
+                        self.xmax = powi(ten, int(top + shade));
+                    }
+                    if top < zero {
+                        self.xmax = powi(ten, int(top));
+                    }
+                }
+                let xlft = log10(self.xmin);
+                let ixlft = int(xlft);
+                if xlft > zero {
+                    self.xmin = powi(ten, ixlft);
+                }
+                if xlft < zero {
+                    self.xmin = powi(ten, ixlft - 1);
+                }
+                if self.xmax / self.xmin > powi(ten, 13) {
+                    self.xmin = powi(ten, int(top - 13.0));
+                }
+            }
+            if (iplot < -1 || self.itype == 2 || self.itype == 4)
+                && (iplot >= -1 || self.jtype == 2)
+                && self.ystp == zero
+            {
+                let top = log10(self.ymax);
+                if top >= zero {
+                    self.ymax = powi(ten, int(top + shade));
+                }
+                if top < zero {
+                    self.ymax = powi(ten, int(top));
+                }
+                let bot = log10(self.ymin);
+                let ibot = int(bot);
+                if bot > zero {
+                    self.ymin = powi(ten, ibot);
+                }
+                if bot < zero {
+                    self.ymin = powi(ten, ibot - 1);
+                }
+                if self.ymax / self.ymin > powi(ten, 8) {
+                    self.ymin = powi(ten, int(top - 8.0));
+                }
+            }
+
+            //--set up the axes and grid
+            let (xg, yg) = (self.xg, self.yg);
+            let (xmin, xmax, ymin, ymax) = (self.xmin, self.xmax, self.ymin, self.ymax);
+            if iplot >= -1 {
+                self.itic = 0;
+                if self.igrid == 2 {
+                    self.itic = -1;
+                }
+                if self.igrid == 3 {
+                    self.itic = 1;
+                }
+                let itic = self.itic;
+                let mut xop = xstep;
+                let mut yop = ystep;
+                if self.itype == 3 || self.itype == 4 {
+                    xop = 0.0;
+                }
+                if self.itype == 2 || self.itype == 4 {
+                    yop = 0.0;
+                }
+                let (xl, yl) = (self.xl.clone(), self.yl.clone());
+                let (nx, ny) = (self.nx as i32, self.ny as i32);
+                self.g.axis2(c, xmin, xmax, xop, xl.as_bytes(), -nx, itic, 0, xg, zero, zero, one, zero, zero, one, 0);
+                self.g.axis2(c, xmin, xmax, xop, b" ", 0, -itic, 0, xg, zero, yg, one, zero, zero, one, 0);
+                self.g.axis2(c, ymin, ymax, yop, yl.as_bytes(), ny, -itic, 0, yg, zero, zero, zero, one, -one, zero, 1);
+                self.g.axis2(c, ymin, ymax, yop, b" ", 0, itic, 0, yg, xg, zero, zero, one, -one, zero, 1);
+                if self.igrid == 1 {
+                    self.g.grid2(c, 1, 1);
+                }
+            } else {
+                //--alternate y axis
+                let itic = self.itic;
+                let rstep = ystep;
+                let mut rop = rstep;
+                if self.jtype == 2 {
+                    rop = 0.0;
+                }
+                let rl = self.rl.clone();
+                let nr = self.nr as i32;
+                self.g.axis2(c, ymin, ymax, rop, rl.as_bytes(), -nr, -itic, 0, yg, xg, zero, zero, one, -one, zero, 1);
+                self.g.axis2(c, ymin, ymax, rop, b" ", 0, itic, 0, yg, zero, zero, zero, one, -one, zero, 1);
+            }
+
+            //--locate legend block, if any
+            if self.ileg == 1 {
+                if self.xtag == zero && self.ytag == zero {
+                    self.xpt = self.g.xscale(self.xmin) + self.hleg;
+                    self.ypt = self.g.yscale(self.ymax) - 3.0 * self.hleg / 2.0;
+                } else {
+                    self.xpt = self.g.xscale(self.xtag);
+                    self.ypt = self.g.yscale(self.ytag);
+                }
+            }
+        }
+
+        //--draw the curves on the new or existing frame
+        //--using a clipping path just outside of the frame.
+        self.g.frame2(c, self.xg, self.yg, grace, self.iccol);
+        let bar = bard;
+        if ierrb > 0 {
+            self.erbar(c, &x, &y, n, &dxm, &dxp, &dym, &dyp, ierrb, bar);
+        }
+        let w = self.ithick as f64 * wt;
+        let ssym = 3.0 * self.hleg / 10.0;
+        self.g.curv2(c, &x, &y, n, self.idash, w, self.icon, self.isym, ssym, self.ishade);
+
+        //--add curves tags or legend lines
+        if self.ileg == 1 {
+            self.legndb(c, iplot);
+        }
+        if self.ileg == 2 {
+            self.tagit(c, &x, &y, n, self.itype);
+        }
+
+        //--finished with this call to setup
+        self.g.endfr(c);
+    }
+
+    /// Draw error bars (`erbar`).
+    fn erbar(&mut self, c: &mut Ctx, xx: &[f64], yy: &[f64], n: usize, dxm: &[f64], dxp: &[f64], dym: &[f64], dyp: &[f64], ixy: i32, w: f64) {
+        let capd = 0.02f64;
+        let zero = 0.0f64;
+        let wt = self.wline;
+        let mut wd = w;
+        if wd == zero {
+            wd = capd;
+        }
+        for np in 0..n {
+            let xn = self.g.xscale(xx[np]);
+            let yn = self.g.yscale(yy[np]);
+            if ixy > 1 && (dxm[np] != zero || dxp[np] != zero) {
+                let x1 = self.g.xscale(xx[np] - dxm[np]);
+                let x2 = self.g.xscale(xx[np] + dxp[np]);
+                self.g.vect3(c, x1, yn, zero, x2, yn, zero, wt, 0);
+                self.g.vect3(c, x1, yn + wd, zero, x1, yn - wd, zero, wt, 0);
+                self.g.vect3(c, x2, yn + wd, zero, x2, yn - wd, zero, wt, 0);
+            }
+            if ixy != 0
+                && ixy != 2
+                && xx[np] >= self.xmin
+                && xx[np] <= self.xmax
+                && yy[np] >= self.ymin
+                && yy[np] <= self.ymax
+                && (dym[np] != zero || dyp[np] != zero)
+            {
+                let y1 = self.g.yscale(yy[np] - dym[np]);
+                let y2 = self.g.yscale(yy[np] + dyp[np]);
+                self.g.vect3(c, xn, y1, zero, xn, y2, zero, wt, 0);
+                self.g.vect3(c, xn - wd, y1, zero, xn + wd, y1, zero, wt, 0);
+                self.g.vect3(c, xn - wd, y2, zero, xn + wd, y2, zero, wt, 0);
+            }
+        }
+    }
+
+    /// Add a line to the legend block (`legndb`).
+    fn legndb(&mut self, c: &mut Ctx, iplot: i32) {
+        let wd = 0.005f64;
+        let zero = 0.0f64;
+        let one = 1.0f64;
+        let backgr = 1.0f64;
+        let wt = self.wline;
+        let hleg = self.hleg;
+        let aleg = self.aleg.clone();
+        let al = aleg.as_bytes();
+        let box5 = |xta: f64, yta: f64, wleg: f64, lo: f64, hi: f64| -> ([f64; 5], [f64; 5]) {
+            let x1 = xta - 2.0 * hleg / 10.0;
+            let x2 = xta + wleg + 7.0 * one / 10.0 + 4.0 * hleg / 10.0;
+            let y1 = yta - lo * hleg / 10.0;
+            let y2 = yta - hi * hleg / 10.0;
+            ([x1, x2, x2, x1, x1], [y1, y1, y2, y2, y1])
+        };
+        if iplot.abs() == 1 {
+            self.lgx = self.xpt;
+            self.lgy = self.ypt;
+            let (xta, yta) = self.g.trans3(self.lgx, self.lgy, zero);
+            let wleg = self.g.txtlen(al, self.nleg, self.istyle, hleg);
+            let (xb, yb) = box5(xta, yta, wleg, 3.0, 0.0);
+            self.g.poly2(c, &xb, &yb, 5, -wd, backgr);
+        }
+        let (x, y) = (self.lgx, self.lgy);
+        let xc = [self.g.xinvrs(x), self.g.xinvrs(x + 5.0 * one / 10.0)];
+        let yc = [self.g.yinvrs(y - 7.0 * hleg / 10.0), self.g.yinvrs(y - 7.0 * hleg / 10.0)];
+        let (xta, yta) = self.g.trans3(x, y, zero);
+        let wleg = self.g.txtlen(al, self.nleg, self.istyle, hleg);
+        let (xb, yb) = box5(xta, yta, wleg, 14.0, 3.0);
+        self.g.poly2(c, &xb, &yb, 5, -wd, backgr);
+        let w = self.ithick as f64 * wt;
+        if self.icon >= 0 {
+            self.g.curv2(c, &xc, &yc, 2, self.idash, w, 0, 0, zero, 0);
+        }
+        let ssym = 3.0 * hleg / 10.0;
+        let (u, v) = self.g.trans3(x + one / 4.0, y - 7.0 * hleg / 10.0, zero);
+        if self.icon != 0 {
+            self.g.dsym(c, u, v, self.isym, ssym);
+        }
+        self.g.text3(c, al, self.nleg, self.istyle, hleg, x + 7.0 * one / 10.0, y - 11.0 * hleg / 10.0, zero, one, zero, zero, zero, one, zero);
+        self.lgy = y - 11.0 * hleg / 10.0;
+    }
+
+    /// Add a tag to a curve (`tagit`).
+    fn tagit(&mut self, c: &mut Ctx, x: &[f64], y: &[f64], n: usize, it: i32) {
+        let wd = 0.005f64;
+        let ivec = 1021;
+        let zero = 0.0f64;
+        let one = 1.0f64;
+        let wt = self.wline;
+        let backgr = 0.0f64;
+        let hleg = self.hleg;
+        let mut ypoint = 0.0f64;
+        if self.xpoint > zero {
+            let mut j = 1usize;
+            while x[j - 1] < self.xpoint && j < n {
+                j += 1;
+            }
+            if j == 1 {
+                j = 2;
+            }
+            let jt = it + 1;
+            c.terp1(x[j - 2], y[j - 2], x[j - 1], y[j - 1], self.xpoint, &mut ypoint, jt);
+        }
+        let xtp = self.g.xscale(self.xtag);
+        let ytp = self.g.yscale(self.ytag);
+        let (xta, yta) = self.g.trans3(xtp, ytp, zero);
+        let aleg = self.aleg.clone();
+        let al = aleg.as_bytes();
+        let wleg = self.g.txtlen(al, self.nleg, self.istyle, hleg);
+        let x1 = xta - 2.0 * hleg / 10.0;
+        let x2 = xta + wleg + 4.0 * hleg / 10.0;
+        let y1 = yta - 2.0 * hleg / 10.0;
+        let y2 = yta + 12.0 * hleg / 10.0;
+        let xb = [x1, x2, x2, x1, x1];
+        let yb = [y1, y1, y2, y2, y1];
+        self.g.poly2(c, &xb, &yb, 5, -wd, backgr);
+        self.g.text3(c, al, self.nleg, self.istyle, hleg, xtp, ytp, zero, one, zero, zero, zero, one, zero);
+        if self.xpoint <= zero {
+            return;
+        }
+        let xpp = self.g.xscale(self.xpoint);
+        let ypp = self.g.yscale(ypoint);
+        let xxx = xtp - hleg / 2.0;
+        let yyy = ytp + hleg / 2.0;
+        self.g.vect3(c, xxx, yyy, zero, xpp, ypp, zero, wt, ivec);
+    }
 
     /// Draw a 3D plot (`set3d`): not ported yet (step 4).
     fn set3d(&mut self, _c: &mut Ctx, _iplot: i32, _naa: usize) {}
 }
 
 /// The text of the plot file on unit `infile` (from its current position).
+/// Choose axis limits and a step (`ascalv`). Returns `major`.
+fn ascalv(m: i32, z1: &mut f64, z2: &mut f64) -> i32 {
+    let zero = 0.0f64;
+    let one = 1.0f64;
+    let ten = 10.0f64;
+    let tentho = 10000.0f64;
+    let mut zmin = *z1;
+    let mut zmax = *z2;
+    if zmax <= zmin || m <= 0 || m > 20 {
+        *z1 = 0.0;
+        *z2 *= 2.0;
+        return 1;
+    }
+    let fm = m as f64;
+    let mut z;
+    if zmax == zero || zmin == zero {
+        zmax -= zmax.abs() / 1000000.0;
+        zmin += zmin.abs() / 1000000.0;
+    } else {
+        let mut zbar = zmax / zmin;
+        if zbar.abs() / 1000.0 >= one {
+            zmin = 0.0;
+        }
+        if zbar.abs() * 1000.0 <= one {
+            zmax = 0.0;
+            zmax -= zmax.abs() / 1000000.0;
+            zmin += zmin.abs() / 1000000.0;
+        } else if ((zbar - 1.0).abs() - 5.0 * fm / 100000.0) > zero {
+            zmax -= zmax.abs() / 1000000.0;
+            zmin += zmin.abs() / 1000000.0;
+        } else {
+            zbar = (zmax + zmin) / 2.0;
+            z = 26.0 * fm * zbar.abs() / 1000000.0;
+            zmax = zbar + z;
+            zmin = zbar - z;
+        }
+    }
+    let mut p = (zmax - zmin) / fm;
+    let mut iflag = 0;
+    let mut tenk = 1.0f64;
+    if p < one {
+        iflag = 1;
+        p = 1.0 / p;
+    }
+    while p >= tentho {
+        p /= 10000.0;
+        tenk *= 10000.0;
+    }
+    while p >= ten {
+        p /= 10.0;
+        tenk *= 10.0;
+    }
+    if iflag != 0 {
+        p = 10.0 / p;
+        tenk = one / 10.0 / tenk;
+    }
+    let mut test = 2.0 + one / 100.0;
+    if p <= test {
+        test = 2.0 - one / 100.0;
+        p = if p <= test { 1.0 } else { 2.0 };
+    } else {
+        test = 5.0 - one / 100.0;
+        p = if p < test { 2.0 } else { 5.0 };
+    }
+    let dz = p * tenk;
+    let mut n1 = int(zmin / dz);
+    let mut fn_ = n1 as f64;
+    z = fn_ * dz;
+    if z > zmin {
+        z -= dz;
+        n1 -= 1;
+    }
+    *z1 = z;
+    let mut n2 = int(zmax / dz);
+    fn_ = n2 as f64;
+    z = fn_ * dz;
+    if z < zmax {
+        n2 += 1;
+        z += dz;
+    }
+    *z2 = z;
+    n2 - n1
+}
+
 fn load(c: &mut Ctx, infile: i32) -> ListInput {
     let mut text = Vec::new();
     while !c.io.line_eof(infile) {
