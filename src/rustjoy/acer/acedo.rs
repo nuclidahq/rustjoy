@@ -41,7 +41,8 @@ pub struct Dos {
 impl Dos {
     pub fn new() -> Dos {
         Dos {
-            hz: " ".repeat(13),
+            // an unset module variable: gfortran gives zero bytes
+            hz: "\0".repeat(13),
             hd: " ".repeat(10),
             hm: " ".repeat(10),
             ..Default::default()

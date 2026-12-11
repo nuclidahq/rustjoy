@@ -1,6 +1,6 @@
 # Plan: port ACER
 
-Status: step 1 done; step 2 next.
+Status: steps 1 and 2 done; step 3 (thermal) next.
 
 ## Goal
 
@@ -132,3 +132,24 @@ notes record what each step found.
   next, as in Fortran.
 * 17 hand cases (dosimetry types 1 and 2, fix of both, error exits of
   cards 5 to 9 and of `iopt`) are identical to NJOY2016.
+
+### Step 2 (photoatomic)
+
+* `acepa.rs`: `acepho`, `iheat`, `alax`, `phoprt`, `phoout`, `phofix`.
+  The corpus cases 48_1, 59_1 and 59_1_a are identical.
+* 22 hand cases are identical to NJOY2016: the fix path (text, with
+  and without a new suffix, comment and (iz,aw) list, no output),
+  binary output, MCNPX format and its fix, no relaxation tape, old
+  ENDF format (`gam23` and `gam27` merged, MT 602), hydrogen, error
+  exits (material not on the tapes), and the four fluorescence
+  branches of `alax` (Z 11, 15, 26, 33: the U data with a new MAT).
+* `hz` is an unset module variable (zero bytes). A fix run with
+  `suff<0` keeps `hz(11:13)` from it, and the listing shows the zero
+  bytes. Rust starts `hz` at zero bytes (also in `acedo`).
+* `iheat` uses the single precision limits `0.99999` and `-.9999`.
+* NJOY2016 cannot read a binary ACE file (`iopt=8`): the zaid read uses
+  `fort.N`, and the fix routines then open `tapeN` as a text file and
+  stop ("Missing format", exit 2). Rust stops in the same way.
+* An `iopt=4` run and an `iopt=7` run of the same tape in one deck
+  stops at end of file (exit 2): `phoout` does not close the ACE
+  unit. Rust does the same.

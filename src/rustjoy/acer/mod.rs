@@ -8,7 +8,8 @@
 //! routines (which keep their values from one ACER run to the next, as
 //! in the Fortran), are the fields of `Acer`.
 //!
-//! Status (see `docs/ACER_PLAN.md`): step 1 (frame and dosimetry).
+//! Status (see `docs/ACER_PLAN.md`): steps 1 (frame and dosimetry) and
+//! 2 (photoatomic).
 
 #![allow(clippy::too_many_lines)]
 #![allow(clippy::collapsible_if)]
@@ -18,6 +19,7 @@
 
 pub mod acecm;
 mod acedo;
+mod acepa;
 
 use crate::endf::Ctx;
 use crate::ffmt;
@@ -81,6 +83,7 @@ pub struct Acer {
     hk: String,
     typen: acecm::Typen,
     dos: acedo::Dos,
+    pho: acepa::Pho,
 }
 
 impl Default for Acer {
@@ -96,7 +99,7 @@ fn li(label: &str, v: i32) -> String {
 
 impl Acer {
     pub fn new() -> Acer {
-        Acer { hk: " ".repeat(70), typen: acecm::Typen::default(), dos: acedo::Dos::new() }
+        Acer { hk: " ".repeat(70), typen: acecm::Typen::default(), dos: acedo::Dos::new(), pho: acepa::Pho::new() }
     }
 
     /// `acer`: the module.
@@ -333,7 +336,7 @@ impl Acer {
             1 => not_yet("fast data (iopt=1)"),
             2 => not_yet("thermal data (iopt=2)"),
             3 => self.acedos(c, &mut xss, matd, tempd, npend, nace, ndir, itype, iprint, mcnpx, suff, &izn, &awn),
-            4 => not_yet("photo-atomic data (iopt=4)"),
+            4 => self.acepho(c, &mut xss, nendf, npend, nace, ndir, matd, mcnpx, iprint, itype, suff, &izn, &awn),
             5 => not_yet("photo-nuclear data (iopt=5)"),
             _ => {
                 //--print or edit ace files
@@ -369,7 +372,9 @@ impl Acer {
                 match ht.chars().next().unwrap_or(' ') {
                     'c' | 'h' | 'o' | 'r' | 's' | 'a' => not_yet("fast fix (acefix)"),
                     't' => not_yet("thermal fix (thrfix)"),
-                    'p' => not_yet("photo-atomic fix (phofix)"),
+                    'p' => self.phofix(
+                        c, &mut xss, itype, npend, nace, ndir, iprint, mcnpx, suff, nxtra, &mut izn, &mut awn,
+                    ),
                     'u' => not_yet("photo-nuclear fix (phnfix)"),
                     'y' => self.dosfix(
                         c, &mut xss, itype, npend, nace, ndir, iprint, mcnpx, suff, nxtra, &mut izn, &mut awn,
