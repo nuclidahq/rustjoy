@@ -195,8 +195,8 @@ fn e1p(x: f64, w: usize, d: usize) -> String {
 }
 
 impl Acer {
-    /// `acetop`: the fast data. This port stops after the ENDF stage,
-    /// before `acelod` (step 7 of `docs/ACER_PLAN.md`).
+    /// `acetop`: the fast data.
+    #[allow(clippy::too_many_arguments)]
     pub fn acetop(
         &mut self,
         c: &mut Ctx,
@@ -208,6 +208,17 @@ impl Acer {
         newfor: i32,
         iopp: i32,
         thin: &[f64; 4],
+        xss: &mut RV,
+        nace: i32,
+        ndir: i32,
+        iprint: i32,
+        itype: i32,
+        mcnpx: i32,
+        suff: f64,
+        izn: &[i32; 16],
+        awn: &[f64; 16],
+        ismooth: i32,
+        izaoption: i32,
     ) {
         let fc = &mut self.fc;
         let fe = &mut self.fe;
@@ -314,7 +325,28 @@ impl Acer {
             // Fortran listing
             let _ = std::fs::write("acer_listing.txt", &c.io.out);
         }
-        super::not_yet("fast data (iopt=1): acelod and later");
+
+        //--load ace data into memory.
+        self.acelod(c, xss, mscr, suff, matd, tempd, newfor, mcnpx, ismooth, izaoption);
+
+        //--print ace file.
+        let hk = self.hk.clone();
+        if iprint > 0 {
+            self.aceprt(c, xss, &hk);
+        }
+
+        //--write output file in desired mode.
+        if nace != 0 {
+            self.aceout(c, xss, itype, nace, ndir, &hk, izn, awn, mcnpx);
+        }
+
+        //--acetop is finished.
+        self.fc.egn.clear();
+        c.closz(nendf);
+        c.closz(npend);
+        c.closz(nscr2);
+        c.closz(ngend);
+        c.closz(mscr);
     }
 }
 

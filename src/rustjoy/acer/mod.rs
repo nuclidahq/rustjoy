@@ -10,8 +10,8 @@
 //!
 //! Status (see `docs/ACER_PLAN.md`): steps 1 (frame and dosimetry), 2
 //! (photoatomic), 3 (thermal), 4 (photonuclear), 5 (fast data: print,
-//! output, fix and plots) and 6 (fast data: the ENDF stage, up to
-//! `acelod`).
+//! output, fix and plots), 6 (fast data: the ENDF stage) and 7 (fast
+//! data: `acelod`; `acelcp` stops when there are produced particles).
 
 #![allow(clippy::too_many_lines)]
 #![allow(clippy::collapsible_if)]
@@ -24,6 +24,7 @@ mod acedo;
 mod acefc;
 mod acefe;
 mod acefp;
+mod acelo;
 mod acepa;
 mod acepn;
 mod aceth;
@@ -351,7 +352,10 @@ impl Acer {
         match iopt {
             1 => {
                 let thin = fast.thin;
-                self.acetop(c, nendf, npend, ngend, matd, tempd, fast.newfor, fast.iopp, &thin)
+                self.acetop(
+                    c, nendf, npend, ngend, matd, tempd, fast.newfor, fast.iopp, &thin, &mut xss, nace, ndir, iprint,
+                    itype, mcnpx, suff, &izn, &awn, fast.ismooth, izaoption,
+                )
             }
             2 => {
                 let t = &therm;

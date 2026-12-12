@@ -1,6 +1,6 @@
 # Plan: port ACER
 
-Status: steps 1 to 6 done; step 7 next.
+Status: steps 1 to 7 done; step 8 next.
 
 ## Goal
 
@@ -108,6 +108,29 @@ notes record what each step found.
     tests.
 
 ## Notes
+
+### Step 7 (fast data: neutrons)
+
+* `acelo.rs`: `acelod` (all of it: nu, probability tables, the energy
+  grid, reactions, angular and energy distributions, URR tables,
+  delayed neutrons, photon production and the MeV conversion) with
+  `acensd`, `acecpe`, `acelf5`, `acelf6`, `skip6a`, `ptlegc`, `coul`,
+  `fndar1`, `fndar2` and `acelpp`. `acetop` now calls `acelod`,
+  `aceprt` and `aceout`.
+* `acelcp` is ported up to the count of the produced particle types.
+  When there are none it returns, as in the Fortran; else it stops
+  with `not_yet` (exit 101). LF=12 (Madland-Nix) in `acelf5` also
+  stops with `not_yet` (`fmn`, `e1`, `gami` are step 8).
+* Fortran quirks kept: `ie` reused as a loop variable after the
+  heating locator; `mf` not reset in the energy distribution loop;
+  `fndar2` never steps `iq1`; the LF=11 index (`xss(j+n+next)`);
+  LF=7 and LF=9 store `u/emev` without `sigfig`; the 2004 MT lists
+  never match mt=36 (`.and.` before `.or.`); law-2 photons not
+  changed when `nd==nd0`.
+* Results: all 32 fast cases that have no particle production
+  (including the `_a` copies, and 10_1_a with the same error exit) are
+  identical to NJOY2016: listing, ACE file and directory file. The
+  other 35 stop in `acelcp`.
 
 ### Step 1 (frame and dosimetry)
 
