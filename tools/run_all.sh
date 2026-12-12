@@ -122,6 +122,10 @@ CP="$W/corpus-plotr"
 python3 "$R/tools/build_corpus.py" "$N" "$CP" --module plotr
 CPV="$W/corpus-plotr-var"
 python3 "$R/tools/make_variants_plotr.py" "$N" "$CPV"
+CA="$W/corpus-acer"
+python3 "$R/tools/build_corpus.py" "$N" "$CA" --module acer
+CAV="$W/corpus-acer-var"
+python3 "$R/tools/make_variants_acer.py" "$N" "$CA" "$CAV"
 
 echo "== compare Fortran and Rust, byte for byte"
 echo "   reconr:"
@@ -192,6 +196,10 @@ echo "   plotr:"
 python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CP" "$W/compare-plotr" | tail -1
 echo "   plotr variants:"
 python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CPV" "$W/compare-plotr-var" | tail -1
+echo "   acer:"
+python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CA" "$W/compare-acer" | tail -1
+echo "   acer variants:"
+python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CAV" "$W/compare-acer-var" | tail -1
 echo "   powr lib=3 with the card-5 patch (patched Fortran, port with --features powr-cards):"
 python3 "$R/tools/compare.py" "$W/njoy-pfix/njoy" "$RUSTC" "$CPWK" "$W/compare-powr-cards" | tail -1
 echo "   synthetic cases against the patched Fortran:"
@@ -316,5 +324,9 @@ CPA="$W/corpus-plotr-all"
 mkdir -p "$CPA"
 for d in "$CP"/* "$CPV"/*; do [ -e "$CPA/$(basename "$d")" ] || ln -s "$d" "$CPA/$(basename "$d")"; done
 bash "$R/tools/coverage.sh" "$W/njoy-cov" "$CPA" "$W/coverage-plotr" plotr
+CAA="$W/corpus-acer-all"
+mkdir -p "$CAA"
+for d in "$CA"/* "$CAV"/*; do [ -e "$CAA/$(basename "$d")" ] || ln -s "$d" "$CAA/$(basename "$d")"; done
+bash "$R/tools/coverage.sh" "$W/njoy-cov" "$CAA" "$W/coverage-acer" acer acecm acedo acepa aceth acepn acefc
 python3 "$R/tools/gcov_union.py" "$W/coverage-powr/powr.f90.gcov" \
   "$W/coverage-powr-cards/powr.f90.gcov" "$R/tools/njoy-powr-cards.patch"

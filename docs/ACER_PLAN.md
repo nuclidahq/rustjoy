@@ -125,7 +125,8 @@ notes record what each step found.
   `amass`, `e` and `ne`).
 * Results: the 35 particle-production cases are identical, so all 67
   fast cases are identical. A hand case (Pu-241 with MF5 MT18 changed
-  to LF=12) is identical too.
+  to LF=12) is identical too. Full run: all 182 corpus cases identical
+  (10_1_a with the same error exit, 2).
 
 ### Step 7 (fast data: neutrons)
 
