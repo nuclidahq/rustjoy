@@ -447,6 +447,26 @@ data as the first curve or after an automatic curve, a percent or ratio
 plot with both curves on one tape, a 3D GENDF plot of a matrix that is
 not on the tape. PLOTR uses no worker threads.
 
+## Results: ACER
+
+| Check | Cases | Identical |
+| --- | --- | --- |
+| Every ACER run that `build_corpus.py` finds in the NJOY2016 test suite (fast neutron and charged-particle data, thermal, dosimetry, photoatomic and photonuclear data, check and plot runs; one run stops with the same error in both programs) | 182 | **182** |
+| Variants (`tools/make_variants_acer.py`, the modules before ACER by the Fortran): dosimetry (also a binary fix); input options and 9 error exits; photoatomic data of other materials, an old format tape, fix runs of thermal files; thermal options; photonuclear options with fix runs; fast data with `newfor=0`, MCNPX format with a fix, binary ACE files with a binary fix (`iopt=8`), text fixes of the charged-particle files, triton and He-3 projectiles, thinning, `iopp=0`, a Madland-Nix fission spectrum (MF5 LF=12) | 192 | **192** |
+
+Fortran line coverage of the 374 cases: `acer.f90` 155 of 156
+executable lines run (99.4%), `acecm.f90` 280 of 324 (86.4%),
+`acedo.f90` 272 of 334 (81.4%), `acepa.f90` 559 of 590 (94.7%),
+`aceth.f90` 1,522 of 1,631 (93.3%), `acepn.f90` 2,163 of 2,564 (84.4%)
+and `acefc.f90` 11,304 of 13,654 (82.8%); in total 16,255 of 19,253
+(**84.4%**). What is not run: the particle production of some MF6 laws
+and projectiles in `acelcp` and `acephn`, some checks in `consis`, the
+polynomial nu-bar of `tabize`, some plots of `aplodd` and `aplots`,
+some error exits and "storage exceeded" messages. The `newfor=0`
+variants found one difference that is now fixed: gfortran `int()` gives
+-2147483648 for NaN (see `docs/ACER_PLAN.md`). ACER uses no worker
+threads.
+
 ## Results: PURR
 
 | Check | Cases | Identical |

@@ -11,7 +11,8 @@
 //! Status (see `docs/ACER_PLAN.md`): steps 1 (frame and dosimetry), 2
 //! (photoatomic), 3 (thermal), 4 (photonuclear), 5 (fast data: print,
 //! output, fix and plots), 6 (fast data: the ENDF stage), 7 (fast
-//! data: `acelod`) and 8 (fast data: particle production, `acelcp`).
+//! data: `acelod`), 8 (fast data: particle production, `acelcp`) and 9
+//! (variants and coverage).
 
 #![allow(clippy::too_many_lines)]
 #![allow(clippy::collapsible_if)]

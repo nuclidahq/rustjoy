@@ -1,6 +1,6 @@
 # Plan: port ACER
 
-Status: steps 1 to 8 done; step 9 next.
+Status: steps 1 to 9 done; step 10 next.
 
 ## Goal
 
@@ -127,6 +127,17 @@ notes record what each step found.
   `int()` gives `i32::MIN` for NaN and for values out of the i32
   range (`cvttsd2si`); `fmath::int` now does the same, so
   `ten**(-ipwr)` is Inf and `0*Inf` is NaN, as in the Fortran.
+
+* Full run: all 374 cases (182 corpus and 192 variants) identical.
+* gcov line coverage of the 374 cases: `acer` 155/156, `acecm`
+  280/324, `acedo` 272/334, `acepa` 559/590, `aceth` 1522/1631,
+  `acepn` 2163/2564, `acefc` 11304/13654; total 16255/19253 (84.4%).
+  The largest gaps: `acelcp` 375, `acephn` 223, `consis` 142, `acelod`
+  129, `acelf6` 128, `aplodd` 116, `tabize` 113, `acefix` 97.
+* `examples/h2-acer`: moder, reconr, broadr, heatr, gaspr, a fast
+  ACER run, an ACER check run with plots, and viewr on H-2. (B-10
+  ENDF/B-VIII.0 stops in `change` with "undefined law for dlwh block"
+  in NJOY2016 too.)
 
 ### Step 8 (fast data: particle production)
 
