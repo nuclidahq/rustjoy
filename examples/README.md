@@ -2,7 +2,7 @@
 
 Each directory here is an NJOY input deck (`input`) with the tapes that it
 reads (`tapeNN`). The tapes are links to the ENDF files in [`endf/`](endf).
-Together, the examples use 18 of the 19 modules that rustjoy ports (all
+Together, the examples use 19 of the 20 modules that rustjoy ports (all
 but POWR).
 
 | Example | Modules | Tapes | From |
@@ -12,6 +12,7 @@ but POWR).
 | `h2-covr` | moder, reconr, broadr, errorr, covr | tape20: H-2 (ENDF/B-VIII.0) | new (COVR plot option in color with a list of pairs and with card 2', and the library option) |
 | `h2-viewr` | moder, reconr, broadr, errorr, covr, viewr | tape20: H-2 (ENDF/B-VIII.0) | new (VIEWR draws the two COVR plot files as PostScript) |
 | `b10-plotr` | moder, reconr, broadr, plotr, viewr | tape20: B-10 (ENDF/B-VIII.0) | new (PLOTR curves of the ENDF and the 600 K PENDF tapes with a legend, a ratio plot and a 3D MF4 plot; VIEWR draws them) |
+| `h2-acer` | moder, reconr, broadr, heatr, gaspr, acer, viewr | tape20: H-2 (ENDF/B-VIII.0) | new (fast ACE data with the print option, an ACER check of the ACE file with its plots; VIEWR draws them) |
 | `sn119-heatr` | moder, reconr, broadr, heatr | tape20: Sn-119 (ENDF/B-VIII.0) | NJOY2016 test 79 |
 | `sn119-purr` | moder, reconr, broadr, purr | tape20: Sn-119 (ENDF/B-VIII.0) | NJOY2016 test 36, without acer and viewr |
 | `sn119-resxsr` | reconr, broadr, resxsr | tape20: Sn-119 (ENDF/B-VIII.0) | new (no NJOY2016 test calls resxsr) |

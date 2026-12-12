@@ -64,6 +64,7 @@ examples! {
     h2_covr => "h2-covr",
     h2_viewr => "h2-viewr",
     b10_plotr => "b10-plotr",
+    h2_acer => "h2-acer",
     h2_reconr => "h2-reconr",
     mixr_h2_b10 => "mixr-h2-b10",
     parah_leapr => "parah-leapr",

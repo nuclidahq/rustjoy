@@ -2,7 +2,7 @@
 
 A Rust port of the **MODER**, **RECONR**, **BROADR**, **HEATR**, **THERMR**,
 **UNRESR**, **GASPR**, **PURR**, **LEAPR**, **MIXR**, **RESXSR**, **DTFR**,
-**GAMINR**, **GROUPR**, **POWR**, **ERRORR**, **COVR**, **PLOTR** and **VIEWR** modules of [NJOY2016](https://github.com/njoy/NJOY2016) (commit `ab27c64`,
+**GAMINR**, **GROUPR**, **POWR**, **ERRORR**, **COVR**, **PLOTR**, **VIEWR** and **ACER** modules of [NJOY2016](https://github.com/njoy/NJOY2016) (commit `ab27c64`,
 version 2016.80), with a harness that checks them against the Fortran
 program byte for byte.
 
@@ -70,6 +70,11 @@ program byte for byte.
   tapes, an automatic loop over all sections of a file, GENDF group
   values, flux and self-shielding factors, and 3D plots of angular and
   energy distributions.
+* ACER makes ACE files for Monte Carlo codes (MCNP) from ENDF and PENDF
+  tapes: fast neutron data (with particle production and photon
+  production), thermal scattering data, dosimetry data, photoatomic
+  and photonuclear data, in text or binary form; and it prints, checks,
+  edits and plots ACE files that exist.
 * VIEWR draws the plot files of ACER, PLOTR, COVR and DTFR (or plot
   files written by hand) as PostScript: 2D plots (linear and log axes,
   symbols, dash patterns, colours, shading, legends, tags, error bars,
@@ -599,10 +604,11 @@ versions), which is why synthetic data was needed to test them at all.
 | `covr.f90` (2,250 lines) | `src/rustjoy/covr.rs` | all routines |
 | `plotr.f90` (3,149 lines) | `src/rustjoy/plotr.rs` | all routines (`gg3d` writes only the frame of the plot, as in the Fortran) |
 | `viewr.f90` (1,669 lines), `graph.f90` (2,899 lines) | `src/rustjoy/viewr.rs`, `src/rustjoy/graph.rs` (PostScript output, made from `graph.f90` with its font and colour tables) | all routines |
+| `acer.f90` (546 lines), `acecm.f90` (797), `acedo.f90` (600), `acepa.f90` (1,034), `aceth.f90` (2,433), `acepn.f90` (3,786), `acefc.f90` (19,729) | `src/rustjoy/acer/` (`mod.rs`: main routine and input; `acecm.rs`, `acedo.rs`, `acepa.rs`, `aceth.rs`, `acepn.rs`; `acefc.rs`, `acefe.rs`, `acelo.rs`, `acefp.rs`: fast data) | all routines |
 | `powr.f90` (4,902 lines) | `src/rustjoy/powr/` (`mod.rs`: main routine and the fast library; `therm.rs`; `cpm.rs` and `cpm4.rs`: the CPM library) | all routines |
 | `mathm.f90` | `src/rustjoy/mathm.rs` | `erfc` with `csevl` and `initds` (SLATEC), `legndr` |
 | `endf.f90` (`skip6`, `intgio`) | `src/rustjoy/endf.rs` | added for HEATR and MODER |
-| `main.f90` | `src/rustjoy/main.rs`, `src/rustjoy/deck.rs` | banner and module loop (`moder`, `reconr`, `broadr`, `heatr`, `thermr`, `unresr`, `gaspr`, `purr`, `leapr`, `mixr`, `resxsr`, `dtfr`, `gaminr`, `groupr`, `powr`, `errorr`, `covr`, `plotr`, `viewr`) |
+| `main.f90` | `src/rustjoy/main.rs`, `src/rustjoy/deck.rs` | banner and module loop (`moder`, `reconr`, `broadr`, `heatr`, `thermr`, `unresr`, `gaspr`, `purr`, `leapr`, `mixr`, `resxsr`, `dtfr`, `gaminr`, `groupr`, `powr`, `errorr`, `covr`, `plotr`, `viewr`, `acer`) |
 | — | `src/rustjoy/prefetch.rs` | worker threads for the parallel prefetch (no Fortran equivalent) |
 | gfortran runtime | `src/rustjoy/fio.rs`, `src/common/ffmt.rs`, `src/rustjoy/fmath.rs` | sequential units, formatted I/O, `__powidf2`, libm calls |
 | — | `src/rustjoy/tape.rs` | tapes in memory (`Tape`, `TapeStore`); `main.rs` reads and writes the `tapeNN` files |
@@ -803,6 +809,11 @@ runs thousands of cases made from the NJOY2016 test suite.
    `tools/make_variants_plotr.py` adds 44 variants (RECONR, BROADR,
    GROUPR and THERMR by the Fortran when a case needs them, then
    PLOTR).
+   **ACER corpus**: the same for every ACER call (182 cases; the
+   modules before ACER by the Fortran), and
+   `tools/make_variants_acer.py` adds 192 variants (input options,
+   error exits, binary ACE files, print, check and fix runs of each
+   ACE type, other projectiles and Madland-Nix spectra).
    **VIEWR corpus**: the same for every VIEWR call (113 cases; the
    modules before VIEWR, often ACER, by the Fortran), and
    `tools/make_variants_viewr.py` adds 83 plot files written by hand
