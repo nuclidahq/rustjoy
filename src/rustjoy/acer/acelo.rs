@@ -1,7 +1,6 @@
 //! `acefc`, the load of the fast data into `xss` (`acelod`) and its
 //! parts: `acensd`, `acecpe`, `acelf5`, `acelf6`, `skip6a`, `ptlegc`,
-//! `coul`, `fndar1`, `fndar2`, `acelpp` and the start of `acelcp`
-//! (particle production is not ported yet).
+//! `coul`, `fndar1`, `fndar2`, `acelpp` and `acelcp`.
 //!
 //! The routines read the scratch tape `mscr` that the ENDF stage
 //! (`acefe.rs`) writes.
@@ -9,7 +8,7 @@
 // the Fortran initial values are kept, also where they are not read
 #![allow(unused_assignments)]
 
-use super::acecm::{bachaa, fix, ptleg2, pttab2, NXSS};
+use super::acecm::{bachaa, eavl, fix, ptleg2, pttab2, NXSS};
 use super::acefc::Fc;
 use super::acefe::Fe;
 use super::Acer;
@@ -17,7 +16,7 @@ use crate::endf::Ctx;
 use crate::farr::{F, RV};
 use crate::ffmt;
 use crate::fmath::{cos, cosh, exp, int, ipow, log, nint, pow, powc, sin, sinh, sqrt, tanh};
-use crate::mathm::legndr;
+use crate::mathm::{e1, gami, legndr};
 use crate::util::physics::{AMASSN, AMU, BK, CLIGHT, EV, HBAR, PI};
 use crate::util::{dater, sigfig};
 
@@ -2146,7 +2145,107 @@ fn acelf5(c: &mut Ctx, fc: &Fc, xss: &mut RV, next: &mut i32, i: i32, matd: i32,
 
         //--law 12...madland-nix fission spectrum
         } else if lf == 12 {
-            super::not_yet("acelf5 lf=12 (Madland-Nix spectrum, needs gami and e1)");
+            let ismax = 20usize;
+            let jsmax = 500i32;
+            let tol = 0.02e0f64;
+            let tmin = 1.0e-12f64;
+            let mut xs = [0.0f64; 21];
+            let mut ys = [0.0f64; 21];
+            let mut xxs = vec![0.0f64; jsmax as usize + 1];
+            let mut yys = vec![0.0f64; jsmax as usize + 1];
+            c.tab1io(nin, 0, 0, &mut scr.at(1), &mut nb, &mut nw);
+            loc = 1 + nw;
+            while nb != 0 {
+                c.moreio(nin, 0, 0, &mut scr.at(loc), &mut nb, &mut nw);
+                loc += nw;
+            }
+            let efl = scr[1];
+            let efh = scr[2];
+            m = nint(scr[5]);
+            n = nint(scr[6]);
+            jnt = nint(scr[8]);
+            let emin = scr[7 + 2 * m];
+            let emax = scr[7 + 2 * m + 2 * n - 2];
+            xss[*next] = 0.0;
+            *next += 1;
+            xss[*next] = n as f64;
+            let nextn = *next + n;
+            let mut nexd = nextn + n + 1;
+            // convert madland-nix to ace law=4 using the given e grid
+            // and developing the e' grid adaptively.
+            for ie in 1..=n {
+                let tme = scr[5 + 2 * m + 2 * ie];
+                let tmt = scr[6 + 2 * m + 2 * ie];
+                // prime the adaptive stack
+                let mut renorm = 0.0f64;
+                let mut js = 0i32;
+                let mut is = 3usize;
+                xs[3] = emin;
+                ys[3] = fmn(c, emin, efl, efh, tmt);
+                xs[2] = emev;
+                ys[2] = fmn(c, xs[2], efl, efh, tmt);
+                xs[1] = emax;
+                ys[1] = fmn(c, emax, efl, efh, tmt);
+                let (mut xm, mut yt) = (0.0f64, 0.0f64);
+                // carry out the adaptive linearization
+                while is > 0 {
+                    let mut dy = 0.0f64;
+                    let mut test = 1.0f64;
+                    if is > 1 && is < ismax {
+                        xm = (xs[is - 1] + xs[is]) / 2.0;
+                        let ym = (ys[is - 1] + ys[is]) / 2.0;
+                        yt = fmn(c, xm, efl, efh, tmt);
+                        test = tol * yt.abs() + tmin;
+                        dy = (yt - ym).abs();
+                    }
+                    if dy > test {
+                        // not converged.
+                        // add midpoint to stack and continue.
+                        is += 1;
+                        xs[is] = xs[is - 1];
+                        ys[is] = ys[is - 1];
+                        xs[is - 1] = xm;
+                        ys[is - 1] = yt;
+                    } else {
+                        // converged.
+                        // move top point in stack to temporary spectrum.
+                        js += 1;
+                        if js > jsmax {
+                            js = jsmax;
+                        }
+                        let ju = js as usize;
+                        xxs[ju] = xs[is];
+                        yys[ju] = ys[is];
+                        if js > 1 {
+                            renorm = renorm + (xxs[ju] - xxs[ju - 1]) * (yys[ju] + yys[ju - 1]) / 2.0;
+                        }
+                        is -= 1;
+                    }
+                }
+                // transfer spectrum to law 4
+                renorm = 1.0 / renorm;
+                jnt = 2;
+                xss[*next + ie] = sigfig(tme / emev, 7, 0);
+                xss[nextn + ie] = (nexd - dlw + 1) as f64;
+                xss[nexd] = jnt as f64;
+                nexd += 1;
+                xss[nexd] = js as f64;
+                xss[nexd + 1 + 2 * js] = 0.0;
+                for ki in 1..=js {
+                    let ku = ki as usize;
+                    xss[ki + nexd] = sigfig(xxs[ku] / emev, 7, 0);
+                    xss[ki + js + nexd] = sigfig(yys[ku] * renorm * emev, 7, 0);
+                    if ki > 1 && jnt == 1 {
+                        xss[ki + 2 * js + nexd] = xss[ki + 2 * js - 1 + nexd] + renorm * yys[ku] * (xxs[ku] - xxs[ku - 1]);
+                    }
+                    if ki > 1 && jnt == 2 {
+                        xss[ki + 2 * js + nexd] =
+                            xss[ki + 2 * js - 1 + nexd] + renorm * (yys[ku] + yys[ku - 1]) * (xxs[ku] - xxs[ku - 1]) / 2.0;
+                    }
+                }
+                nexd = nexd + 3 * js + 1;
+            }
+            *next = nexd;
 
         //--illegal value of lf
         } else {
@@ -3080,6 +3179,20 @@ fn acelf6(
     }
     // 130
     c.tosend(nin, 0, 0, &mut scr.at(1));
+}
+
+/// `fmn`: the Madland-Nix fission spectrum.
+fn fmn(c: &mut Ctx, e2: f64, efl: f64, efh: f64, tm: f64) -> f64 {
+    let thrhaf = 1.5e0f64;
+    let mut u1 = powc(sqrt(e2) - sqrt(efl), 2) / tm;
+    let mut u2 = powc(sqrt(e2) + sqrt(efl), 2) / tm;
+    let g1 = (pow(u2, thrhaf) * e1(c, u2) - pow(u1, thrhaf) * e1(c, u1) + gami(c, thrhaf, u2) - gami(c, thrhaf, u1))
+        / (3.0 * sqrt(efl * tm));
+    u1 = powc(sqrt(e2) - sqrt(efh), 2) / tm;
+    u2 = powc(sqrt(e2) + sqrt(efh), 2) / tm;
+    let g2 = (pow(u2, thrhaf) * e1(c, u2) - pow(u1, thrhaf) * e1(c, u1) + gami(c, thrhaf, u2) - gami(c, thrhaf, u1))
+        / (3.0 * sqrt(efh * tm));
+    (g1 + g2) / 2.0
 }
 
 /// `skip6a`: skip the next subsection of the special File 6 of ACER
@@ -4293,12 +4406,142 @@ fn acelpp(c: &mut Ctx, fc: &mut Fc, fe: &Fe, xss: &mut RV, next: &mut i32, matd:
     }
 }
 
-/// The start of `acelcp`: the list of particle types made. The
-/// production data themselves are not ported yet.
+/// The cumulative distribution and the mean cosine of an angular
+/// distribution in `xss` at `next` (`n` cosines, then `n` pdf values,
+/// then the `n` cdf values), then the normalization, as the repeated
+/// block of `acelcp`. The cosines and pdf values must be set.
+fn cp_cdf(xss: &mut RV, next: i32, n: i32, int: i32) -> f64 {
+    let mut ubar = 0.0f64;
+    for i in 1..=n {
+        if i == 1 {
+            xss[next + 1 + 2 * n + i] = 0.0;
+            ubar = 0.0;
+        }
+        if i > 1 && int == 1 {
+            let sum = xss[next + 1 + 2 * n + i - 1] + xss[next + 1 + n + i - 1] * (xss[next + 1 + i] - xss[next + 1 + i - 1]);
+            xss[next + 1 + 2 * n + i] = sigfig(sum, 7, 0);
+            ubar = ubar
+                + xss[next + 1 + n + i - 1] * (xss[next + 1 + i] - xss[next + 1 + i - 1])
+                + (xss[next + 1 + i] + xss[next + 1 + i - 1]) / 2.0;
+        }
+        if i > 1 && int == 2 {
+            let sum = xss[next + 1 + 2 * n + i - 1]
+                + (xss[next + 1 + n + i] + xss[next + 1 + n + i - 1]) * (xss[next + 1 + i] - xss[next + 1 + i - 1]) / 2.0;
+            xss[next + 1 + 2 * n + i] = sigfig(sum, 7, 0);
+            ubar = ubar
+                + (xss[next + 1 + n + i] + xss[next + 1 + n + i - 1])
+                    * (xss[next + 1 + i] - xss[next + 1 + i - 1])
+                    * (xss[next + 1 + i] + xss[next + 1 + i - 1])
+                    / 4.0;
+        }
+    }
+    let renorm = 1.0 / xss[next + 1 + 3 * n];
+    for i in 1..=n {
+        xss[next + 1 + n + i] = sigfig(renorm * xss[next + 1 + n + i], 7, 0);
+        xss[next + 1 + 2 * n + i] = sigfig(renorm * xss[next + 1 + 2 * n + i], 9, 0);
+    }
+    ubar
+}
+
+/// Set the 8-word head of a TAB1 record with `ne` points and linear
+/// interpolation in `scr` at `l` (used for the heating tables).
+fn cp_head(scr: &mut RV, l: i32, ne: i32) {
+    scr[l] = 0.0;
+    scr[l + 1] = 0.0;
+    scr[l + 2] = 0.0;
+    scr[l + 3] = 0.0;
+    scr[l + 4] = 1.0;
+    scr[l + 5] = ne as f64;
+    scr[l + 6] = ne as f64;
+    scr[l + 7] = 2.0;
+}
+
+/// The mass ratio for the charged-particle MT numbers of mf=4 data.
+fn cp_awp(mt: i32) -> f64 {
+    let awr1 = 0.99862e0f64;
+    let awr2 = 1.99626e0f64;
+    let awr3 = 2.98960e0f64;
+    let awr4 = 2.98903e0f64;
+    let awr5 = 3.96713e0f64;
+    let mut awp = 1.0;
+    if (600..=649).contains(&mt) {
+        awp = awr1;
+    }
+    if (650..=699).contains(&mt) {
+        awp = awr2;
+    }
+    if (700..=749).contains(&mt) {
+        awp = awr3;
+    }
+    if (750..=799).contains(&mt) {
+        awp = awr4;
+    }
+    if (800..=849).contains(&mt) {
+        awp = awr5;
+    }
+    awp
+}
+
+/// `acelcp`: store particle production data.
+#[allow(unused_variables, unused_mut)]
 fn acelcp(c: &mut Ctx, fc: &mut Fc, fe: &Fe, xss: &mut RV, next: &mut i32, matd: i32, nin: i32) {
+    let nwscr: i32 = 10_000_000;
+    let small = 1.0e-30f64;
+    let emev = 1.0e6f64;
     let etop = 1.0e10f64;
-    let _ = (c, next, matd, nin);
+    let elow = 1.0e-5f64;
+    let delt = 1.0e-10f64;
+    let zero = 0.0f64;
+    let one = 1.0f64;
+    let ten = 10.0f64;
+    let za = fe.za;
+    let awr = fe.awr;
     let izai = fc.izai;
+    let awi = fc.awi;
+    let (esz, nes, mtr, lsig, sig, lqr, land, and) = (fc.esz, fc.nes, fc.mtr, fc.lsig, fc.sig, fc.lqr, fc.land, fc.and);
+
+    //--allocate scratch storage
+    let mut scr = RV::new(nwscr as usize);
+    let (mut nb, mut nw) = (0i32, 0i32);
+
+    // initialise
+    let mut aprime = 0.0f64;
+    let mut awp = 0.0f64;
+    let mut chkl = 0.0f64;
+    let mut suml = 0.0f64;
+    let mut iaa = 0i32;
+    let mut k = 0i32;
+    let mut lld = 0i32;
+    let mut lle = 0i32;
+    let mut ne = 0i32;
+    let mut pp1l = 0.0f64;
+    let mut pp2l = 0.0f64;
+    let mut q = 0.0f64;
+    let mut ubar = 0.0f64;
+
+    // the other Fortran locals (they keep their values from one use
+    // to the next, as in the Fortran)
+    let (mut n, mut mt, mut mf, mut mtt, mut ir, mut ik, mut nk) = (0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32);
+    let (mut ll, mut lly, mut izap, mut law, mut lang, mut lep, mut na) = (0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32);
+    let (mut lct, mut nrr, mut npp, mut idis, mut nrint, mut llht, mut int) = (0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32);
+    let (mut naa, mut ltt, mut m, mut izarec, mut nl, mut iint, mut nn) = (0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32);
+    let (mut nc, mut nmu, mut nx, mut intx, mut last, mut lawnow, mut lee) = (0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32);
+    let (mut llh, mut nd, mut ncyc, mut ng, mut nexcd, mut llx, mut intmu) = (0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32);
+    let (mut npsx, mut llad, mut mus, mut nra, mut npa, mut npep, mut intep) = (0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32);
+    let (mut np, mut isocp, mut idone, mut iskip) = (0i32, 0i32, 0i32, 0i32);
+    let (mut e, mut y, mut en, mut ss, mut tt, mut amass, mut renorm) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let (mut h, mut th, mut r1, mut r2, mut betasq, mut awprec, mut ee) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let (mut avadd, mut avlab, mut avll, mut test, mut rkal, mut ep, mut akal) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let (mut del, mut av, mut eavi, mut avl, mut avcm, mut sign, mut dele) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let (mut avav, mut tt1, mut tt2, mut apsx, mut xx, mut sum) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let (mut xl, mut pl, mut yn, mut pn, mut rn, mut ecm, mut ea, mut eim) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let (mut chek, mut dmu, mut e1l, mut e2l, mut chk, mut pp, mut disc) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let (mut v1, mut v2, mut e1, mut e2, mut pp1, mut pp2, mut de) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let (mut eav, mut ebar, mut ad, mut amuu, mut amulst, mut chklst) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let (mut heat, mut g, mut epl, mut gl, mut gammsq, mut amun, mut eavlst) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+
+    let iza = nint(za);
+    let emc2 = AMASSN * AMU * CLIGHT * CLIGHT / EV / emev;
 
     //--store particle production data
     fc.ptype = fc.end + 1;
@@ -4326,5 +4569,1626 @@ fn acelcp(c: &mut Ctx, fc: &mut Fc, fe: &Fe, xss: &mut RV, next: &mut i32, matd:
         fc.ploct = 0;
         return;
     }
-    super::not_yet("acelcp: particle production data");
+    let ntype = fc.ntype;
+
+    // the particle za for an ACE particle code
+    let ip_of = |ipt: i32, ip: i32| -> i32 {
+        match ipt {
+            1 => 1,
+            9 => 1001,
+            31 => 1002,
+            32 => 1003,
+            33 => 2003,
+            34 => 2004,
+            _ => ip,
+        }
+    };
+
+    //--count up productions
+    let mut ip = 0i32;
+    let mut thresh = 0.0f64;
+    fc.ntro = ptype + ntype;
+    fc.ploct = fc.ntro + ntype;
+    let ntro = fc.ntro;
+    let ploct = fc.ploct;
+    for i in 1..=ntype {
+        ip = ip_of(nint(xss[ptype + i - 1]), ip);
+        let mut ntrh = 0;
+        for j in 1..=fe.nprod {
+            if fe.iprod[j] == ip && fe.kprod[j] > 0 {
+                ntrh += 1;
+            }
+        }
+        xss[ntro + i - 1] = ntrh as f64;
+    }
+    *next = ploct + 10 * ntype;
+
+    //--loop over each of the ntype productions to build data
+    for itype in 1..=ntype {
+        let ipt = nint(xss[ptype + itype - 1]);
+        let ntrh = nint(xss[ntro + itype - 1]);
+        ip = ip_of(ipt, ip);
+
+        //--determine the threshold
+        //--and assign some locators
+        if ip == 1 {
+            thresh = fe.t201 / emev;
+        }
+        if ip == 1001 {
+            thresh = fe.t203 / emev;
+        }
+        if ip == 1002 {
+            thresh = fe.t204 / emev;
+        }
+        if ip == 1003 {
+            thresh = fe.t205 / emev;
+        }
+        if ip == 2003 {
+            thresh = fe.t206 / emev;
+        }
+        if ip == 2004 {
+            thresh = fe.t207 / emev;
+        }
+        let ipp = ip;
+        let mut it = 1;
+        while xss[esz + it - 1] < thresh * (1.0 - delt) {
+            it += 1;
+        }
+        let hpd = *next; // ixs values are being set
+        xss[ploct + 10 * (itype - 1)] = hpd as f64;
+        xss[hpd] = it as f64;
+        xss[hpd + 1] = (nes - it + 1) as f64;
+        let mtrh = hpd + 2 + 2 * (nes - it + 1);
+        xss[ploct + 10 * (itype - 1) + 1] = mtrh as f64;
+        let tyrh = mtrh + ntrh;
+        xss[ploct + 10 * (itype - 1) + 2] = tyrh as f64;
+        let lsigh = tyrh + ntrh;
+        xss[ploct + 10 * (itype - 1) + 3] = lsigh as f64;
+        let sigh = lsigh + ntrh;
+        xss[ploct + 10 * (itype - 1) + 4] = sigh as f64;
+        *next = sigh;
+        for ie in it..=nes {
+            // initialise xs and heating to 0.0
+            xss[hpd + 2 + ie - it] = 0.0;
+            xss[hpd + 2 + (nes - it + 1) + ie - it] = 0.0;
+        }
+
+        //--find each mt and subsection that contributes
+        //--to this production
+        let mut jp = 0;
+        for j in 1..=fe.nprod {
+            let ipn = fe.iprod[j];
+            mt = fe.mprod[j];
+            mf = fe.kprod[j];
+            if ipn == ip && mf != 0 {
+                jp += 1;
+                xss[mtrh + jp - 1] = mt as f64;
+                xss[lsigh + jp - 1] = (*next - sigh + 1) as f64;
+                mtt = 0;
+                ir = 0;
+                while mtt != mt {
+                    ir += 1;
+                    mtt = nint(xss[mtr + ir - 1]);
+                    k = nint(xss[lsig + ir - 1]) + sig - 1;
+                    n = nint(xss[k + 1]);
+                    iaa = nint(xss[k]);
+                }
+                if mt == 2 {
+                    iaa = 1;
+                }
+
+                //--special branch for mf4, neutron elastic recoil,
+                //--or neutron capture recoil
+                if (mt == 102 && izai == 1) || mf == 4 {
+                    xss[tyrh + jp - 1] = -1.0;
+                    if mt == 102 {
+                        xss[tyrh + jp - 1] = 1.0;
+                    }
+                    for ie in iaa..=nes {
+                        if mt == 2 {
+                            xss[hpd + 2 + ie - it] = sigfig(xss[esz + 3 * nes + ie - it], 7, 0);
+                        } else {
+                            tt = xss[hpd + 2 + ie - it] + xss[2 + k + ie - iaa];
+                            xss[hpd + 2 + ie - it] = sigfig(tt, 7, 0);
+                        }
+                    }
+                    let nx0 = *next;
+                    xss[nx0] = 12.0;
+                    xss[nx0 + 1] = mt as f64;
+                    xss[nx0 + 2] = 0.0;
+                    xss[nx0 + 3] = 2.0;
+                    xss[nx0 + 4] = sigfig(xss[esz + it - 1], 7, 0);
+                    xss[nx0 + 6] = 1.0;
+                    xss[nx0 + 5] = sigfig(xss[esz + nes - 1], 7, 0);
+                    xss[nx0 + 7] = 1.0;
+                    *next += 8;
+
+                //--normal branch for other reactions (mf=6)
+                } else {
+                    //--first check the subsection to see whether
+                    //--the distribution is isotropic or not.
+                    isocp = 1;
+                    c.findf(matd, mf, mt, nin);
+                    c.contio(nin, 0, 0, &mut scr.at(1), &mut nb, &mut nw);
+                    nk = c.n1h;
+                    ik = 0;
+                    idone = 0;
+                    while ik < nk && idone == 0 {
+                        ik += 1;
+                        ll = 1;
+                        lly = ll;
+                        c.tab1io(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                        izap = nint(c.c1h);
+                        awp = c.c2h;
+                        law = c.l2h;
+                        ll += nw;
+                        while nb != 0 {
+                            c.moreio(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                            ll += nw;
+                        }
+
+                        //--if not the desired particle,
+                        //--or not a law=1 subsection,
+                        //--skip the subsection
+                        if izap != ip || law != 1 {
+                            skip6a(c, nin, &mut scr.at(1), law);
+                        } else {
+                            c.tab2io(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                            lang = nint(scr[ll + 2]);
+                            lep = nint(scr[ll + 3]);
+                            ne = nint(scr[ll + 5]);
+                            for _ie in 1..=ne {
+                                ll = 1;
+                                c.listio(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                                ll += nw;
+                                while nb != 0 {
+                                    c.moreio(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                                    ll += nw;
+                                }
+                                na = nint(scr[4]);
+                                if na > 0 {
+                                    isocp = 0;
+                                }
+                            }
+                        }
+                    }
+
+                    //--go back and process the subsection
+                    c.findf(matd, mf, mt, nin);
+                    c.contio(nin, 0, 0, &mut scr.at(1), &mut nb, &mut nw);
+                    lct = c.l2h;
+                    if lct == 1 {
+                        xss[tyrh + jp - 1] = 1.0;
+                    } else {
+                        xss[tyrh + jp - 1] = -1.0;
+                    }
+                    nk = c.n1h;
+
+                    //--loop over subsections
+                    for ik in 1..=nk {
+                        c.tab1io(nin, 0, 0, &mut scr.at(1), &mut nb, &mut nw);
+                        izap = nint(c.c1h);
+                        law = c.l2h;
+                        ll = 1 + nw;
+                        while nb != 0 {
+                            c.moreio(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                            ll += nw;
+                            if ll > nwscr {
+                                c.error("acelcp", "exceeded scratch storage", " ");
+                            }
+                        }
+                        if mt == 2 && nk == 1 {
+                            izap = nint(za);
+                        }
+
+                        //--accumulate contribution to production and
+                        //--store the yield from this subsection
+                        if ik == fe.lprod[j] {
+                            nrr = 1;
+                            npp = 2;
+                            for ie in iaa..=nes {
+                                e = xss[esz + ie - 1] * emev;
+                                c.terpa(&mut y, e, &mut en, &mut idis, &scr.at(1), &mut npp, &mut nrr);
+                                if y < delt {
+                                    y = 0.0;
+                                }
+                                e /= emev;
+                                if c.mth == 2 {
+                                    ss = xss[esz + 3 * nes + ie - 1];
+                                } else {
+                                    ss = xss[2 + k + ie - iaa];
+                                }
+                                tt = xss[hpd + 2 + ie - it] + y * ss;
+                                xss[hpd + 2 + ie - it] = sigfig(tt, 7, 0);
+                            }
+
+                            //--store the yield
+                            xss[*next] = 12.0;
+                            xss[*next + 1] = mt as f64;
+                            *next += 2;
+                            nrint = nint(scr[5]);
+                            if nrint == 1 && nint(scr[8]) == 2 {
+                                xss[*next] = 0.0;
+                            } else {
+                                xss[*next] = nrint as f64;
+                                for i in 1..=nrint {
+                                    xss[*next + i] = nint(scr[5 + 2 * i]) as f64;
+                                    xss[*next + nrint + i] = nint(scr[6 + 2 * i]) as f64;
+                                }
+                                *next += 2 * nrint;
+                            }
+                            *next += 1;
+                            ne = nint(scr[6]);
+                            xss[*next] = ne as f64;
+                            for i in 1..=ne {
+                                xss[*next + i] = sigfig(scr[5 + 2 * nrint + 2 * i] / emev, 7, 0);
+                                xss[*next + i + ne] = sigfig(scr[6 + 2 * nrint + 2 * i], 7, 0);
+                            }
+                            *next += 1 + 2 * ne;
+                        }
+
+                        //--skip to the next subsection
+                        skip6a(c, nin, &mut scr.at(1), law);
+                    }
+                }
+            }
+
+        //--continue searching for the mts that contribute
+        }
+
+        //--now go back and look for angular distribution data
+        let landh = *next;
+        xss[ploct + 10 * (itype - 1) + 5] = landh as f64;
+        let andh = landh + ntrh;
+        xss[ploct + 10 * (itype - 1) + 6] = andh as f64;
+        *next = andh;
+        jp = 0;
+
+        //--loop over production types
+        for j in 1..=fe.nprod {
+            let ipj = fe.iprod[j];
+            mt = fe.mprod[j];
+            mf = fe.kprod[j];
+            if ipj == ip && mf != 0 {
+                mtt = 0;
+                ir = 0;
+                while mtt != mt {
+                    ir += 1;
+                    mtt = nint(xss[mtr + ir - 1]);
+                    k = nint(xss[lsig + ir - 1]) + sig - 1;
+                    n = nint(xss[k + 1]);
+                    iaa = nint(xss[k]);
+                    q = xss[lqr + ir - 1];
+                }
+                jp += 1;
+                if mt == 2 {
+                    iaa = 1;
+                }
+
+                //--angular representation for elastic recoil particle
+                //--just reverse the distribution of scattered particle
+                if mt == 2 {
+                    xss[landh + jp - 1] = (*next - andh + 1) as f64;
+                    let mut loce = nint(xss[land]) + and - 1;
+                    ne = nint(xss[loce]);
+                    xss[*next] = ne as f64;
+                    let leee = *next;
+                    for ie in 1..=ne {
+                        xss[*next + ie] = xss[loce + ie];
+                    }
+                    let nbx = *next + ne;
+                    *next += 1 + 2 * ne;
+                    loce += 1 + 2 * ne;
+                    llht = 1;
+                    cp_head(&mut scr, llht, ne);
+                    scr[llht + 7] = 5.0;
+                    amass = awr / awi;
+                    for ie in 1..=ne {
+                        int = nint(xss[loce]);
+                        n = nint(xss[loce + 1]);
+                        xss[nbx + ie] = -((*next - andh + 1) as f64);
+                        let nx0 = *next;
+                        xss[nx0] = int as f64;
+                        xss[nx0 + 1] = n as f64;
+                        for i in 1..=n {
+                            xss[nx0 + 1 + i] = -xss[loce + 2 + n - i];
+                            xss[nx0 + 1 + n + i] = xss[loce + 2 + 2 * n - i];
+                            if xss[nx0 + 1 + n + i] < small {
+                                xss[nx0 + 1 + n + i] = 0.0;
+                            }
+                        }
+                        ubar = cp_cdf(xss, nx0, n, int);
+                        *next += 2 + 3 * n;
+                        loce += 2 + 3 * n;
+                        e = xss[leee + ie];
+                        scr[llht + 6 + 2 * ie] = e;
+                        scr[llht + 7 + 2 * ie] = 2.0 * amass * e * (1.0 + ubar) / powc(1.0 + amass, 2);
+                    }
+                    // add in contribution to heating
+                    naa = nint(xss[hpd + 1]);
+                    nrr = 1;
+                    npp = 2;
+                    for ie in it..=nes {
+                        e = xss[esz + ie - 1];
+                        c.terpa(&mut h, e, &mut en, &mut idis, &scr.at(llht), &mut npp, &mut nrr);
+                        xss[hpd + 2 + naa + ie - it] = xss[hpd + 2 + naa + ie - it] + h * xss[hpd + 2 + ie - it];
+                    }
+
+                //--angular representation for neutron capture recoil
+                //--just construct a straight-ahead distribution
+                } else if mt == 102 && izai == 1 {
+                    xss[landh + jp - 1] = (*next - andh + 1) as f64;
+                    let nx0 = *next;
+                    xss[nx0] = 2.0;
+                    xss[nx0 + 1] = xss[esz + iaa - 1];
+                    xss[nx0 + 2] = xss[esz + nes - 1];
+                    xss[nx0 + 3] = -((nx0 - andh + 6) as f64);
+                    xss[nx0 + 4] = -((nx0 - andh + 17) as f64);
+                    *next += 5;
+                    for _ie in 1..=2 {
+                        let nx0 = *next;
+                        xss[nx0] = 2.0;
+                        xss[nx0 + 1] = 3.0; // three points in the cosine grid
+                        xss[nx0 + 2] = -1.0; // three cosine values
+                        xss[nx0 + 3] = one - one / 100.0;
+                        xss[nx0 + 4] = 1.0;
+                        xss[nx0 + 5] = 0.0; // three pdf values
+                        xss[nx0 + 6] = 0.0;
+                        xss[nx0 + 7] = 200.0;
+                        xss[nx0 + 8] = 0.0; // three cdf values
+                        xss[nx0 + 9] = 0.0;
+                        xss[nx0 + 10] = 1.0;
+                        *next += 11;
+                    }
+
+                //--particle distributions using mf=4
+                } else if mf == 4 {
+                    c.findf(matd, mf, mt, nin);
+                    c.contio(nin, 0, 0, &mut scr.at(1), &mut nb, &mut nw);
+                    ltt = c.l2h;
+                    lld = 1;
+                    awp = cp_awp(mt);
+
+                    //--legendre (ltt=1) or tabulated (ltt=2) distributions
+                    if ltt == 1 || ltt == 2 {
+                        c.contio(nin, 0, 0, &mut scr.at(1), &mut nb, &mut nw);
+                        lct = c.l2h;
+                        c.tab2io(nin, 0, 0, &mut scr.at(1), &mut nb, &mut nw);
+                        ne = c.n2h;
+                        xss[landh + jp - 1] = (*next - andh + 1) as f64;
+                        xss[*next] = ne as f64;
+                        let iex = *next;
+                        let il = iex + ne;
+                        *next = il + ne + 1;
+                        llht = 1;
+                        lld = llht + 8 + 2 * ne;
+                        cp_head(&mut scr, llht, ne);
+                        amass = awr / awi;
+                        aprime = awp / awi;
+                        for iie in 1..=ne {
+                            ll = lld;
+                            if ltt == 1 {
+                                c.listio(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                                ptleg2(c, &mut scr.at(lld));
+                            } else {
+                                c.tab1io(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                                ll += nw;
+                                while nb != 0 {
+                                    c.moreio(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                                    ll += nw;
+                                }
+                                pttab2(&mut scr.at(lld));
+                            }
+                            xss[iex + iie] = sigfig(scr[lld + 1] / emev, 7, 0);
+                            m = nint(scr[lld + 4]);
+                            n = nint(scr[lld + 5]);
+                            xss[il + iie] = (*next - andh + 1) as f64;
+                            xss[il + iie] = -xss[il + iie];
+                            int = nint(scr[lld + 7]);
+                            let nx0 = *next;
+                            xss[nx0] = int as f64;
+                            xss[nx0 + 1] = n as f64;
+                            if nx0 + 2 + 3 * n > NXSS_I {
+                                c.error("acelcp", "insufficient storage for angular distributions.", " ");
+                            }
+                            for i in 1..=n {
+                                xss[nx0 + 1 + i] = sigfig(scr[lld + 4 + 2 * m + 2 * i], 7, 0);
+                                xss[nx0 + 1 + n + i] = sigfig(scr[lld + 5 + 2 * m + 2 * i], 7, 0);
+                                if ltt == 2 && xss[nx0 + 1 + n + i] < small {
+                                    xss[nx0 + 1 + n + i] = 0.0;
+                                }
+                            }
+                            ubar = cp_cdf(xss, nx0, n, int);
+                            *next += 2 + 3 * n;
+                            e = xss[iex + iie];
+                            th = (1.0 + amass) * q / amass;
+                            r1 = amass * (amass + 1.0 - aprime) / aprime;
+                            r2 = aprime / powc(1.0 + amass, 2);
+                            betasq = r1 * (1.0 + th / e);
+                            if betasq < zero {
+                                betasq = 0.0;
+                            }
+                            scr[llht + 6 + 2 * iie] = e;
+                            scr[llht + 7 + 2 * iie] = e * r2 * (betasq + 1.0 + 2.0 * ubar * sqrt(betasq));
+                        }
+                        // add in contribution to heating
+                        naa = nint(xss[hpd + 1]);
+                        nrr = 1;
+                        npp = 2;
+                        for ie in it..=nes {
+                            e = xss[esz + ie - 1];
+                            c.terpa(&mut h, e, &mut en, &mut idis, &scr.at(llht), &mut npp, &mut nrr);
+                            ss = 0.0;
+                            if ie >= iaa {
+                                ss = xss[2 + k + ie - iaa];
+                            }
+                            xss[hpd + 2 + naa + ie - it] = xss[hpd + 2 + naa + ie - it] + h * ss;
+                        }
+                    }
+
+                //--normal branch for other laws (mf=6)
+                } else {
+                    c.findf(matd, mf, mt, nin);
+                    c.contio(nin, 0, 0, &mut scr.at(1), &mut nb, &mut nw);
+                    nk = c.n1h;
+                    for ik in 1..=nk {
+                        ll = 1;
+                        lly = ll;
+                        c.tab1io(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                        izap = nint(c.c1h);
+                        awp = c.c2h;
+                        law = c.l2h;
+                        ll += nw;
+                        while nb != 0 {
+                            c.moreio(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                            ll += nw;
+                        }
+                        if ik == fe.lprod[j] {
+                            lld = ll;
+                            xss[landh + jp - 1] = -1.0;
+                        }
+
+                        //--special steps for two-body recoil distributions
+                        //--back up to corresponding law=2 distribution
+                        izarec = 0;
+                        awprec = 0.0;
+                        if ik == fe.lprod[j] && law == 4 {
+                            izarec = izap;
+                            awprec = awp;
+                            c.findf(matd, mf, mt, nin);
+                            c.contio(nin, 0, 0, &mut scr.at(1), &mut nb, &mut nw);
+                            ll = 1;
+                            lly = ll;
+                            c.tab1io(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                            izap = nint(c.c1h);
+                            awp = c.c2h;
+                            law = c.l2h;
+                            ll += nw;
+                            while nb != 0 {
+                                c.moreio(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                                ll += nw;
+                            }
+                        }
+
+                        //--law 2 angular distribution
+                        //--also used for law 4 two-body recoils
+                        if (ik == fe.lprod[j] && law == 2) || (izarec == ip && law == 2) {
+                            ll = lld;
+                            c.tab2io(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                            xss[landh + jp - 1] = (*next - andh + 1) as f64;
+                            ne = nint(scr[ll + 5]);
+                            xss[*next] = ne as f64;
+                            let iex = *next;
+                            let il = iex + ne;
+                            *next = il + ne + 1;
+                            llht = lld;
+                            lld = llht + 8 + 2 * ne;
+                            cp_head(&mut scr, llht, ne);
+                            amass = awr / awi;
+                            if izarec == 0 {
+                                aprime = awp / awi;
+                            } else {
+                                aprime = awprec / awi;
+                            }
+                            for iie in 1..=ne {
+                                ll = lld;
+                                c.listio(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                                lang = nint(scr[lld + 2]);
+                                if lang == 0 {
+                                    if izarec != 0 {
+                                        nl = nint(scr[lld + 5]);
+                                        for iil in 1..=nl {
+                                            if iil % 2 == 1 {
+                                                scr[lld + 5 + iil] = -scr[lld + 5 + iil];
+                                            }
+                                        }
+                                    }
+                                    ptleg2(c, &mut scr.at(lld));
+                                } else {
+                                    iint = lang - 10;
+                                    nn = nint(scr[lld + 5]);
+                                    for kk in 1..=nw - 4 {
+                                        scr[lld + 2 + nw - kk] = scr[lld + nw - kk];
+                                    }
+                                    scr[lld + 4] = 1.0;
+                                    scr[lld + 5] = nn as f64;
+                                    scr[lld + 6] = iint as f64;
+                                    scr[lld + 7] = iint as f64;
+                                    pttab2(&mut scr.at(lld));
+                                }
+                                xss[iex + iie] = sigfig(scr[lld + 1] / emev, 7, 0);
+                                m = nint(scr[lld + 4]);
+                                n = nint(scr[lld + 5]);
+                                xss[il + iie] = (*next - andh + 1) as f64;
+                                xss[il + iie] = -xss[il + iie];
+                                int = nint(scr[lld + 7]);
+                                let nx0 = *next;
+                                xss[nx0] = int as f64;
+                                xss[nx0 + 1] = n as f64;
+                                if nx0 + 2 + 3 * n > NXSS_I {
+                                    c.error("acelcp", "insufficient storage for angular distributions.", " ");
+                                }
+                                for i in 1..=n {
+                                    xss[nx0 + 1 + i] = sigfig(scr[lld + 4 + 2 * m + 2 * i], 7, 0);
+                                    xss[nx0 + 1 + n + i] = sigfig(scr[lld + 5 + 2 * m + 2 * i], 7, 0);
+                                    if xss[nx0 + 1 + n + i] < small {
+                                        xss[nx0 + 1 + n + i] = 0.0;
+                                    }
+                                }
+                                ubar = cp_cdf(xss, nx0, n, int);
+                                *next += 2 + 3 * n;
+                                e = xss[iex + iie];
+                                th = (1.0 + amass) * q / amass;
+                                r1 = amass * (amass + 1.0 - aprime) / aprime;
+                                r2 = aprime / powc(1.0 + amass, 2);
+                                betasq = r1 * (1.0 + th / e);
+                                if betasq < zero {
+                                    betasq = 0.0;
+                                }
+                                scr[llht + 6 + 2 * iie] = e;
+                                scr[llht + 7 + 2 * iie] = e * r2 * (betasq + 1.0 + 2.0 * ubar * sqrt(betasq));
+                            }
+                            // add in contribution to heating
+                            naa = nint(xss[hpd + 1]);
+                            nrr = 1;
+                            npp = 2;
+                            for ie in it..=nes {
+                                e = xss[esz + ie - 1];
+                                c.terpa(&mut h, e, &mut en, &mut idis, &scr.at(llht), &mut npp, &mut nrr);
+                                ss = 0.0;
+                                if ie >= iaa {
+                                    ss = xss[2 + k + ie - iaa];
+                                }
+                                xss[hpd + 2 + naa + ie - it] = xss[hpd + 2 + naa + ie - it] + h * ss;
+                            }
+
+                        //--law 7 angle-energy distribution
+                        } else if ik == fe.lprod[j] && law == 7 {
+                            ll = lld;
+                            c.tab2io(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                            xss[landh + jp - 1] = (*next - andh + 1) as f64;
+                            ne = nint(scr[ll + 5]);
+                            xss[*next] = ne as f64;
+                            na = *next;
+                            nc = *next + ne;
+                            *next += 1 + 2 * ne;
+                            for ie in 1..=ne {
+                                ll = lld;
+                                c.tab1io(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                                ll += nw;
+                                while nb != 0 {
+                                    c.moreio(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                                    ll += nw;
+                                }
+                                nmu = nint(scr[lld + 3]);
+                                nx = nint(scr[lld + 5]);
+                                intx = nint(scr[lld + 7]);
+                                xss[na + ie] = scr[lld + 1];
+                                xss[nc + ie] = -((*next - andh + 1) as f64);
+                                let nx0 = *next;
+                                xss[nx0] = intx as f64;
+                                xss[nx0 + 1] = nx as f64;
+                                if nx0 + 2 + 3 * nx > NXSS_I {
+                                    c.error("acelcp", "insufficient storage for angular distributions.", " ");
+                                }
+                                for ix in 1..=nx {
+                                    xss[nx0 + 1 + ix] = sigfig(scr[lld + 6 + 2 * ix], 7, 0);
+                                    xss[nx0 + 1 + nx + ix] = sigfig(scr[lld + 7 + 2 * ix], 7, 0);
+                                    if xss[nx0 + 1 + nx + ix] < small {
+                                        xss[nx0 + 1 + nx + ix] = 0.0;
+                                    }
+                                    if ix == 1 {
+                                        xss[nx0 + 1 + 2 * nx + ix] = 0.0;
+                                    }
+                                    if ix > 1 {
+                                        sum = xss[nx0 + 1 + 2 * nx + ix - 1]
+                                            + (xss[nx0 + 1 + nx + ix] + xss[nx0 + 1 + nx + ix - 1])
+                                                * (xss[nx0 + 1 + ix] - xss[nx0 + 1 + ix - 1])
+                                                / 2.0;
+                                        xss[nx0 + 1 + 2 * nx + ix] = sigfig(sum, 7, 0);
+                                    }
+                                }
+                                renorm = 1.0 / xss[nx0 + 1 + 3 * nx];
+                                for ix in 1..=nx {
+                                    xss[nx0 + 1 + nx + ix] = sigfig(renorm * xss[nx0 + 1 + nx + ix], 7, 0);
+                                    xss[nx0 + 1 + 2 * nx + ix] = sigfig(renorm * xss[nx0 + 1 + 2 * nx + ix], 9, 0);
+                                }
+                                *next += 2 + 3 * nx;
+                                ll = lld;
+                                for _imu in 1..=nmu {
+                                    c.tab1io(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                                    while nb != 0 {
+                                        c.moreio(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                                    }
+                                }
+                            }
+
+                        //--skip to the next subsection
+                        } else {
+                            skip6a(c, nin, &mut scr.at(1), law);
+                        }
+                    }
+                }
+            }
+        }
+
+        //--now go back and get the energy distribution data
+        let ldlwh = *next;
+        xss[ploct + 10 * (itype - 1) + 7] = ldlwh as f64;
+        let dlwh = ldlwh + ntrh;
+        xss[ploct + 10 * (itype - 1) + 8] = dlwh as f64;
+        *next = dlwh;
+        jp = 0;
+        for j in 1..=fe.nprod {
+            let ipj = fe.iprod[j];
+            mt = fe.mprod[j];
+            mf = fe.kprod[j];
+            iskip = 0;
+            if ipj != ip {
+                iskip = 1;
+            }
+            if mf == 0 {
+                iskip = 1;
+            }
+            if iskip == 0 {
+                jp += 1;
+                if mt == 2 {
+                    xss[ldlwh + jp - 1] = 0.0;
+                    iskip = 1;
+                }
+            }
+            if iskip != 0 {
+                continue;
+            }
+            xss[ldlwh + jp - 1] = (*next - dlwh + 1) as f64;
+            last = *next;
+            xss[*next] = 0.0;
+            xss[*next + 1] = 0.0;
+            *next += 3;
+            mtt = 0;
+            ir = 0;
+            while mtt != mt {
+                ir += 1;
+                mtt = nint(xss[mtr + ir - 1]);
+                k = nint(xss[lsig + ir - 1]) + sig - 1;
+                n = nint(xss[k + 1]);
+                iaa = nint(xss[k]);
+                q = xss[lqr + ir - 1];
+            }
+
+            //--special branch for neutron mt102
+            if mt == 102 && izai == 1 {
+                xss[last + 1] = 33.0;
+                let nx0 = *next;
+                xss[nx0] = 0.0;
+                xss[nx0 + 1] = 2.0;
+                xss[nx0 + 2] = sigfig(xss[esz + it - 1], 7, 0);
+                xss[nx0 + 3] = sigfig(xss[esz + nes - 1], 7, 0);
+                xss[nx0 + 4] = 1.0;
+                xss[nx0 + 5] = 1.0;
+                *next += 2 + 2 * 2;
+                xss[last + 2] = (*next - dlwh + 1) as f64;
+                amass = awr / awi;
+                aprime = awp / awi;
+                xss[*next] = sigfig((1.0 + amass) * (-q) / amass, 7, 0);
+                xss[*next + 1] = sigfig(amass * (amass + 1.0 - aprime) / powc(1.0 + amass, 2), 7, 0);
+                *next += 2;
+                // add in contribution to heating
+                naa = nint(xss[hpd + 1]);
+                for ie in it..=nes {
+                    tt = xss[esz + ie - 1] * xss[hpd + 2 + ie - it] * awi / (awr + awi);
+                    xss[hpd + 2 + naa + ie - it] = xss[hpd + 2 + naa + ie - it] + tt;
+                }
+
+            //--branch for mf=4 reactions
+            } else if mf == 4 {
+                c.findf(matd, mf, mt, nin);
+                c.contio(nin, 0, 0, &mut scr.at(1), &mut nb, &mut nw);
+                ltt = c.l2h;
+                awp = cp_awp(mt);
+                xss[last + 1] = 33.0;
+                xss[*next] = 0.0;
+                xss[*next + 1] = 2.0;
+                *next += 2 + 2 * 2;
+                xss[last + 2] = (*next - dlwh + 1) as f64;
+                amass = awr / awi;
+                aprime = awp / awi;
+                xss[*next] = sigfig((1.0 + amass) * (-q) / amass, 7, 0);
+                xss[*next + 1] = sigfig(amass * (amass + 1.0 - aprime) / powc(1.0 + amass, 2), 7, 0);
+                // add in contribution to heating
+                if ltt == 0 {
+                    naa = nint(xss[hpd + 1]);
+                    for ie in it..=nes {
+                        e = xss[esz + ie - 1];
+                        ss = 0.0;
+                        if ie >= iaa {
+                            ss = xss[2 + k + ie - iaa];
+                        }
+                        tt = xss[*next + 1] * (e - xss[*next]) * ss;
+                        xss[hpd + 2 + naa + ie - it] = xss[hpd + 2 + naa + ie - it] + tt;
+                    }
+                }
+                *next += 2;
+
+            //--normal branch for other reactions (mf=6)
+            } else {
+                //--first check the subsection to see whether
+                //--the distribution is isotropic or not.
+                isocp = 1;
+                c.findf(matd, mf, mt, nin);
+                c.contio(nin, 0, 0, &mut scr.at(1), &mut nb, &mut nw);
+                nk = c.n1h;
+                ik = 0;
+                idone = 0;
+                while ik < nk && idone == 0 {
+                    ik += 1;
+                    ll = 1;
+                    lly = ll;
+                    c.tab1io(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                    izap = nint(c.c1h);
+                    awp = c.c2h;
+                    law = c.l2h;
+                    ll += nw;
+                    while nb != 0 {
+                        c.moreio(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                        ll += nw;
+                    }
+
+                    //--if not the desired particle, skip the subsection
+                    if ik != fe.lprod[j] || law != 1 {
+                        skip6a(c, nin, &mut scr.at(1), law);
+
+                    //--we only need to check law 1 subsections
+                    } else {
+                        c.tab2io(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                        lang = nint(scr[ll + 2]);
+                        lep = nint(scr[ll + 3]);
+                        ne = nint(scr[ll + 5]);
+                        for _ie in 1..=ne {
+                            ll = lld;
+                            c.listio(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                            ll += nw;
+                            while nb != 0 {
+                                c.moreio(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                                ll += nw;
+                            }
+                            na = nint(scr[lld + 3]);
+                            if na > 0 {
+                                isocp = 0;
+                            }
+                        }
+                    }
+                }
+
+                //--go back and process the subsection
+                c.findf(matd, mf, mt, nin);
+                c.contio(nin, 0, 0, &mut scr.at(1), &mut nb, &mut nw);
+                nk = c.n1h;
+                ik = 0;
+                idone = 0;
+                while ik < nk && idone == 0 {
+                    ik += 1;
+                    ll = 1;
+                    lly = ll;
+                    c.tab1io(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                    izap = nint(c.c1h);
+                    awp = c.c2h;
+                    law = c.l2h;
+                    ll += nw;
+                    while nb != 0 {
+                        c.moreio(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                        ll += nw;
+                    }
+
+                    //--if not the desired particle, skip the subsection
+                    if izap != ip {
+                        skip6a(c, nin, &mut scr.at(1), law);
+
+                    //--mt102 subsection
+                    } else if mt == 102 {
+                        xss[last + 1] = 33.0;
+                        let nx0 = *next;
+                        xss[nx0] = 0.0;
+                        xss[nx0 + 1] = 2.0;
+                        xss[nx0 + 2] = sigfig(xss[esz + it - 1], 7, 0);
+                        xss[nx0 + 3] = sigfig(xss[esz + nes - 1], 7, 0);
+                        xss[nx0 + 4] = 1.0;
+                        xss[nx0 + 5] = 1.0;
+                        *next += 2 + 2 * 2;
+                        xss[last + 2] = (*next - dlwh + 1) as f64;
+                        amass = awr / awi;
+                        aprime = awp / awi;
+                        xss[*next] = sigfig((1.0 + amass) * (-q) / amass, 7, 0);
+                        xss[*next + 1] = sigfig(amass * (amass + 1.0 - aprime) / powc(1.0 + amass, 2), 7, 0);
+                        *next += 2;
+                        // add in contribution to heating
+                        naa = nint(xss[hpd + 1]);
+                        for ie in it..=nes {
+                            tt = xss[esz + ie - 1] * xss[hpd + 2 + ie - it] * awi / (awr + awi);
+                            xss[hpd + 2 + naa + ie - it] = xss[hpd + 2 + naa + ie - it] + tt;
+                        }
+                        skip6a(c, nin, &mut scr.at(1), law);
+
+                    //--skip if not correct subsection
+                    } else if ik != fe.lprod[j] {
+                        skip6a(c, nin, &mut scr.at(1), law);
+
+                    //--law 1 or 2 subsections
+                    } else if law == 1 || law == 2 {
+                        c.tab2io(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                        lang = nint(scr[ll + 2]);
+                        lawnow = 0;
+                        if law == 1 && lang == 1 && isocp == 0 {
+                            lawnow = 61;
+                        }
+                        if law == 1 && lang == 1 && isocp == 1 {
+                            lawnow = 4;
+                        }
+                        if law == 1 && lang == 2 {
+                            lawnow = 44;
+                        }
+                        if law == 2 {
+                            lawnow = 33;
+                        }
+                        if law == 1 && lang >= 11 {
+                            lawnow = 61;
+                        }
+                        if lawnow == 0 {
+                            c.error("acelcp", "unsupported law and lang", " ");
+                        }
+                        xss[last + 1] = lawnow as f64;
+                        if law == 1 && isocp == 1 {
+                            xss[landh + jp - 1] = 0.0;
+                        }
+                        lep = nint(scr[ll + 3]);
+                        ne = nint(scr[ll + 5]);
+                        xss[*next] = 0.0;
+                        lee = *next;
+                        xss[*next + 1] = 2.0;
+                        *next += 2 + 2 * 2;
+                        xss[last + 2] = (*next - dlwh + 1) as f64;
+                        if law == 1 {
+                            xss[*next] = 0.0;
+                            xss[*next + 1] = ne as f64;
+                            lle = *next + 2;
+                            *next = lle + 2 * ne;
+                        }
+                        llh = ll;
+                        cp_head(&mut scr, llh, ne);
+                        lld = llh + 8 + 2 * ne;
+                        for ie in 1..=ne {
+                            ll = lld;
+                            c.listio(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                            ll += nw;
+                            while nb != 0 {
+                                c.moreio(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                                ll += nw;
+                            }
+                            if ie == 1 {
+                                xss[lee + 2] = sigfig(scr[lld + 1] / emev, 7, 0);
+                                xss[lee + 4] = 1.0;
+                            } else if ie == ne {
+                                xss[lee + 3] = sigfig(scr[lld + 1] / emev, 7, 0);
+                                xss[lee + 5] = 1.0;
+                            }
+                            if law != 2 {
+                                // law=1
+                                xss[lle + ie - 1] = sigfig(scr[lld + 1] / emev, 7, 0);
+                                ee = xss[lle + ie - 1];
+                                xss[lle + ne + ie - 1] = (*next - dlwh + 1) as f64;
+                                nd = nint(scr[lld + 2]);
+                                na = nint(scr[lld + 3]);
+                                ncyc = na + 2;
+                                ng = nint(scr[lld + 5]);
+                                let nx0 = *next;
+                                if lawnow == 4 {
+                                    xss[nx0] = lep as f64;
+                                } else {
+                                    xss[nx0] = (lep + 10 * nd) as f64;
+                                }
+                                xss[nx0 + 1] = ng as f64;
+                                nexcd = nx0 + 4 * ng + 2;
+                                amass = awp * emc2;
+                                avadd = awi * sqrt(2.0 * ee / (emc2 * awi)) / (awi + awr);
+                                avlab = 0.0;
+                                avll = 0.0;
+                                for ig in 1..=ng {
+                                    // distribution
+                                    xss[nx0 + 1 + ig] = sigfig(scr[lld + 6 + ncyc * (ig - 1)] / emev, 7, 0);
+                                    xss[nx0 + 1 + ig + ng] = sigfig(scr[lld + 7 + ncyc * (ig - 1)] * emev, 7, 0);
+                                    test = xss[nx0 + 1 + ig + ng];
+                                    if test > 0.0 && test < small {
+                                        xss[nx0 + 1 + ig + ng] = small;
+                                    }
+                                    xss[nx0 + 1 + ig + 2 * ng] = 0.0;
+                                    if ig <= nd {
+                                        xss[nx0 + 1 + ig + 2 * ng] =
+                                            xss[nx0 + 1 + ig + 2 * ng] + scr[lld + 7 + ncyc * (ig - 1)];
+                                    }
+                                    if nd > 0 && ig == nd + 1 {
+                                        xss[nx0 + 1 + ig + 2 * ng] = xss[nx0 + ig + 2 * ng];
+                                    }
+                                    if ig > nd + 1 && lep == 1 {
+                                        xss[nx0 + 1 + ig + 2 * ng] = xss[nx0 + ig + 2 * ng]
+                                            + scr[lld + 7 + ncyc * (ig - 2)]
+                                                * (scr[lld + 6 + ncyc * (ig - 1)] - scr[lld + 6 + ncyc * (ig - 2)]);
+                                    }
+                                    if ig > nd + 1 && lep == 2 {
+                                        xss[nx0 + 1 + ig + 2 * ng] = xss[nx0 + ig + 2 * ng]
+                                            + ((scr[lld + 7 + ncyc * (ig - 2)] + scr[lld + 7 + ncyc * (ig - 1)]) / 2.0)
+                                                * (scr[lld + 6 + ncyc * (ig - 1)] - scr[lld + 6 + ncyc * (ig - 2)]);
+                                    }
+                                    rkal = 0.0;
+                                    akal = 0.0;
+                                    // kalbach distribution
+                                    if lang == 2 {
+                                        rkal = scr[lld + 8 + ncyc * (ig - 1)];
+                                        xss[nx0 + 1 + ig + 3 * ng] = sigfig(rkal, 7, 0);
+                                        ep = xss[nx0 + 1 + ig];
+                                        if na == 2 {
+                                            akal = scr[lld + 9 + ncyc * (ig - 1)];
+                                        } else {
+                                            akal = bachaa(c, izai, izap, iza, ee, ep);
+                                        }
+                                        xss[nx0 + 1 + ig + 4 * ng] = sigfig(akal, 7, 0);
+                                    // legendre or tabulated distribution
+                                    } else if lawnow == 61 {
+                                        ep = xss[nx0 + 1 + ig];
+                                        if lang == 1 {
+                                            scr[ll] = 0.0;
+                                            scr[ll + 1] = ep;
+                                            scr[ll + 2] = 0.0;
+                                            scr[ll + 3] = 0.0;
+                                            scr[ll + 4] = na as f64;
+                                            scr[ll + 5] = 0.0;
+                                            for ia in 1..=na {
+                                                let lll = lld + 7 + ncyc * (ig - 1);
+                                                scr[ll + 5 + ia] = 0.0;
+                                                if scr[lll] != zero {
+                                                    scr[ll + 5 + ia] = scr[lll + ia] / scr[lll];
+                                                }
+                                            }
+                                            ptleg2(c, &mut scr.at(ll));
+                                            intmu = 2;
+                                            nmu = nint(scr[ll + 5]);
+                                            llx = ll + 6;
+                                        } else {
+                                            intmu = lang - 10;
+                                            nmu = na / 2;
+                                            llx = lld + 6 + ncyc * (ig - 1);
+                                        }
+                                        xss[nx0 + 1 + 3 * ng + ig] = (nexcd - dlwh + 1) as f64;
+                                        xss[nexcd] = intmu as f64;
+                                        xss[nexcd + 1] = nmu as f64;
+                                        for imu in 1..=nmu {
+                                            xss[nexcd + 1 + imu] = scr[llx + 2 * imu];
+                                            xss[nexcd + 1 + nmu + imu] = scr[llx + 1 + 2 * imu];
+                                            if imu == 1 {
+                                                sum = 0.0;
+                                                xss[nexcd + 1 + 2 * nmu + imu] = 0.0;
+                                            } else {
+                                                del = scr[llx + 2 * imu] - scr[llx + 2 * imu - 2];
+                                                if intmu == 1 {
+                                                    sum = sum + del * scr[llx + 1 + 2 * imu - 2];
+                                                    xss[nexcd + 1 + 2 * nmu + imu] = sum;
+                                                } else {
+                                                    av = (scr[llx + 1 + 2 * imu] + scr[llx + 1 + 2 * imu - 2]) / 2.0;
+                                                    sum = sum + del * av;
+                                                    xss[nexcd + 1 + 2 * nmu + imu] = sum;
+                                                }
+                                            }
+                                        }
+                                        for imu in 1..=nmu {
+                                            xss[nexcd + 1 + imu] = sigfig(xss[nexcd + 1 + imu] / sum, 7, 0);
+                                            xss[nexcd + 1 + nmu + imu] = sigfig(xss[nexcd + 1 + nmu + imu] / sum, 7, 0);
+                                            xss[nexcd + 1 + 2 * nmu + imu] =
+                                                sigfig(xss[nexcd + 1 + 2 * nmu + imu] / sum, 7, 0);
+                                        }
+                                        nexcd = nexcd + 2 + 3 * nmu;
+                                    }
+                                    // average lab energy
+                                    if ig != 1 {
+                                        eavi = xss[nx0 + 1 + ig];
+                                        if na == 0 {
+                                            avl = eavi;
+                                        } else {
+                                            avcm = sqrt(2.0 * eavi / amass);
+                                            sign = 1.0;
+                                            avl = eavl(akal, amass, avcm, avadd, rkal, sign);
+                                        }
+                                        dele = xss[nx0 + 1 + ig] - xss[nx0 + ig];
+                                        if lep == 1 {
+                                            avav = xss[nx0 + ig + ng] * (avll + avl) / 2.0;
+                                        } else {
+                                            avav = (xss[nx0 + ig + ng] * avll + xss[nx0 + ig + 1 + ng] * avl) / 2.0;
+                                        }
+                                        avlab = avlab + avav * dele;
+                                        avll = avl;
+                                    }
+                                }
+                                renorm = 1.0 / xss[nx0 + 1 + 3 * ng];
+                                for ig in 1..=ng {
+                                    xss[nx0 + 1 + ng + ig] = sigfig(renorm * xss[nx0 + 1 + ng + ig], 7, 0);
+                                    xss[nx0 + 1 + 2 * ng + ig] = sigfig(renorm * xss[nx0 + 1 + 2 * ng + ig], 9, 0);
+                                }
+                                scr[llh + 6 + 2 * ie] = ee;
+                                scr[llh + 7 + 2 * ie] = avlab;
+                                if lawnow == 61 {
+                                    *next = nexcd;
+                                } else {
+                                    *next = nx0 + 2 + (2 * na + 3) * ng;
+                                }
+                            }
+                        }
+                        // law2
+                        if law == 2 {
+                            amass = awr / awi;
+                            aprime = awp / awi;
+                            xss[*next] = sigfig((1.0 + amass) * (-q) / amass, 7, 0);
+                            xss[*next + 1] = sigfig(amass * (amass + 1.0 - aprime) / powc(1.0 + amass, 2), 7, 0);
+                            *next += 2;
+                        } else {
+                            // add in contribution to heating
+                            // for this subsection
+                            if lld + nes - it > nwscr {
+                                c.error("acelcp", "scratch array overflowing.", "reduce the number of energy points. ");
+                            }
+                            nrr = 1;
+                            npp = 2;
+                            for ie in it..=nes {
+                                e = xss[esz + ie - 1] * emev;
+                                c.terpa(&mut y, e, &mut en, &mut idis, &scr.at(lly), &mut npp, &mut nrr);
+                                ss = 0.0;
+                                if ie >= iaa {
+                                    ss = xss[2 + k + ie - iaa];
+                                }
+                                scr[lld + ie - it] = y * ss;
+                            }
+                            naa = nint(xss[hpd + 1]);
+                            nrr = 1;
+                            npp = 2;
+                            for ie in it..=nes {
+                                e = xss[esz + ie - 1];
+                                if law == 1 {
+                                    c.terpa(&mut h, e, &mut en, &mut idis, &scr.at(llh), &mut npp, &mut nrr);
+                                } else {
+                                    tt1 = amass * (amass + 1.0 - aprime) / aprime;
+                                    tt2 = 1.0 + ((1.0 + amass) / amass) * (q / e);
+                                    h = e * (1.0 + tt1 * tt2) * aprime / powc(1.0 + amass, 2);
+                                }
+                                xss[hpd + 2 + naa + ie - it] = xss[hpd + 2 + naa + ie - it] + h * scr[lld + ie - it];
+                            }
+                        }
+                        idone = 1;
+
+                    //--law 3 isotropic two-body distributions
+                    //--and law 4 two-body recoil distributions
+                    } else if law == 3 || law == 4 {
+                        xss[last + 1] = 33.0;
+                        if law == 3 {
+                            xss[landh + jp - 1] = 0.0;
+                        }
+                        xss[*next] = 0.0;
+                        xss[*next + 1] = 2.0;
+                        *next += 2 + 2 * 2;
+                        xss[last + 2] = (*next - dlwh + 1) as f64;
+                        amass = awr / awi;
+                        aprime = awp / awi;
+                        xss[*next] = sigfig((1.0 + amass) * (-q) / amass, 7, 0);
+                        xss[*next + 1] = sigfig(amass * (amass + 1.0 - aprime) / powc(1.0 + amass, 2), 7, 0);
+                        if law != 4 {
+                            // add in contribution to heating
+                            naa = nint(xss[hpd + 1]);
+                            for ie in it..=nes {
+                                e = xss[esz + ie - 1];
+                                ss = 0.0;
+                                if ie >= iaa {
+                                    ss = xss[2 + k + ie - iaa];
+                                }
+                                tt = xss[*next + 1] * (e - xss[*next]) * ss;
+                                xss[hpd + 2 + naa + ie - it] = xss[hpd + 2 + naa + ie - it] + tt;
+                            }
+                        }
+                        *next += 2;
+                        idone = 1;
+
+                    //--law 6, phase space
+                    } else if law == 6 {
+                        xss[last + 1] = 66.0;
+                        c.contio(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                        apsx = scr[ll];
+                        npsx = nint(scr[ll + 5]);
+                        xss[*next] = 0.0;
+                        lee = *next;
+                        xss[*next + 1] = 2.0;
+                        *next += 2 + 2 * 2;
+                        xss[last + 2] = (*next - dlwh + 1) as f64;
+                        xss[*next] = npsx as f64;
+                        xss[*next + 1] = apsx;
+                        xss[*next + 2] = 2.0;
+                        *next += 3;
+                        let step1 = pow(ten, one / 5.0);
+                        let step2 = one / 50.0;
+                        xx = elow;
+                        n = 1;
+                        let test1 = one + one / 100000.0;
+                        let test2 = one / 10.0 - one / 1000000.0;
+                        let test3 = one - one / 100000.0;
+                        while xx < test1 {
+                            n += 1;
+                            if xx < test2 {
+                                xx *= step1;
+                            } else {
+                                xx += step2;
+                            }
+                        }
+                        nn = n;
+                        let nx0 = *next;
+                        xss[nx0] = nn as f64;
+                        xl = 0.0;
+                        pl = 0.0;
+                        yn = 0.0;
+                        n = 1;
+                        xss[nx0 + n] = xl;
+                        xss[nx0 + nn + n] = pl;
+                        xss[nx0 + 2 * nn + n] = yn;
+                        xx = elow;
+                        while xx < test1 {
+                            n += 1;
+                            if xx > test3 {
+                                xx = 1.0;
+                                pn = 0.0;
+                            } else {
+                                rn = 3.0;
+                                pn = sqrt(xx) * pow(1.0 - xx, rn * npsx as f64 / 2.0 - 4.0);
+                            }
+                            yn = yn + (xx - xl) * (pn + pl) / 2.0;
+                            xss[nx0 + n] = sigfig(xx, 7, 0);
+                            xss[nx0 + nn + n] = pn;
+                            xss[nx0 + 2 * nn + n] = yn;
+                            xl = xx;
+                            pl = pn;
+                            if xx < test2 {
+                                xx *= step1;
+                            } else {
+                                xx += step2;
+                            }
+                        }
+                        sum = yn;
+                        for kk in 1..=nn {
+                            xss[nx0 + nn + kk] = sigfig(xss[nx0 + nn + kk] / sum, 7, 0);
+                            xss[nx0 + 2 * nn + kk] = sigfig(xss[nx0 + 2 * nn + kk] / sum, 9, 0);
+                        }
+                        naa = nint(xss[hpd + 1]);
+                        nrr = 1;
+                        npp = 2;
+                        // add in this part of the heating
+                        for ie in it..=nes {
+                            e = xss[esz + ie - 1];
+                            ee = e * emev;
+                            ecm = e * awi / (awi + awr);
+                            ecm = ecm * awp / (awi + awr);
+                            ea = e * awr / (awi + awr) + q;
+                            eim = ea * (apsx - awp) / apsx;
+                            h = 0.0;
+                            chek = 0.0;
+                            dmu = 1.0;
+                            dmu /= 5.0;
+                            for imu in 1..=11 {
+                                amuu = -1.0 + dmu * (imu - 1) as f64;
+                                e1l = 0.0;
+                                e2l = 0.0;
+                                sum = 0.0;
+                                chk = 0.0;
+                                for iep in 1..=nn {
+                                    ep = xss[nx0 + iep] * eim;
+                                    pp = xss[nx0 + nn + iep] / eim;
+                                    disc = ep - ecm * (1.0 - amuu * amuu);
+                                    if disc >= zero {
+                                        v1 = amuu * sqrt(ecm) + sqrt(disc);
+                                        v2 = amuu * sqrt(ecm) - sqrt(disc);
+                                        e1 = v1 * v1;
+                                        e2 = v2 * v2;
+                                        if v2 < zero {
+                                            e2 = -e2;
+                                        }
+                                        pp1 = 0.0;
+                                        if ep > zero {
+                                            pp1 = pp * sqrt(e1) / sqrt(ep);
+                                        }
+                                        pp2 = 0.0;
+                                        if v2 > zero && ep > zero {
+                                            pp2 = pp * sqrt(e2) / sqrt(ep);
+                                        }
+                                        if e1l > zero {
+                                            de = e1 - e1l;
+                                            if de < zero {
+                                                de = -de;
+                                            }
+                                            sum = sum + de * (e1 * pp1 + e1l * pp1l) / 2.0;
+                                            chk = chk + de * (pp1 + pp1l) / 2.0;
+                                            if e2 > zero && e2l > zero {
+                                                de = e2l - e2;
+                                                if de < zero {
+                                                    de = -de;
+                                                }
+                                                sum = sum + de * (e2 * pp2 + e2l * pp2l) / 2.0;
+                                                chk = chk + de * (pp2 + pp2l) / 2.0;
+                                            }
+                                        }
+                                        e1l = e1;
+                                        e2l = e2;
+                                        pp1l = pp1;
+                                        pp2l = pp2;
+                                    }
+                                }
+                                eav = sum;
+                                if chk != zero {
+                                    eav /= chk;
+                                }
+                                if imu > 1 {
+                                    h = h + (sum + suml) / 10.0;
+                                }
+                                if imu > 1 {
+                                    chek = chek + (chk + chkl) / 10.0;
+                                }
+                                suml = sum;
+                                chkl = chk;
+                            }
+                            if chek > zero {
+                                h /= chek;
+                            }
+                            c.terpa(&mut y, ee, &mut en, &mut idis, &scr.at(lly), &mut npp, &mut nrr);
+                            ss = 0.0;
+                            if ie >= iaa {
+                                ss = xss[2 + k + ie - iaa];
+                            }
+                            xss[hpd + 2 + naa + ie - it] = xss[hpd + 2 + naa + ie - it] + h * y * ss;
+                        }
+                        *next += 1 + 3 * nn;
+                        idone = 1;
+
+                    //--law 7, angle-energy
+                    } else if law == 7 {
+                        xss[last + 1] = 67.0;
+                        c.tab2io(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                        lep = nint(scr[ll + 3]);
+                        ne = nint(scr[ll + 5]);
+                        xss[last + 2] = (*next - dlwh + 1) as f64;
+                        xss[*next] = 0.0;
+                        xss[*next + 1] = ne as f64;
+                        lee = *next + 2;
+                        *next = lee + 2 * ne;
+                        llht = ll;
+                        llad = llht + 8 + 2 * ne;
+                        cp_head(&mut scr, llht, ne);
+                        nrr = 1;
+                        npp = 2;
+                        for ie in 1..=ne {
+                            ll = llad;
+                            c.tab1io(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                            ll += nw;
+                            while nb != 0 {
+                                c.moreio(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                                ll += nw;
+                            }
+                            intmu = c.l1h;
+                            nmu = c.l2h;
+                            e = c.c2h;
+                            ee = c.c2h / emev;
+                            xss[lee + ie - 1] = sigfig(ee, 7, 0);
+                            xss[lee + ne + ie - 1] = (*next - dlwh + 1) as f64;
+                            xss[*next] = intmu as f64;
+                            xss[*next + 1] = nmu as f64;
+                            *next += 2;
+                            mus = *next;
+                            *next += 2 * nmu;
+                            lld = llad + nw;
+                            nra = 1;
+                            npa = 2;
+                            ebar = 0.0;
+                            chek = 0.0;
+                            for imu in 1..=nmu {
+                                ll = lld;
+                                c.tab1io(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                                npep = c.n2h;
+                                intep = nint(scr[ll + 7]);
+                                ll += nw;
+                                while nb != 0 {
+                                    c.moreio(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                                    ll += nw;
+                                }
+                                xss[mus + imu - 1] = c.c2h;
+                                amuu = c.c2h;
+                                xss[mus + nmu + imu - 1] = (*next - dlwh + 1) as f64;
+                                xss[*next] = intep as f64;
+                                xss[*next + 1] = npep as f64;
+                                *next += 1;
+                                let nx0 = *next;
+                                xss[nx0 + 1 + 2 * npep] = 0.0;
+                                eav = 0.0;
+                                chk = 0.0;
+                                for ki in 1..=npep {
+                                    xss[nx0 + ki] = sigfig(scr[lld + 8 + 2 * (ki - 1)] / emev, 7, 0);
+                                    xss[nx0 + npep + ki] = sigfig(scr[lld + 9 + 2 * (ki - 1)] * emev, 7, 0);
+                                    if ki != 1 {
+                                        let x1 = scr[lld + 8 + 2 * (ki - 2)];
+                                        let x2 = scr[lld + 8 + 2 * (ki - 1)];
+                                        let y1 = scr[lld + 9 + 2 * (ki - 2)];
+                                        let y2 = scr[lld + 9 + 2 * (ki - 1)];
+                                        if intep == 1 {
+                                            xss[nx0 + 2 * npep + ki] = xss[nx0 + 2 * npep + ki - 1] + y1 * (x2 - x1);
+                                            eav = eav + y1 * (x2 - x1) * (x2 + x1) / 2.0;
+                                            chk = chk + y1 * (x2 - x1);
+                                        } else if intep == 2 {
+                                            xss[nx0 + 2 * npep + ki] = xss[nx0 + 2 * npep + ki - 1] + (y1 + y2) * (x2 - x1) / 2.0;
+                                            eav = eav + (y1 * x1 + y2 * x2) * (x2 - x1) / 2.0;
+                                            chk = chk + (y1 + y2) * (x2 - x1) / 2.0;
+                                        }
+                                    }
+                                }
+                                renorm = 1.0;
+                                if xss[nx0 + 3 * npep] != zero {
+                                    renorm = 1.0 / xss[nx0 + 3 * npep];
+                                }
+                                for ki in 1..=npep {
+                                    xss[nx0 + npep + ki] = sigfig(renorm * xss[nx0 + npep + ki], 7, 0);
+                                    xss[nx0 + 2 * npep + ki] = sigfig(renorm * xss[nx0 + 2 * npep + ki], 9, 0);
+                                }
+                                *next = nx0 + 3 * npep + 1;
+                                c.terpa(&mut ad, amuu, &mut amun, &mut idis, &scr.at(llad), &mut npa, &mut nra);
+                                eav = ad * eav;
+                                chk = ad * chk;
+                                if imu > 1 {
+                                    ebar = ebar + (amuu - amulst) * (eav + eavlst) / 2.0;
+                                    chek = chek + (amuu - amulst) * (chk + chklst) / 2.0;
+                                }
+                                eavlst = eav;
+                                amulst = amuu;
+                                chklst = chk;
+                            }
+                            c.terpa(&mut y, e, &mut en, &mut idis, &scr.at(lly), &mut npp, &mut nrr);
+                            scr[llht + 6 + 2 * ie] = ee;
+                            scr[llht + 7 + 2 * ie] = y * ebar / emev;
+                        }
+                        // add in this contribution to the heating
+                        naa = nint(xss[hpd + 1]);
+                        nrr = 1;
+                        npp = 2;
+                        for ie in it..=nes {
+                            e = xss[esz + ie - 1];
+                            c.terpa(&mut h, e, &mut en, &mut idis, &scr.at(llht), &mut npp, &mut nrr);
+                            ss = 0.0;
+                            if ie >= iaa {
+                                ss = xss[2 + k + ie - iaa];
+                            }
+                            xss[hpd + 2 + naa + ie - it] = xss[hpd + 2 + naa + ie - it] + h * ss;
+                        }
+                        idone = 1;
+                    }
+                }
+            }
+
+        //--continue the loop over contributions to this production
+        }
+
+        //--divide the heating contribution by the total xsec
+        naa = nint(xss[hpd + 1]);
+        for ie in it..=nes {
+            if xss[esz + nes + ie - 1] != zero {
+                xss[hpd + 2 + naa + ie - it] = xss[hpd + 2 + naa + ie - it] / xss[esz + nes + ie - 1];
+            }
+            if xss[hpd + 2 + naa + ie - it] < delt {
+                xss[hpd + 2 + naa + ie - it] = 0.0;
+            }
+            if ip == 1 {
+                xss[hpd + 2 + naa + ie - it] = 0.0;
+            }
+            if izai > 1 {
+                xss[esz + 4 * nes + ie - 1] = xss[esz + 4 * nes + ie - 1] + xss[hpd + 2 + naa + ie - it];
+            }
+            xss[hpd + 2 + naa + ie - it] = sigfig(xss[hpd + 2 + naa + ie - it], 7, 0);
+            xss[esz + 4 * nes + ie - 1] = sigfig(xss[esz + 4 * nes + ie - 1], 7, 0);
+        }
+
+        //--fill in the yh block
+        let yh = *next;
+        xss[ploct + 10 * (itype - 1) + 9] = yh as f64;
+        xss[yh] = 0.0;
+        *next += 1;
+        for j in 1..=fe.nprod {
+            if fe.iprod[j] == ipp {
+                xss[*next] = fe.mprod[j] as f64;
+                *next += 1;
+            }
+        }
+        xss[yh] = (*next - yh - 1) as f64;
+
+    //--continue loop over production types
+    }
+    fc.len2 = *next - 1;
+    if izai <= 1 {
+        return;
+    }
+
+    //--for incident charged particles,
+    //--go back through file 6 and get heating from recoils
+    c.findf(matd, 6, 0, nin);
+    while c.mfh == 6 {
+        c.contio(nin, 0, 0, &mut scr.at(1), &mut nb, &mut nw);
+        if c.mfh == 6 && c.mth > 2 {
+            mt = c.mth;
+            mtt = 0;
+            ir = 0;
+            while mtt != mt {
+                ir += 1;
+                mtt = nint(xss[mtr + ir - 1]);
+                k = nint(xss[lsig + ir - 1]) + sig - 1;
+                n = nint(xss[k + 1]);
+                iaa = nint(xss[k]);
+                q = xss[lqr + ir - 1];
+            }
+            nk = c.n1h;
+            lly = 1;
+            for _ik in 1..=nk {
+                ll = lly;
+                c.tab1io(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                izap = nint(c.c1h);
+                awp = c.c2h;
+                law = c.l2h;
+                ll += nw;
+                while nb != 0 {
+                    c.moreio(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                    ll += nw;
+                }
+
+                //--compute the heating from this recoil nuclide
+                if izap > 2004 {
+                    //--law 1
+                    if law == 1 {
+                        c.tab2io(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                        lep = nint(scr[ll + 3]);
+                        ne = nint(scr[ll + 5]);
+                        llh = ll;
+                        cp_head(&mut scr, llh, ne);
+                        lld = llh + 8 + 2 * ne;
+                        nrr = 1;
+                        npp = 2;
+                        for ie in 1..=ne {
+                            ll = lld;
+                            c.listio(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                            ll += nw;
+                            while nb != 0 {
+                                c.moreio(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                                ll += nw;
+                            }
+                            e = c.c2h;
+                            if law != 2 {
+                                heat = 0.0;
+                                np = nint(scr[lld + 5]);
+                                c.terpa(&mut y, e, &mut en, &mut idis, &scr.at(lly), &mut npp, &mut nrr);
+                                for ipx in 1..=np {
+                                    ep = scr[lld + 4 + 2 * ipx];
+                                    g = scr[lld + 5 + 2 * ipx];
+                                    if ipx > 1 {
+                                        heat = heat + (ep - epl) * gl * (ep + epl) / 2.0;
+                                    }
+                                    epl = ep;
+                                    gl = g;
+                                }
+                                scr[llh + 6 + 2 * ie] = e;
+                                scr[llh + 7 + 2 * ie] = y * heat;
+                            }
+                        }
+                        mtt = 0;
+                        ir = 0;
+                        while mtt != c.mth {
+                            ir += 1;
+                            mtt = nint(xss[mtr + ir - 1]);
+                            k = nint(xss[lsig + ir - 1]) + sig - 1;
+                            n = nint(xss[k + 1]);
+                            iaa = nint(xss[k]);
+                        }
+                        nrr = 1;
+                        npp = 2;
+                        for ie in iaa..=nes {
+                            e = xss[esz + ie - 1] * emev;
+                            if law == 1 {
+                                c.terpa(&mut h, e, &mut en, &mut idis, &scr.at(llh), &mut npp, &mut nrr);
+                            } else {
+                                amass = awr / awp;
+                                h = 2.0 * amass * e / powc(1.0 + amass, 2);
+                            }
+                            h = (h / emev) * xss[2 + k + ie - iaa] / xss[esz + nes + ie - 1];
+                            xss[esz + 4 * nes + ie - 1] = sigfig(xss[esz + 4 * nes + ie - 1] + h, 7, 0);
+                        }
+                    } else if law == 4 {
+                        izarec = izap;
+                        awprec = awp;
+                        c.findf(matd, 6, mt, nin);
+                        c.contio(nin, 0, 0, &mut scr.at(1), &mut nb, &mut nw);
+                        nk = c.n1h;
+                        lly = 1;
+                        llht = lly;
+                        llad = llht + 8 + 2 * ne;
+                        cp_head(&mut scr, llht, ne);
+                        lly = lly + 8 + 2 * ne;
+                        ll = lly;
+                        c.tab1io(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                        izap = nint(c.c1h);
+                        awp = c.c2h;
+                        law = c.l2h;
+                        aprime = awp / awr;
+                        ll += nw;
+                        while nb != 0 {
+                            c.moreio(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                            ll += nw;
+                        }
+                        c.tab2io(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                        ne = nint(scr[ll + 5]);
+                        th = (1.0 + amass) * q / amass;
+                        r1 = amass * (amass + 1.0 - aprime) / aprime;
+                        r2 = (amass + 1.0 - aprime) / powc(1.0 + amass, 2);
+                        betasq = r1 * (1.0 + th / e);
+                        if betasq < zero {
+                            betasq = 0.0;
+                        }
+                        gammsq = powc(aprime / (amass + 1.0 - aprime), 2) * betasq;
+                        for ie in 1..=ne {
+                            c.listio(nin, 0, 0, &mut scr.at(ll), &mut nb, &mut nw);
+                            e = scr[ll + 1];
+                            ubar = scr[ll + 6];
+                            scr[llht + 6 + 2 * ie] = e;
+                            scr[llht + 7 + 2 * ie] = e * r2 * (gammsq + 1.0 - 2.0 * ubar * sqrt(gammsq));
+                        }
+                        nrr = 1;
+                        npp = 2;
+                        for ie in iaa..=nes {
+                            e = xss[esz + ie - 1] * emev;
+                            c.terpa(&mut h, e, &mut en, &mut idis, &scr.at(llht), &mut npp, &mut nrr);
+                            h = (h / emev) * xss[2 + k + ie - iaa] / xss[esz + nes + ie - 1];
+                            xss[esz + 4 * nes + ie - 1] = sigfig(xss[esz + 4 * nes + ie - 1] + h, 7, 0);
+                        }
+                    } else if law == 6 {
+                        let s = format!(" warning: law=6 heating for mt={} recoil neglected", ffmt::i(c.mth, 3));
+                        so(c, &s);
+                    } else if law == 0 {
+                        let strng = format!("no heating info for recoil particle {}", ffmt::i(izap, 5));
+                        c.mess("acelcp", &strng, " ");
+                    } else {
+                        c.mess("acelcp", "unexpected law for recoil", "subsection skipped");
+                    }
+
+                //--skip to the next subsection
+                } else {
+                    skip6a(c, nin, &mut scr.at(1), law);
+                }
+            }
+        }
+        c.tosend(nin, 0, 0, &mut scr.at(1));
+
+    //--continue loop over mts
+    }
+
+    //--finished
 }

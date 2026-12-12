@@ -1,6 +1,6 @@
 # Plan: port ACER
 
-Status: steps 1 to 7 done; step 8 next.
+Status: steps 1 to 8 done; step 9 next.
 
 ## Goal
 
@@ -108,6 +108,24 @@ notes record what each step found.
     tests.
 
 ## Notes
+
+### Step 8 (fast data: particle production)
+
+* `acelo.rs`: all of `acelcp` (yields, angular distributions, energy
+  distributions for laws 1, 2, 3, 4, 6 and 7, the mt102 recoil, MF4
+  data, the heating division, the `yh` block and the charged-particle
+  recoil heating). Helpers `cp_cdf`, `cp_head` and `cp_awp` hold
+  blocks that the Fortran repeats.
+* `acelf5` LF=12 (Madland-Nix) with `fmn` (adaptive integration, then
+  law 4). `mathm.rs` has `e1` and `gami` with the SLATEC routines that
+  they use (`dgamit`, `dgamma`, `dlngam`, `d9lgmc`, ...) and their
+  Chebyshev tables in `mathm_tables.rs`.
+* Fortran quirks kept: stale `amass`, `e`, `ne`, `awp`, `q` and `lld`
+  from one branch to the next (the recoil law-4 branch reads stale
+  `amass`, `e` and `ne`).
+* Results: the 35 particle-production cases are identical, so all 67
+  fast cases are identical. A hand case (Pu-241 with MF5 MT18 changed
+  to LF=12) is identical too.
 
 ### Step 7 (fast data: neutrons)
 
