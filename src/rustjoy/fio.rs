@@ -260,9 +260,12 @@ impl Io {
     fn unit(&mut self, nun: i32, formatted: bool) -> &mut Unit {
         if !self.units.contains_key(&nun) {
             // implicit open, as gfortran does with fort.N
+            // (gfortran creates the file when it does not exist)
             let path = format!("fort.{}", nun);
-            let recs = self.tapes.read(&path, Mode::from_formatted(formatted)).unwrap_or_default();
-            self.units.insert(nun, Unit { formatted, recs, pos: 0, path: Some(path), dirty: false });
+            let old = self.tapes.read(&path, Mode::from_formatted(formatted));
+            let dirty = old.is_none();
+            let recs = old.unwrap_or_default();
+            self.units.insert(nun, Unit { formatted, recs, pos: 0, path: Some(path), dirty });
         }
         let u = self.units.get_mut(&nun).unwrap();
         if u.formatted != formatted {
@@ -454,7 +457,20 @@ impl ListInput {
     /// receive no value (null values, or a terminating slash) are `None` and
     /// must be left unchanged by the caller.
     pub fn read(&mut self, kinds: &[Kind]) -> Vec<Option<Val>> {
-        let mut out: Vec<Option<Val>> = Vec::with_capacity(kinds.len());
+        let mut out = self.read_dyn(|o| kinds.get(o.len()).copied());
+        while out.len() < kinds.len() {
+            out.push(None);
+        }
+        out
+    }
+
+    /// One list-directed READ where the list depends on the values read
+    /// so far (an implied DO such as `read(nsysi,*) n,(x(i),i=1,n)`, whose
+    /// limit is the value of `n` just read). `next` gives the kind of the
+    /// next item from the items read so far, or `None` at the end of the
+    /// list. A slash ends the READ early: the result is then shorter.
+    pub fn read_dyn(&mut self, mut next: impl FnMut(&[Option<Val>]) -> Option<Kind>) -> Vec<Option<Val>> {
+        let mut out: Vec<Option<Val>> = Vec::new();
         if self.rec >= self.lines.len() {
             fatal_runtime("Fortran runtime error: End of file (standard input)");
         }
@@ -464,9 +480,9 @@ impl ListInput {
         let mut after_comma = false;
         let mut pending: Option<(usize, Option<(Vec<u8>, bool)>)> = None; // repeat
         let mut done = false;
-        while out.len() < kinds.len() {
+        while let Some(kind) = next(&out) {
             if let Some((n, v)) = pending.take() {
-                let k = kinds[out.len()];
+                let k = kind;
                 out.push(match &v {
                     None => None,
                     Some((t, q)) => Some(Self::convert(t, *q, k)),
@@ -476,7 +492,6 @@ impl ListInput {
                 }
                 continue;
             }
-            let kind = kinds[out.len()];
             // get next token
             let tok = self.next_token(&mut line, &mut p, &mut first, &mut after_comma, kind);
             match tok {
@@ -512,9 +527,6 @@ impl ListInput {
             }
         }
         let _ = done;
-        while out.len() < kinds.len() {
-            out.push(None);
-        }
         // the rest of the current record is skipped
         self.rec = line + 1;
         out

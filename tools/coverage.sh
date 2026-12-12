@@ -14,7 +14,11 @@ W=$(cd "$W" && pwd)
 export GCOV_PREFIX="$W/gcda" GCOV_PREFIX_STRIP=0
 for d in "$C"/*/; do
   n=$(basename "$d"); w="$W/runs/$n"; mkdir -p "$w"
-  for t in "$d"/tapes/*; do [ -e "$t" ] && ln -s "$(readlink -f "$t")" "$w/$(basename "$t")"; done
+  for t in "$d"/tapes/*; do
+    l=$(readlink "$t" || true)
+    if [ -n "$l" ] && [ "${l#/}" = "$l" ]; then ln -s "$l" "$w/$(basename "$t")"  # fort.N -> tapeN
+    elif [ -e "$t" ]; then ln -s "$(readlink -f "$t")" "$w/$(basename "$t")"; fi
+  done
   (cd "$w" && "$B/njoy" < "$d/pre.input" >/dev/null 2>&1; "$B/njoy" < "$d/run.input" >/dev/null 2>&1) || true
 done
 G="$W/gcda$OBJ"

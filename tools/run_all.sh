@@ -106,6 +106,26 @@ CPWV="$W/corpus-powr-var"
 python3 "$R/tools/make_variants_powr.py" "$N" "$CPWV"
 CPWK="$W/corpus-powr-cards"
 python3 "$R/tools/make_variants_powr.py" --cards "$N" "$CPWK"
+CE="$W/corpus-errorr"
+python3 "$R/tools/build_corpus.py" "$N" "$CE" --module errorr
+CEV="$W/corpus-errorr-var"
+python3 "$R/tools/make_variants_errorr.py" "$N" "$CEV"
+CC="$W/corpus-covr"
+python3 "$R/tools/build_corpus.py" "$N" "$CC" --module covr
+CCV="$W/corpus-covr-var"
+python3 "$R/tools/make_variants_covr.py" "$N" "$CCV"
+CW="$W/corpus-viewr"
+python3 "$R/tools/build_corpus.py" "$N" "$CW" --module viewr
+CWV="$W/corpus-viewr-var"
+python3 "$R/tools/make_variants_viewr.py" "$CWV"
+CPL="$W/corpus-plotr"
+python3 "$R/tools/build_corpus.py" "$N" "$CPL" --module plotr
+CPLV="$W/corpus-plotr-var"
+python3 "$R/tools/make_variants_plotr.py" "$N" "$CPLV"
+CAC="$W/corpus-acer"
+python3 "$R/tools/build_corpus.py" "$N" "$CAC" --module acer
+CACV="$W/corpus-acer-var"
+python3 "$R/tools/make_variants_acer.py" "$N" "$CAC" "$CACV"
 
 echo "== compare Fortran and Rust, byte for byte"
 echo "   reconr:"
@@ -160,6 +180,26 @@ echo "   groupr variants:"
 python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CGRV" "$W/compare-groupr-var" | tail -1
 echo "   powr variants:"
 python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CPWV" "$W/compare-powr-var" | tail -1
+echo "   errorr:"
+python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CE" "$W/compare-errorr" | tail -1
+echo "   errorr variants:"
+python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CEV" "$W/compare-errorr-var" | tail -1
+echo "   covr:"
+python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CC" "$W/compare-covr" | tail -1
+echo "   covr variants:"
+python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CCV" "$W/compare-covr-var" | tail -1
+echo "   viewr:"
+python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CW" "$W/compare-viewr" | tail -1
+echo "   viewr variants:"
+python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CWV" "$W/compare-viewr-var" | tail -1
+echo "   plotr:"
+python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CPL" "$W/compare-plotr" | tail -1
+echo "   plotr variants:"
+python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CPLV" "$W/compare-plotr-var" | tail -1
+echo "   acer:"
+python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CAC" "$W/compare-acer" | tail -1
+echo "   acer variants:"
+python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CACV" "$W/compare-acer-var" | tail -1
 echo "   powr lib=3 with the card-5 patch (patched Fortran, port with --features powr-cards):"
 python3 "$R/tools/compare.py" "$W/njoy-pfix/njoy" "$RUSTC" "$CPWK" "$W/compare-powr-cards" | tail -1
 echo "   synthetic cases against the patched Fortran:"
@@ -179,10 +219,10 @@ COMPARE_SETUP="$W/njoy-ref/njoy" python3 "$R/tools/compare.py" "$W/rust-1thread"
 echo "   broadr variants:"
 COMPARE_SETUP="$W/njoy-ref/njoy" python3 "$R/tools/compare.py" "$W/rust-1thread" "$RUST" "$CV" "$W/threads-broadr-var" | tail -1
 # THERMR (calcem), PURR (energy blocks) and LEAPR (trans) also use threads;
-# HEATR, GROUPR and GAMINR are checked too, as they write through the same
+# HEATR, GROUPR, GAMINR and ERRORR are checked too, as they write through the same
 # formatting code.
 for p in "thermr $CT" "thermr-var $CTV" "purr $CP" "purr-var $CPV" "leapr $CL" \
-         "leapr-var $CLV" "heatr $CH" "groupr $CGR" "gaminr $CGM"; do
+         "leapr-var $CLV" "heatr $CH" "groupr $CGR" "gaminr $CGM" "errorr $CE" "covr $CC"; do
   set -- $p
   echo "   $1:"
   COMPARE_SETUP="$W/njoy-ref/njoy" python3 "$R/tools/compare.py" "$W/rust-1thread" "$RUST" "$2" "$W/threads-$1" | tail -1
@@ -268,5 +308,25 @@ for d in "$CGR"/* "$CGRV"/*; do [ -e "$CGRA/$(basename "$d")" ] || ln -s "$d" "$
 bash "$R/tools/coverage.sh" "$W/njoy-cov" "$CGRA" "$W/coverage-groupr" groupr
 bash "$R/tools/coverage.sh" "$W/njoy-cov" "$CPWV" "$W/coverage-powr" powr
 bash "$R/tools/coverage.sh" "$W/njoy-pfix-cov" "$CPWK" "$W/coverage-powr-cards" powr
+CEA="$W/corpus-errorr-all"
+mkdir -p "$CEA"
+for d in "$CE"/* "$CEV"/*; do [ -e "$CEA/$(basename "$d")" ] || ln -s "$d" "$CEA/$(basename "$d")"; done
+bash "$R/tools/coverage.sh" "$W/njoy-cov" "$CEA" "$W/coverage-errorr" errorr samm
+CCA="$W/corpus-covr-all"
+mkdir -p "$CCA"
+for d in "$CC"/* "$CCV"/*; do [ -e "$CCA/$(basename "$d")" ] || ln -s "$d" "$CCA/$(basename "$d")"; done
+bash "$R/tools/coverage.sh" "$W/njoy-cov" "$CCA" "$W/coverage-covr" covr
+CWA="$W/corpus-viewr-all"
+mkdir -p "$CWA"
+for d in "$CW"/* "$CWV"/*; do [ -e "$CWA/$(basename "$d")" ] || ln -s "$d" "$CWA/$(basename "$d")"; done
+bash "$R/tools/coverage.sh" "$W/njoy-cov" "$CWA" "$W/coverage-viewr" viewr graph
+CPLA="$W/corpus-plotr-all"
+mkdir -p "$CPLA"
+for d in "$CPL"/* "$CPLV"/*; do [ -e "$CPLA/$(basename "$d")" ] || ln -s "$d" "$CPLA/$(basename "$d")"; done
+bash "$R/tools/coverage.sh" "$W/njoy-cov" "$CPLA" "$W/coverage-plotr" plotr
+CAA="$W/corpus-acer-all"
+mkdir -p "$CAA"
+for d in "$CAC"/* "$CACV"/*; do [ -e "$CAA/$(basename "$d")" ] || ln -s "$d" "$CAA/$(basename "$d")"; done
+bash "$R/tools/coverage.sh" "$W/njoy-cov" "$CAA" "$W/coverage-acer" acer acecm acedo acepa aceth acepn acefc
 python3 "$R/tools/gcov_union.py" "$W/coverage-powr/powr.f90.gcov" \
   "$W/coverage-powr-cards/powr.f90.gcov" "$R/tools/njoy-powr-cards.patch"

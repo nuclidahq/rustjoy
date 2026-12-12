@@ -404,3 +404,261 @@ def powr(
 ) -> Tape:
     """cards: the deck cards after card 2 (they depend on the data on the
     tape). Returns the output tape (text)."""
+def errorr(
+    endf: Tape,
+    pendf: Optional[Tape] = None,
+    gendf: Optional[Tape] = None,
+    covariances: Optional[Tape] = None,
+    *,
+    mat: int,
+    ign: int = 1,
+    iwt: int = 6,
+    iprint: int = 1,
+    irelco: int = 1,
+    mprint: int = 0,
+    tempin: float = 300.0,
+    iread: int = 0,
+    mfcov: int = 33,
+    irespr: int = 1,
+    legord: int = 1,
+    ifissp: Optional[int] = None,
+    efmean: Optional[float] = None,
+    dap: Optional[float] = None,
+    mts: Sequence[int] = (),
+    ek: Sequence[float] = (),
+    akxy: Sequence[Sequence[float]] = (),
+    cross_material: Sequence[Tuple[int, int]] = (),
+    neutron_groups: Sequence[float] = (),
+    weight: Sequence[float] = (),
+    output: Mode = "binary",
+    threads: Optional[int] = None,
+) -> Tape:
+    """pendf (group cross sections computed) or gendf (read) must be given;
+    gendf is needed for mfcov 31, 35 and 40 and for iread 2. covariances:
+    an earlier errorr output tape, with the mode of output. iread 1 takes
+    mts, ek (nek+1 bounds, or empty) and akxy (nmt rows of nmt values for
+    each energy range); iread 2 takes cross_material, (material, MT) pairs.
+    Returns the covariance tape."""
+def covr(
+    covariances: Tape,
+    *,
+    cases: Sequence[Sequence[int]],
+    library: bool = False,
+    matype: int = 3,
+    hlibid: str = "",
+    hdescr: str = "",
+    plot: bool = True,
+    icolor: int = 0,
+    levels: Sequence[float] = (),
+    epmin: float = 0.0,
+    irelco: int = 1,
+    noleg: int = 0,
+    nstart: int = 1,
+    ndiv: int = 1,
+    threads: Optional[int] = None,
+) -> Optional[Tape]:
+    """covariances: an errorr output tape. cases: (mat, mt, mat1, mt1),
+    values left out are 0 (all MTs of mat). library=True (matype 3
+    covariances or 4 correlations, hlibid up to 6 and hdescr up to 21
+    characters) returns the covariance library (text). Else returns the
+    plot tape for viewr (text), or None with plot=False; levels are the
+    correlation bounds for icolor=2 (1 to 9 values that increase)."""
+class _PlotrDataRequired(TypedDict):
+    iverf: int
+    """0 GENDF, 1 to 6 ENDF version (ENDF and PENDF)."""
+    tape: int
+    """Index in tapes (0 is the first tape)."""
+    mat: int
+    mf: int
+    mt: int
+    """mt 0: all MTs of the file (auto mode)."""
+
+class PlotrData(_PlotrDataRequired, total=False):
+    temperature: float
+    nth: int
+    ntp: int
+    nkh: int
+
+class PlotrAxes(TypedDict, total=False):
+    """Cards 3 to 7a, for a new set of axes (iplot 1 or -1)."""
+    title1: str
+    title2: str
+    itype: int
+    jtype: int
+    igrid: int
+    ileg: int
+    xtag: float
+    ytag: float
+    x: Tuple[float, float, float]
+    """(min, max, step)"""
+    xlabel: str
+    y: Tuple[float, float, float]
+    ylabel: str
+    r: Tuple[float, float, float]
+    rlabel: str
+
+class _PlotrCurveRequired(TypedDict):
+    iplot: int
+
+class PlotrCurve(_PlotrCurveRequired, total=False):
+    """One curve: data from a tape, or points (each 2 to 6 values:
+    x, y, dy-, dy+, dx-, dx+)."""
+    iwcol: int
+    factx: float
+    facty: float
+    window: Tuple[float, float, float, float, float]
+    axes: PlotrAxes
+    data: PlotrData
+    second: PlotrData
+    """The second curve of a percent or ratio plot (ntp 2 or 3)."""
+    points: Sequence[Sequence[float]]
+    icon: int
+    isym: int
+    idash: int
+    iccol: int
+    ithick: int
+    ishade: int
+    legend: str
+    tag: Tuple[float, float, float]
+    view: Tuple[float, float, float, float, float, float]
+    """3D view (xv, yv, zv, x3, y3, z3)."""
+
+def plotr(
+    tapes: Sequence[Tape],
+    *,
+    curves: Sequence[PlotrCurve],
+    lori: Optional[int] = None,
+    istyle: Optional[int] = None,
+    size: Optional[float] = None,
+    ipcol: Optional[int] = None,
+    threads: Optional[int] = None,
+) -> Tape:
+    """tapes: ENDF, PENDF or GENDF tapes (text or binary); a curve names
+    its tape by index. The first curve has axes; points can not come first
+    or after an auto (mt 0) curve. Returns the plot tape for viewr (text).
+    Raises ValueError for a bad option."""
+def viewr(plot: Tape, *, threads: Optional[int] = None) -> Tape:
+    """plot: a plot tape (text) from covr or dtfr, or written by hand in
+    the viewr plot-file format. Returns the PostScript tape (text)."""
+def acer_fast(
+    endf: Tape,
+    pendf: Tape,
+    gendf: Optional[Tape] = None,
+    *,
+    mat: int,
+    temp: Optional[float] = None,
+    newfor: Optional[int] = None,
+    iopp: Optional[int] = None,
+    ismooth: Optional[int] = None,
+    thin: Optional[Sequence[Optional[float]]] = None,
+    hk: str = "",
+    suff: Optional[float] = None,
+    iprint: Optional[int] = None,
+    mcnpx: bool = False,
+    izaopt: Optional[int] = None,
+    iz_aw: Sequence[tuple[int, float]] = (),
+    output: Mode = "text",
+    threads: Optional[int] = None,
+) -> tuple[Tape, Tape]:
+    """Fast neutron or charged-particle ACE data. gendf: a GENDF tape with
+    the photon production, or None. thin: up to 3 thinning values. An
+    option that is None takes the NJOY default. Returns (ACE file in the
+    mode of output, directory line)."""
+def acer_thermal(
+    pendf: Tape,
+    *,
+    mat: int,
+    iza: Sequence[int],
+    mti: int,
+    temp: Optional[float] = None,
+    tname: Optional[str] = None,
+    nbint: int = 0,
+    mte: int = 0,
+    ielas: int = 0,
+    nmix: Optional[int] = None,
+    emax: Optional[float] = None,
+    iwt: Optional[int] = None,
+    hk: str = "",
+    suff: Optional[float] = None,
+    iprint: Optional[int] = None,
+    mcnpx: bool = False,
+    iz_aw: Sequence[tuple[int, float]] = (),
+    output: Mode = "text",
+    threads: Optional[int] = None,
+) -> tuple[Tape, Tape]:
+    """Thermal scattering ACE data from a PENDF tape made by thermr. iza:
+    1 to 16 za values of the moderator components; tname: up to 6
+    characters. Returns (ACE file, directory line)."""
+def acer_dosimetry(
+    endf: Tape,
+    *,
+    mat: int,
+    temp: Optional[float] = None,
+    hk: str = "",
+    suff: Optional[float] = None,
+    iprint: Optional[int] = None,
+    mcnpx: bool = False,
+    iz_aw: Sequence[tuple[int, float]] = (),
+    output: Mode = "text",
+    threads: Optional[int] = None,
+) -> tuple[Tape, Tape]:
+    """Dosimetry ACE data. Returns (ACE file, directory line)."""
+def acer_photoatomic(
+    photoatomic: Tape,
+    relaxation: Optional[Tape] = None,
+    *,
+    mat: int,
+    hk: str = "",
+    suff: Optional[float] = None,
+    iprint: Optional[int] = None,
+    mcnpx: bool = False,
+    iz_aw: Sequence[tuple[int, float]] = (),
+    output: Mode = "text",
+    threads: Optional[int] = None,
+) -> tuple[Tape, Tape]:
+    """Photoatomic ACE data. relaxation: the atomic relaxation tape (for
+    fluorescence data), or None. Returns (ACE file, directory line)."""
+def acer_photonuclear(
+    endf: Tape,
+    pendf: Tape,
+    *,
+    mat: int,
+    hk: str = "",
+    suff: Optional[float] = None,
+    iprint: Optional[int] = None,
+    mcnpx: bool = False,
+    izaopt: Optional[int] = None,
+    iz_aw: Sequence[tuple[int, float]] = (),
+    output: Mode = "text",
+    threads: Optional[int] = None,
+) -> tuple[Tape, Tape]:
+    """Photonuclear ACE data from the ENDF tape and its PENDF tape.
+    Returns (ACE file, directory line)."""
+@overload
+def acer_edit(
+    ace: Tape,
+    *,
+    plot: Literal[False] = False,
+    hk: str = "",
+    suff: Optional[float] = None,
+    iprint: Optional[int] = None,
+    mcnpx: bool = False,
+    iz_aw: Sequence[tuple[int, float]] = (),
+    threads: Optional[int] = None,
+) -> tuple[Tape, Tape]: ...
+@overload
+def acer_edit(
+    ace: Tape,
+    *,
+    plot: Literal[True],
+    hk: str = "",
+    suff: Optional[float] = None,
+    iprint: Optional[int] = None,
+    mcnpx: bool = False,
+    iz_aw: Sequence[tuple[int, float]] = (),
+    threads: Optional[int] = None,
+) -> tuple[Tape, Tape, Tape]:
+    """Check, print and edit a text ACE file (a binary ACE file stops with
+    a runtime error in NJOY2016, so it is refused). suff < 0, hk="" and no
+    iz_aw keep the old values. Returns (ACE file, directory line), and the
+    plot tape for viewr with plot=True."""

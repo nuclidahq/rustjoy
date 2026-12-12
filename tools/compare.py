@@ -14,6 +14,9 @@ The only bytes that are masked before comparison are:
     tape. The Fortran fills these from uninitialised stack memory
     (equivalence of character(4)::tlabel(17) with real(kr)::rlabel(17)), so
     they differ even between two runs of the Fortran program itself.
+    The nw word of the same record is masked when it is not 17: ERRORR
+    writes it from an unset local (part of a stack address) when it has no
+    input tape.
 
 Usage: compare.py FORTRAN_NJOY RUST_BIN CORPUS_DIR WORK_DIR [case ...]
 
@@ -54,16 +57,27 @@ def is_unformatted(b):
     return b[4 + n:8 + n] == b[:4]
 
 
+ACE_DATE_RE = re.compile(rb"(?m)^(.{10}(?:...)?.{12} .{7}E.{3}   )\d\d/\d\d/\d\d$")
+
+
+def mask_ace_dates(b):
+    """Mask the date at the end of the header line of a text ACE file,
+    (a10,f12.6,1x,1p,e11.4,1x,a10) or a13 for the MCNPX format."""
+    return ACE_DATE_RE.sub(rb"\1##/##/##", b)
+
+
 def mask_tape(b):
-    """Mask the bytes of a binary tape that the Fortran leaves undefined.
+    """Mask the bytes of a binary tape that the Fortran leaves undefined,
+    and the date in the header of a text ACE file.
 
     1. bytes 68..135 of the tape-label record (rlabel/tlabel equivalence in
-       reconr);
+       reconr), and its nw word when it is not 17 (an unset local in
+       errorr covout);
     2. bytes 68..135 of every 136-byte Hollerith card block in MF1/MT451
        records written by hdatio (z/tz equivalence in recout).
     """
     if not is_unformatted(b):
-        return b
+        return mask_ace_dates(b)
     b = bytearray(b)
     off = 0
     first = True
@@ -71,12 +85,25 @@ def mask_tape(b):
     while off + 4 <= len(b):
         n = struct.unpack("<i", b[off:off + 4])[0]
         d0 = off + 4
+        if n < 20 or d0 + 20 > len(b):
+            # not an ENDF record (a binary ACE file has records of one
+            # real); nothing to mask
+            first = False
+            in_hol = False
+            off += 8 + max(n, 0)
+            continue
         mat, mf, mt, nb, nw = struct.unpack("<5i", b[d0:d0 + 20])
         data = d0 + 20
         if first:
-            if mf == 0 and mt == 0 and nw == 17 and n == 20 + 136:
+            if mf == 0 and mt == 0 and n == 20 + 136:
                 for i in range(data + 68, data + 136):
                     b[i] = 0
+                # nw: ERRORR writes the tape id with nw from an unset
+                # local when it has no input tape (covout, nin=ngout=0);
+                # every other tape id has nw=17
+                if nw != 17:
+                    for i in range(d0 + 16, d0 + 20):
+                        b[i] = 0
             first = False
         elif mf == 1 and mt == 451:
             blocks_at = None
@@ -146,7 +173,18 @@ def compare_case(fortran, rust, case_dir, work, timeout):
     if os.path.exists(base):
         sys.exit("%s exists: give a new work directory (nothing is deleted)" % base)
     pre = os.path.join(base, "pre")
-    shutil.copytree(os.path.join(case_dir, "tapes"), pre)
+    tapes = os.path.join(case_dir, "tapes")
+    shutil.copytree(tapes, pre, ignore_dangling_symlinks=True)
+    # a relative link names a file that pre.input makes (for example
+    # fort.31 -> tape31, the unit that gfortran opens without openz):
+    # keep it as a link
+    for f in os.listdir(tapes):
+        p = os.path.join(tapes, f)
+        if os.path.islink(p) and not os.path.isabs(os.readlink(p)):
+            q = os.path.join(pre, f)
+            if os.path.lexists(q):
+                os.remove(q)
+            os.symlink(os.readlink(p), q)
     shutil.copy(os.path.join(case_dir, "pre.input"), pre)
     shutil.copy(os.path.join(case_dir, "run.input"), pre)
     # the modules before the call run with the Fortran program (or with

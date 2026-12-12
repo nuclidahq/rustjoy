@@ -11,6 +11,20 @@
 //!   groupr as function calls give the NJOY2016 reference tapes of each
 //!   deck; a free-gas thermr call, a groupr call with the flux calculator
 //!   and powr calls give the same tapes as their decks.
+//! * The `h2-errorr` example as function calls gives the NJOY2016
+//!   reference tapes; errorr calls with more options give the same tapes
+//!   as their decks.
+//! * The `h2-covr` example as function calls gives the NJOY2016 reference
+//!   tapes; covr calls with more options give the same tapes as their
+//!   decks.
+//! * The `h2-viewr` example as function calls gives the NJOY2016 reference
+//!   tapes (the first VIEWR run); viewr on a plot file written by hand gives the same tape as
+//!   its deck.
+//! * The `b10-plotr` example as function calls gives the NJOY2016 reference
+//!   tapes; a plotr call with more options gives the same tape as its deck.
+//! * The `h2-acer` example as function calls gives the NJOY2016 reference
+//!   tapes; acer calls of each data type and options give the same tapes
+//!   as their decks.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -21,9 +35,9 @@ mod common;
 use common::{mask_tape, mask_text, sha256_hex};
 
 use rustjoy::api::{
-    self, BroadrOpts, DataKind, DtfrOpts, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts, LeaprOpts, LeaprTemp, MixrOpts,
-    PowrFast, PowrLib, PowrOpts, PowrThermal, PurrOpts, ReconrOpts, ResxsrOpts, SelectOpts, TapeOutput, ThermrOpts,
-    UnresrOpts,
+    self, AcerFast, AcerOpts, AcerOutput, AcerThermal, BroadrOpts, CovrLibrary, CovrOpts, DataKind, DtfrOpts, ErrorrOpts, ErrorrTapes, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts,
+    LeaprOpts, LeaprTemp, MixrOpts, PlotrAxes, PlotrCurve, PlotrData, PlotrOpts, PlotrPage, PlotrTapeData, PowrFast, PowrLib, PowrOpts, PowrThermal, PurrOpts, ReconrOpts, ResxsrOpts,
+    SelectOpts, TapeOutput, ThermrOpts, UnresrOpts,
 };
 use rustjoy::deck::Options;
 use rustjoy::tape::{Mode, Tape};
@@ -751,4 +765,561 @@ fn powr_same_as_deck() {
     assert_eq!(files.keys().collect::<Vec<_>>(), ["tape21"]);
     assert!(mask_tape(&r.tape.to_bytes()) == files["tape21"]);
     assert!(r.tape.to_bytes().ends_with(b"end \n"));
+}
+
+/// `examples/h2-errorr` as function calls gives the NJOY2016 tapes.
+#[test]
+fn h2_errorr_gives_the_reference_tapes() {
+    let o = opts();
+    let t21 = api::to_binary(&example_tape("h2-errorr", "tape20"), &o).unwrap().tape;
+    let r = ReconrOpts { label: "pendf for h-2 errorr example".into(), ..ReconrOpts::new(128, 0.01) };
+    let t22 = api::reconr(&t21, &r, &o).unwrap().tape;
+    let t23 = api::broadr(&t21, &t22, &BroadrOpts::new(128, &[300.0], 0.01), &o).unwrap().tape;
+    let e = ErrorrOpts { mat: 128, ign: 3, output: Mode::Text, ..Default::default() };
+    let pendf = ErrorrTapes { endf: &t21, pendf: Some(&t23), gendf: None, covariances: None };
+    let t24 = api::errorr(&pendf, &e, &o).unwrap().tape;
+    let g = GrouprOpts {
+        mat: 128,
+        ign: 3,
+        iwt: 6,
+        lord: 1,
+        title: "h-2 30-group cross sections".into(),
+        temperatures: vec![300.0],
+        sigma_zeros: vec![1e10],
+        reactions: vec![(3, None, String::new())],
+        output: Mode::Text,
+        ..Default::default()
+    };
+    let t25 = api::groupr(&t21, &t23, &g, &o).unwrap().tape;
+    let gendf = ErrorrTapes { endf: &t21, pendf: None, gendf: Some(&t25), covariances: None };
+    let t26 = api::errorr(&gendf, &ErrorrOpts { mprint: 1, ..e }, &o).unwrap().tape;
+    check_reference(
+        "h2-errorr",
+        &[("tape21", &t21), ("tape22", &t22), ("tape23", &t23), ("tape24", &t24), ("tape25", &t25), ("tape26", &t26)],
+    );
+}
+
+/// errorr calls with read-in groups and weight function, iread 1 with
+/// derived cross sections, null values on card 7, and a covariance input
+/// tape give the same tapes as their decks.
+#[test]
+fn errorr_options_same_as_deck() {
+    let o = opts();
+    let (e, p) = h2_pendf(&o);
+    let x = ErrorrOpts {
+        mat: 128,
+        ign: 1,
+        iwt: 1,
+        iprint: 0,
+        iread: 1,
+        dap: Some(0.1),
+        mts: vec![1, 2, 102],
+        ek: vec![1e-5, 2e7],
+        akxy: vec![vec![0.0, 1.0, 1.0], vec![0.0, 1.0, 0.0], vec![0.0, 0.0, 1.0]],
+        neutron_groups: vec![1e-5, 1.0, 1e3, 1e5, 1e6, 2e7],
+        weight: vec![0.0, 0.0, 0.0, 0.0, 1.0, 4.0, 4.0, 2.0, 1e-5, 1.0, 1e3, 1e-3, 1e6, 1e-6, 2e7, 1e-7],
+        ..Default::default()
+    };
+    let t = ErrorrTapes { endf: &e, pendf: Some(&p), gendf: None, covariances: None };
+    let r = api::errorr(&t, &x, &o).unwrap();
+    let cards = "-20 -21 0 -24/\n128 1 1 0 1/\n0 300./\n1,33,1,1,,,.1/\n3 1/\n1 2 102/\n1e-5 2e7/\n\
+                 0 1 1/\n0 1 0/\n0 0 1/\n5/\n1e-5 1 1e3 1e5 1e6 2e7/\n\
+                 0 0 0 0 1 4 4 2 1e-5 1 1e3 1e-3 1e6 1e-6 2e7 1e-7/\n";
+    check_same_as_deck("errorr_iread1", &r, "tape24", "errorr", cards, &[("tape20", &e), ("tape21", &p)]);
+
+    let g = h2_gendf(3, &o);
+    let y = ErrorrOpts { mat: 128, ign: 3, ..Default::default() };
+    let t = ErrorrTapes { endf: &e, pendf: None, gendf: Some(&g), covariances: Some(&r.tape) };
+    let r2 = api::errorr(&t, &y, &o).unwrap();
+    let cards = "-20 0 -22 -24 -23/\n128 3 6 1 1/\n0 300./\n0 33/\n";
+    let inputs = [("tape20", &e), ("tape22", &g), ("tape23", &r.tape)];
+    check_same_as_deck("errorr_nin", &r2, "tape24", "errorr", cards, &inputs);
+}
+
+/// `examples/h2-covr` as function calls gives the NJOY2016 tapes.
+#[test]
+fn h2_covr_gives_the_reference_tapes() {
+    let o = opts();
+    let t21 = api::to_binary(&example_tape("h2-covr", "tape20"), &o).unwrap().tape;
+    let r = ReconrOpts { label: "pendf for h-2 covr example".into(), ..ReconrOpts::new(128, 0.01) };
+    let t22 = api::reconr(&t21, &r, &o).unwrap().tape;
+    let t23 = api::broadr(&t21, &t22, &BroadrOpts::new(128, &[300.0], 0.01), &o).unwrap().tape;
+    let e = ErrorrOpts { mat: 128, ign: 3, output: Mode::Text, ..Default::default() };
+    let pendf = ErrorrTapes { endf: &t21, pendf: Some(&t23), gendf: None, covariances: None };
+    let t24 = api::errorr(&pendf, &e, &o).unwrap().tape;
+    let c = CovrOpts {
+        cases: vec![(128, 1, 128, 1), (128, 2, 128, 2), (128, 2, 128, 102)],
+        icolor: 1,
+        ..Default::default()
+    };
+    let t35 = api::covr(&t24, &c, &o).unwrap().plot.unwrap();
+    let c = CovrOpts {
+        cases: vec![(128, 0, 0, 0)],
+        icolor: 2,
+        levels: vec![0.05, 0.3, 0.7, 1.0],
+        epmin: 1e3,
+        ..Default::default()
+    };
+    let t36 = api::covr(&t24, &c, &o).unwrap().plot.unwrap();
+    let lib = CovrLibrary { matype: 4, hlibid: "h2".into(), hdescr: "h-2 correlations".into() };
+    let c = CovrOpts { cases: vec![(128, 0, 0, 0)], library: Some(lib), ..Default::default() };
+    let r = api::covr(&t24, &c, &o).unwrap();
+    assert!(r.plot.is_none());
+    let t26 = r.library.unwrap();
+    check_reference(
+        "h2-covr",
+        &[("tape24", &t24), ("tape26", &t26), ("tape35", &t35), ("tape36", &t36)],
+    );
+}
+
+/// covr calls with the monochrome plots and the other plot options, a
+/// binary input tape, and the library option with covariances give the
+/// same tapes as their decks.
+#[test]
+fn covr_options_same_as_deck() {
+    let o = opts();
+    let (e, p) = h2_pendf(&o);
+    let x = ErrorrOpts { mat: 128, ign: 3, ..Default::default() };
+    let t = ErrorrTapes { endf: &e, pendf: Some(&p), gendf: None, covariances: None };
+    let cov = api::errorr(&t, &x, &o).unwrap().tape;
+    assert_eq!(cov.mode, Mode::Binary);
+    let c = CovrOpts {
+        cases: vec![(128, 2, 128, 2), (128, 2, 128, 102), (128, 102, 128, 102)],
+        irelco: 0,
+        noleg: -1,
+        nstart: 5,
+        ndiv: 2,
+        epmin: 1.0,
+        ..Default::default()
+    };
+    let r = api::covr(&cov, &c, &o).unwrap();
+    let out = TapeOutput { tape: r.plot.unwrap(), listing: r.listing, terminal: r.terminal };
+    let cards = "-20 0 22/\n0/\n1/\n0 3 -1 5 2/\n128 2 128 2/\n128 2 128 102/\n128 102 128 102/\n";
+    check_same_as_deck("covr_plot", &out, "tape22", "covr", cards, &[("tape20", &cov)]);
+
+    let lib = CovrLibrary { matype: 3, hlibid: "h-2".into(), hdescr: "covariances".into() };
+    let c = CovrOpts { cases: vec![(128, 0, 0, 0)], library: Some(lib), ..Default::default() };
+    let r = api::covr(&cov, &c, &o).unwrap();
+    let out = TapeOutput { tape: r.library.unwrap(), listing: r.listing, terminal: r.terminal };
+    let cards = "-20 21/\n3 1/\n'h-2'/\n'covariances'/\n128 0 0 0/\n";
+    check_same_as_deck("covr_library", &out, "tape21", "covr", cards, &[("tape20", &cov)]);
+}
+
+/// `examples/h2-viewr` as function calls gives the NJOY2016 tapes.
+#[test]
+fn h2_viewr_gives_the_reference_tapes() {
+    let o = opts();
+    let t21 = api::to_binary(&example_tape("h2-viewr", "tape20"), &o).unwrap().tape;
+    let r = ReconrOpts { label: "pendf for h-2 viewr example".into(), ..ReconrOpts::new(128, 0.01) };
+    let t22 = api::reconr(&t21, &r, &o).unwrap().tape;
+    let t23 = api::broadr(&t21, &t22, &BroadrOpts::new(128, &[300.0], 0.01), &o).unwrap().tape;
+    let e = ErrorrOpts { mat: 128, ign: 3, output: Mode::Text, ..Default::default() };
+    let pendf = ErrorrTapes { endf: &t21, pendf: Some(&t23), gendf: None, covariances: None };
+    let t24 = api::errorr(&pendf, &e, &o).unwrap().tape;
+    let c = CovrOpts {
+        cases: vec![(128, 1, 128, 1), (128, 2, 128, 2), (128, 2, 128, 102)],
+        icolor: 1,
+        ..Default::default()
+    };
+    let t35 = api::covr(&t24, &c, &o).unwrap().plot.unwrap();
+    let c = CovrOpts {
+        cases: vec![(128, 0, 0, 0)],
+        icolor: 2,
+        levels: vec![0.05, 0.3, 0.7, 1.0],
+        epmin: 1e3,
+        ..Default::default()
+    };
+    let t36 = api::covr(&t24, &c, &o).unwrap().plot.unwrap();
+    let t37 = api::viewr(&t35, &o).unwrap();
+    assert!(String::from_utf8_lossy(&t37.listing).contains("viewr"));
+    check_reference("h2-viewr", &[("tape35", &t35), ("tape36", &t36), ("tape37", &t37.tape)]);
+    // tape38 is the second VIEWR run of the deck, which keeps the dash
+    // pattern of the first run; a function call starts new, so it is
+    // checked against a deck with one VIEWR run
+    let t38 = api::viewr(&t36, &o).unwrap();
+    check_same_as_deck("viewr_h2", &t38, "tape21", "viewr", "20 21/\n", &[("tape20", &t36)]);
+}
+
+/// viewr on a plot file written by hand (a 2D plot with a legend and a 3D
+/// plot) gives the same tape as its deck.
+#[test]
+fn viewr_same_as_deck() {
+    let o = opts();
+    let mut s = String::from(" 1 2 .30 0/\n 1/\n 'two curves'/\n /\n 4 0 2 1/\n /\n '<e>nergy'/\n /\n");
+    s.push_str(" '[s]'/\n 0/\n 2 15 0 1 1 0/\n 'first'/\n 0/\n");
+    for i in 0..20 {
+        let x = 10f64.powf(i as f64 / 4.0);
+        s.push_str(&format!(" {:e} {:e}/\n", x, 2.0 + (i as f64).sin()));
+    }
+    s.push_str(" /\n 2/\n 0/\n 0 0 1 3 2 0/\n 'second'/\n 0/\n");
+    for i in 0..20 {
+        let x = 10f64.powf(i as f64 / 4.0);
+        s.push_str(&format!(" {:e} {:e}/\n", x, 4.0 + (i as f64).cos()));
+    }
+    s.push_str(" /\n 1/\n 'a 3d plot'/\n /\n -1 1 1 0/\n /\n 'x'/\n /\n 'y'/\n /\n 'z'/\n 0/\n /\n 1/\n");
+    for j in 0..4 {
+        s.push_str(&format!(" {}/\n", j + 1));
+        for i in 0..10 {
+            s.push_str(&format!(" {} {:e}/\n", i, 1.0 + ((i + j) as f64).sin() / 2.0));
+        }
+        s.push_str(" /\n");
+    }
+    s.push_str(" /\n 99/\n");
+    let plot = Tape::from_bytes(Mode::Text, s.as_bytes());
+    let out = api::viewr(&plot, &o).unwrap();
+    assert!(out.tape.to_bytes().starts_with(b"%!PS"));
+    check_same_as_deck("viewr", &out, "tape21", "viewr", "20 21/\n", &[("tape20", &plot)]);
+}
+
+#[test]
+#[should_panic(expected = "viewr: the plot tape must be text")]
+fn viewr_needs_a_text_tape() {
+    let _ = api::viewr(&Tape::new(Mode::Binary), &opts());
+}
+
+/// `examples/b10-plotr` as function calls gives the NJOY2016 tapes.
+#[test]
+fn b10_plotr_gives_the_reference_tapes() {
+    let o = opts();
+    let endf = example_tape("b10-plotr", "tape20");
+    let t21 = api::to_binary(&endf, &o).unwrap().tape;
+    let r = ReconrOpts { label: "pendf for b-10 plotr example".into(), ..ReconrOpts::new(525, 0.01) };
+    let t22 = api::reconr(&t21, &r, &o).unwrap().tape;
+    let t23 = api::broadr(&t21, &t22, &BroadrOpts::new(525, &[600.0], 0.01), &o).unwrap().tape;
+    let t24 = api::to_text(&t23, &o).unwrap().tape;
+    let tape = |t: usize, mf: i32, mt: i32| PlotrTapeData::new(6, t, 525, mf, mt);
+    let at600 = |mf: i32, mt: i32| PlotrTapeData { temperature: Some(600.0), ..tape(1, mf, mt) };
+    let one = |d: PlotrTapeData| PlotrData::Tape { data: d, second: None };
+    let mut c1 = PlotrCurve::new(1, one(tape(0, 3, 107)));
+    c1.axes = Some(PlotrAxes {
+        title1: "<b>-10 (n,alpha) and capture".into(),
+        title2: "endf, 0 k and 600 k".into(),
+        itype: Some(4),
+        jtype: Some(0),
+        igrid: Some(2),
+        ileg: Some(1),
+        x: Some([1e-5, 2e7, 1.0]),
+        ..Default::default()
+    });
+    c1.legend = "endf".into();
+    let mut c2 = PlotrCurve::new(2, one(at600(3, 107)));
+    (c2.icon, c2.isym, c2.idash, c2.iccol) = (Some(0), Some(0), Some(1), Some(3));
+    c2.legend = "600 k".into();
+    let mut c3 = PlotrCurve::new(3, one(tape(0, 3, 102)));
+    (c3.icon, c3.isym, c3.idash, c3.iccol) = (Some(0), Some(0), Some(2), Some(1));
+    c3.legend = "capture".into();
+    let ratio = PlotrTapeData { nth: Some(1), ntp: Some(3), ..at600(3, 2) };
+    let endf2 = PlotrTapeData { temperature: Some(0.0), nth: Some(1), ntp: Some(1), ..tape(0, 3, 2) };
+    let mut c4 = PlotrCurve::new(1, PlotrData::Tape { data: ratio, second: Some(endf2) });
+    c4.axes = Some(PlotrAxes {
+        title1: "<b>-10 elastic".into(),
+        title2: "600 k vs endf".into(),
+        itype: Some(1),
+        x: Some([1e5, 2e7, 5e6]),
+        ..Default::default()
+    });
+    let mut c5 = PlotrCurve::new(1, one(tape(0, 4, 2)));
+    c5.axes = Some(PlotrAxes {
+        title1: "<b>-10 elastic angular distribution".into(),
+        title2: " ".into(),
+        itype: Some(-1),
+        jtype: Some(2),
+        y: Some([1e6, 2e7, 5e6]),
+        ..Default::default()
+    });
+    let p = PlotrOpts { page: PlotrPage::default(), curves: vec![c1, c2, c3, c4, c5] };
+    let t31 = api::plotr(&[&endf, &t24], &p, &o).unwrap();
+    assert!(String::from_utf8_lossy(&t31.listing).contains("plotr"));
+    let t32 = api::viewr(&t31.tape, &o).unwrap().tape;
+    check_reference("b10-plotr", &[("tape24", &t24), ("tape31", &t31.tape), ("tape32", &t32)]);
+}
+
+/// A plotr call with the page and window options, legend tags, an
+/// alternate axis, a percent difference plot, points with error bars, an
+/// MF7 curve and a 3D plot on one page, on text and binary tapes, gives
+/// the same tape as its deck.
+#[test]
+fn plotr_options_same_as_deck() {
+    let o = opts();
+    let b10 = endf("n-005_B_010-ENDF8.0.endf");
+    let zrh = endf("tsl-ZrinZrH-ENDF8.0.endf");
+    let pendf = api::reconr(&b10, &ReconrOpts::new(525, 0.01), &o).unwrap().tape;
+    assert_eq!(pendf.mode, Mode::Binary);
+    let one = |d: PlotrTapeData| PlotrData::Tape { data: d, second: None };
+    let mut c1 = PlotrCurve::new(1, one(PlotrTapeData::new(6, 1, 525, 3, 1)));
+    (c1.iwcol, c1.factx, c1.window) = (Some(1), Some(1e-6), Some([0.5, 0.5, 8.0, 6.0, 0.0]));
+    c1.axes = Some(PlotrAxes {
+        title1: "b-10".into(),
+        title2: "options".into(),
+        itype: Some(3),
+        jtype: Some(1),
+        igrid: Some(1),
+        ileg: Some(2),
+        r: Some([0.0, 10.0, 2.0]),
+        rlabel: "ratio".into(),
+        ..Default::default()
+    });
+    (c1.icon, c1.isym, c1.idash, c1.iccol, c1.ithick) = (Some(2), Some(3), Some(0), Some(2), Some(2));
+    (c1.legend, c1.tag) = ("total".into(), Some([1.0, 5.0, 2.0]));
+    let mut c2 = PlotrCurve::new(2, one(PlotrTapeData::new(6, 0, 525, 3, 2)));
+    (c2.legend, c2.tag) = ("elastic".into(), Some([1.0, 3.0, 2.0]));
+    let percent = PlotrTapeData { nth: Some(1), ntp: Some(2), ..PlotrTapeData::new(6, 1, 525, 3, 2) };
+    let second = Some(PlotrTapeData::new(6, 0, 525, 3, 2));
+    let mut c3 = PlotrCurve::new(-2, PlotrData::Tape { data: percent, second });
+    c3.legend = "percent".into();
+    let pts = vec![[1.0, 2.0, 0.1, 0.0, 0.0, 0.0], [2.0, 3.0, 0.2, 0.3, 0.1, 0.0], [5.0, 4.0, 0.0, 0.0, 0.5, 1.0]];
+    let mut c4 = PlotrCurve::new(3, PlotrData::Points(pts));
+    (c4.legend, c4.tag) = ("data".into(), Some([2.0, 4.0, 0.0]));
+    let sab = PlotrTapeData { temperature: Some(296.0), nth: Some(1), ntp: Some(2), nkh: Some(1), ..PlotrTapeData::new(6, 2, 58, 7, 4) };
+    let mut c5 = PlotrCurve::new(1, one(sab));
+    c5.axes = Some(PlotrAxes { title1: "zr in zrh".into(), title2: "s(alpha)".into(), itype: Some(4), ..Default::default() });
+    let mut c6 = PlotrCurve::new(-1, one(PlotrTapeData::new(6, 0, 525, 6, 700)));
+    c6.axes = Some(PlotrAxes { title1: "b-10 mf6".into(), title2: " ".into(), itype: Some(-4), jtype: Some(2), ..Default::default() });
+    c6.view = Some([10.0, -20.0, 10.0, 2.5, 6.0, 2.5]);
+    let page = PlotrPage { lori: Some(0), istyle: Some(1), size: Some(-0.03), ipcol: Some(3) };
+    let p = PlotrOpts { page, curves: vec![c1, c2, c3, c4, c5, c6] };
+    let out = api::plotr(&[&b10, &pendf, &zrh], &p, &o).unwrap();
+    let cards = "23/\n0 1 -.03 3/\n1 1 1e-6 1 .5 .5 8 6 0/\n'b-10'/\n'options'/\n3 1 1 2/\n/\n/\n/\n/\n0 10 2/\n\
+'ratio'/\n6 -21 525 3 1/\n2 3 0 2 2/\n'total'/\n1 5 2/\n2/\n6 20 525 3 2/\n/\n'elastic'/\n1 3 2/\n-2/\n\
+6 -21 525 3 2 0 1 2/\n6 20 525 3 2/\n/\n'percent'/\n/\n3/\n0/\n/\n'data'/\n2 4 0/\n0/\n1 2 .1/\n2 3 .2 .3 .1/\n\
+5 4 0 0 .5 1/\n/\n1/\n'zr in zrh'/\n's(alpha)'/\n4/\n/\n/\n/\n/\n6 22 58 7 4 296 1 2 1/\n/\n-1/\n'b-10 mf6'/\n\
+' '/\n-4 2/\n/\n/\n/\n/\n/\n/\n6 20 525 6 700/\n10 -20 10 2.5 6 2.5/\n99/\n";
+    let inputs = [("tape20", &b10), ("tape21", &pendf), ("tape22", &zrh)];
+    check_same_as_deck("plotr", &out, "tape23", "plotr", cards, &inputs);
+}
+
+#[test]
+#[should_panic(expected = "plotr: the first curve must not be points")]
+fn plotr_refuses_points_first() {
+    let mut c = PlotrCurve::new(1, PlotrData::Points(vec![[1.0, 1.0, 0.0, 0.0, 0.0, 0.0]]));
+    c.axes = Some(PlotrAxes::default());
+    let _ = api::plotr(&[], &PlotrOpts { curves: vec![c], ..Default::default() }, &opts());
+}
+
+#[test]
+fn plotr_check() {
+    let t = |mt: i32| PlotrData::Tape { data: PlotrTapeData::new(6, 0, 525, 3, mt), second: None };
+    let mut c1 = PlotrCurve::new(1, t(0));
+    c1.axes = Some(PlotrAxes::default());
+    let pts = PlotrCurve::new(2, PlotrData::Points(vec![[1.0, 1.0, 0.0, 0.0, 0.0, 0.0]]));
+    let p = PlotrOpts { curves: vec![c1.clone(), pts], ..Default::default() };
+    assert!(p.check(1).unwrap_err().contains("after an automatic curve"));
+    let p = PlotrOpts { curves: vec![c1.clone()], ..Default::default() };
+    assert!(p.check(1).is_ok());
+    assert!(p.check(0).unwrap_err().contains("no input tape 0"));
+    let same = PlotrTapeData { ntp: Some(2), ..PlotrTapeData::new(6, 0, 525, 3, 2) };
+    let c = PlotrCurve::new(2, PlotrData::Tape { data: same.clone(), second: Some(same) });
+    let p = PlotrOpts { curves: vec![c1.clone(), c], ..Default::default() };
+    assert!(p.check(1).unwrap_err().contains("on another tape"));
+    let mut c = PlotrCurve::new(2, t(1));
+    c.legend = "x".into();
+    let p = PlotrOpts { curves: vec![c1, c], ..Default::default() };
+    assert!(p.check(1).unwrap_err().contains("needs ileg"));
+}
+
+/// The ACER output `o` is the same as the one-module deck `acer` `cards`
+/// (ACE file on unit 30, directory on 31, plot tape on 32), and its
+/// listing is part of the deck listing.
+fn check_acer(test: &str, o: &AcerOutput, cards: &str, inputs: &[(&str, &Tape)]) {
+    let deck = format!("acer\n{}stop\n", cards);
+    let (deck_listing, files) = run_deck(test, &deck, inputs);
+    let mut outs = vec![("tape30", &o.ace), ("tape31", &o.directory)];
+    if let Some(p) = &o.plot {
+        outs.push(("tape32", p));
+    }
+    assert_eq!(files.keys().map(|s| s.as_str()).collect::<Vec<_>>(), outs.iter().map(|(n, _)| *n).collect::<Vec<_>>(), "{}: tapes of the deck", test);
+    for (name, t) in &outs {
+        assert!(mask_tape(&t.to_bytes()) == files[*name], "{}: {} is not the same as the deck", test, name);
+    }
+    assert!(o.ace.to_bytes().len() > 1000 && o.directory.to_bytes().len() > 50, "{}: the output is too short", test);
+    let l = mask_text(&o.listing);
+    assert!(deck_listing.windows(l.len()).any(|w| w == &l[..]), "{}: the listing is not part of the deck listing", test);
+}
+
+/// The H-2 PENDF tape of `examples/h2-acer` (moder, reconr, broadr, heatr,
+/// gaspr as function calls): the binary ENDF tape and tapes 23 to 25.
+fn h2_acer_pendf(o: &Options) -> (Tape, Tape, Tape, Tape) {
+    let t21 = api::to_binary(&example_tape("h2-acer", "tape20"), o).unwrap().tape;
+    let r = ReconrOpts { label: "pendf tape for h-2 acer example".into(), ..ReconrOpts::new(128, 0.001) };
+    let t22 = api::reconr(&t21, &r, o).unwrap().tape;
+    let t23 = api::broadr(&t21, &t22, &BroadrOpts::new(128, &[293.6], 0.001), o).unwrap().tape;
+    let t24 = api::heatr(&t21, &t23, &HeatrOpts::new(128, &[302, 402, 444]), o).unwrap().tape;
+    let t25 = api::gaspr(&t21, &t24, o).unwrap().tape;
+    (t21, t23, t24, t25)
+}
+
+/// `examples/h2-acer` as function calls gives the NJOY2016 tapes.
+#[test]
+fn h2_acer_gives_the_reference_tapes() {
+    let o = opts();
+    let (t21, t23, t24, t25) = h2_acer_pendf(&o);
+    let a = AcerOpts { iprint: Some(1), suff: Some(0.10), hk: "h-2 fast ace data at 293.6 k".into(), ..Default::default() };
+    let f = AcerFast { mat: 128, temp: Some(293.6), newfor: Some(1), iopp: Some(1), ismooth: Some(1), ..Default::default() };
+    let fast = api::acer_fast(&t21, &t25, None, &f, &a, &o).unwrap();
+    assert!(fast.plot.is_none());
+    let e = AcerOpts { iprint: Some(1), suff: Some(-1.0), hk: "h-2 acer check and plot tape".into(), ..Default::default() };
+    let edit = api::acer_edit(&fast.ace, true, &e, &o).unwrap();
+    let plot = edit.plot.clone().unwrap();
+    let ps = api::viewr(&plot, &o).unwrap().tape;
+    check_reference(
+        "h2-acer",
+        &[
+            ("tape23", &t23),
+            ("tape24", &t24),
+            ("tape25", &t25),
+            ("tape31", &fast.ace),
+            ("tape32", &fast.directory),
+            ("tape33", &plot),
+            ("tape34", &edit.ace),
+            ("tape35", &edit.directory),
+            ("tape36", &ps),
+        ],
+    );
+}
+
+/// acer_fast with more options (MCNPX format, a binary file, (iz, aw)
+/// pairs, thinning, `newfor=0`) and acer_edit of a text file give the
+/// same tapes as their decks.
+#[test]
+fn acer_fast_and_edit_same_as_deck() {
+    let o = opts();
+    let (t21, _, _, t25) = h2_acer_pendf(&o);
+    let inputs = [("tape20", &t21), ("tape21", &t25)];
+    let a = AcerOpts {
+        mcnpx: true,
+        iprint: Some(0),
+        output: Mode::Binary,
+        suff: Some(0.711),
+        hk: "it's h-2".into(),
+        iz_aw: vec![(1002, 1.996), (1001, 0.9992)],
+        ..Default::default()
+    };
+    let f = AcerFast { mat: 128, temp: Some(293.6), newfor: Some(0), thin: [Some(1.0), Some(1e6), Some(2.0)], ..Default::default() };
+    let fast = api::acer_fast(&t21, &t25, None, &f, &a, &o).unwrap();
+    assert_eq!(fast.ace.mode, Mode::Binary);
+    let cards = "-20 -21 0 30 31/\n-1 0 2 .711 2/\n'it''s h-2'/\n1002 1.996\n1001 .9992/\n128 293.6/\n0/\n1 1e6 2/\n";
+    check_acer("acer_fast", &fast, cards, &inputs);
+    // the same data as a text file (not MCNPX: NJOY2016 edits no MCNPX
+    // fast file), and an edit of it
+    let t = AcerOpts { mcnpx: false, output: Mode::Text, ..a.clone() };
+    let text = api::acer_fast(&t21, &t25, None, &f, &t, &o).unwrap();
+    let e = AcerOpts { suff: Some(0.722), iz_aw: vec![(1002, 1.9968)], ..Default::default() };
+    let edit = api::acer_edit(&text.ace, false, &e, &o).unwrap();
+    assert!(edit.plot.is_none());
+    let cards = "0 21 0 30 31/\n7 1 1 .722 1/\n/\n1002 1.9968/\n";
+    check_acer("acer_edit", &edit, cards, &[("tape21", &text.ace)]);
+}
+
+#[test]
+#[should_panic(expected = "acer: the ACE file must be text")]
+fn acer_edit_needs_a_text_file() {
+    let _ = api::acer_edit(&Tape::new(Mode::Binary), false, &AcerOpts::default(), &opts());
+}
+
+/// acer_thermal on the ZrH thermr tape gives the same tapes as its deck.
+#[test]
+fn acer_thermal_same_as_deck() {
+    let o = opts();
+    let t21 = api::to_binary(&example_tape("zrh-thermr", "tape20"), &o).unwrap().tape;
+    let t31 = api::to_binary(&example_tape("zrh-thermr", "tape30"), &o).unwrap().tape;
+    let r = ReconrOpts { label: "zr-90".into(), ..ReconrOpts::new(4025, 0.001) };
+    let t22 = api::reconr(&t21, &r, &o).unwrap().tape;
+    let t23 = api::broadr(&t21, &t22, &BroadrOpts::new(4025, &[296.0], 0.001), &o).unwrap().tape;
+    let th = ThermrOpts {
+        mat_thermal: 58,
+        mat: 4025,
+        nbin: 20,
+        temperatures: vec![296.0],
+        iinc: 2,
+        icoh: 0,
+        iform: Some(0),
+        natom: Some(1),
+        mtref: 227,
+        iprint: 0,
+        tol: 0.001,
+        emax: 1.00022,
+    };
+    let pendf = api::thermr(Some(&t31), &t23, &th, &o).unwrap().tape;
+    let t = AcerThermal {
+        mat: 4025,
+        temp: Some(296.0),
+        tname: Some("zrzrh".into()),
+        iza: vec![40090, 40091, 40092],
+        mti: 227,
+        nbint: 0,
+        mte: 0,
+        ielas: 0,
+        nmix: Some(1),
+        emax: Some(1.00022),
+        iwt: Some(2),
+    };
+    let a = AcerOpts { suff: Some(0.80), hk: "zr in zrh at 296 k".into(), ..Default::default() };
+    let out = api::acer_thermal(&pendf, &t, &a, &o).unwrap();
+    let cards = "0 -21 0 30 31/\n2 1 1 .8 0/\n'zr in zrh at 296 k'/\n4025 296 'zrzrh' 3/\n40090 40091 40092/\n227 0 0 0 1 1.00022 2/\n";
+    check_acer("acer_thermal", &out, cards, &[("tape21", &pendf)]);
+}
+
+/// acer_dosimetry, acer_photoatomic and acer_photonuclear give the same
+/// tapes as their decks.
+#[test]
+fn acer_other_data_same_as_deck() {
+    let o = opts();
+    let fe = endf("n-026_Fe_000-IRDFF-II.endf");
+    let a = AcerOpts { suff: Some(0.02), hk: "fe dosimetry".into(), ..Default::default() };
+    let out = api::acer_dosimetry(&fe, 2600, Some(0.0), &a, &o).unwrap();
+    check_acer("acer_dosimetry", &out, "0 21 0 30 31/\n3 1 1 .02 0/\n'fe dosimetry'/\n2600 0/\n", &[("tape21", &fe)]);
+
+    let h = endf("photoat-001_H_000-ENDF8.0.endf");
+    let a = AcerOpts { suff: Some(0.12), iprint: Some(0), ..Default::default() };
+    let out = api::acer_photoatomic(&h, None, 100, &a, &o).unwrap();
+    check_acer("acer_photoatomic", &out, "20 0 0 30 31/\n4 0 1 .12 0/\n/\n100/\n", &[("tape20", &h)]);
+
+    let he3 = endf("g-002-He-3-IAEA.endf");
+    let r = ReconrOpts { label: "he3".into(), ..ReconrOpts::new(225, 0.001) };
+    let pendf = api::reconr(&he3, &r, &o).unwrap().tape;
+    let a = AcerOpts { suff: Some(0.31), hk: "he3 photonuclear".into(), izaopt: Some(1), ..Default::default() };
+    let out = api::acer_photonuclear(&he3, &pendf, 225, &a, &o).unwrap();
+    assert_eq!(pendf.mode, Mode::Binary);
+    let cards = "20 -21 0 30 31/\n5 1 1 .31 0 1/\n'he3 photonuclear'/\n225/\n";
+    check_acer("acer_photonuclear", &out, cards, &[("tape20", &he3), ("tape21", &pendf)]);
+}
+
+#[test]
+#[should_panic(expected = "acer: up to 16 (iz, aw) pairs can be given")]
+fn acer_checks_the_pairs() {
+    let a = AcerOpts { iz_aw: vec![(1001, 1.0); 17], ..Default::default() };
+    let _ = api::acer_dosimetry(&Tape::new(Mode::Text), 1, None, &a, &opts());
+}
+
+#[test]
+fn text_lengths_are_bytes() {
+    // NJOY reads the text into fixed character fields of bytes: text that
+    // is not ASCII counts by its bytes
+    let a = |hk: String| AcerOpts { hk, ..Default::default() }.check();
+    assert_eq!(a("x".repeat(70)), Ok(()));
+    assert!(a("é".repeat(36)).unwrap_err().contains("70 characters (bytes)"));
+    let lib = |hlibid: &str| CovrOpts {
+        cases: vec![(128, 0, 0, 0)],
+        library: Some(CovrLibrary { matype: 3, hlibid: hlibid.into(), hdescr: String::new() }),
+        ..Default::default()
+    }
+    .check();
+    assert_eq!(lib("ééé"), Ok(()));
+    assert!(lib("éééé").unwrap_err().contains("hlibid"));
+}
+
+#[test]
+fn mask_tape_skips_records_that_are_not_endf() {
+    // a binary ACE file: a long header record, then records of a few reals
+    let rec = |data: &[u8]| {
+        let mut r = (data.len() as i32).to_le_bytes().to_vec();
+        r.extend_from_slice(data);
+        r.extend_from_slice(&(data.len() as i32).to_le_bytes());
+        r
+    };
+    let mut b = rec(&[b'h'; 200]);
+    b.extend(rec(&1.5f64.to_le_bytes()));
+    b.extend(rec(&[1, 0, 0, 0, 1, 0, 0, 0, 0xc3, 1, 0, 0]));
+    b.extend_from_slice(&(-8i32).to_le_bytes());
+    assert_eq!(mask_tape(&b), b);
 }
