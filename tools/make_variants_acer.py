@@ -273,6 +273,85 @@ def main():
          "broadr\n -21 -22 -23/\n 9443 1 0 0/\n .01/\n 293.6/\n 0/\nmoder\n -23 34\n",
          "acer\n 20 34 0 41 42\n 1 1 1 .10 /\n 'fast acer for 9443 lf12' /\n 9443 293.6 /\n 0 1 /\n /\n")
 
+    # ------------------------------------------------------------------
+    # sweeps over the fast cases of the corpus (iopt=1 in the first ACER
+    # run): newfor=0 (equal probability bins: ptleg and pttab), MCNPX
+    # format and its fix, a type 2 file and its fix (iopt=8), and a text
+    # fix of the charged-particle cases
+    def cards(c):
+        """the cards of the first ACER run of a corpus case"""
+        w = [l for l in open(os.path.join(corpus, c, "run.input")).read().split("\n")]
+        k = [i for i, l in enumerate(w) if l.strip().split(" ")[0] == "acer"][0]
+        return w[k + 1:]
+
+    def toks(l, dflt):
+        t = l.split("/")[0].split()
+        return t + dflt[len(t):]
+
+    def fast(c, iopt=None, itype=None, newfor=None, iprint=None):
+        """the first ACER run of a corpus case with other options"""
+        w = cards(c)
+        c2 = w[1].split("/")[0].split()
+        if iprint is not None or itype is not None:
+            c2 = toks(w[1], ["1", "1", "1"])     # defaults of iprint, itype
+        if iopt is not None:
+            c2[0] = iopt
+        if iprint is not None:
+            c2[1] = iprint
+        if itype is not None:
+            c2[2] = itype
+        k = 3 + (1 if len(c2) > 4 and int(c2[4]) > 0 else 0)   # card 4 if nxtra>0
+        c6 = w[k + 1].split("/")[0].split()
+        if newfor is not None:
+            c6 = toks(w[k + 1], ["1"])
+        if newfor is not None:
+            c6[0] = newfor
+        c7 = w[k + 2]
+        r = "acer\n %s/\n %s/\n%s\n" % (w[0].split("/")[0].strip(), " ".join(c2), w[2])
+        if k == 4:
+            r += w[3] + "\n"
+        r += "%s\n %s/\n%s\n" % (w[k], " ".join(c6), c7)
+        return r, abs(int(w[0].split()[3]))
+
+    def fastcases():
+        out = []
+        for c in sorted(os.listdir(corpus)):
+            if c.endswith("_a"):
+                continue
+            w = open(os.path.join(corpus, c, "run.input")).read().split("\n")
+            if w[0].split()[0] == "acer" and w[2].split()[0] in ("1", "-1"):
+                out.append(c)
+        return out
+
+    charged = ("14_1", "50_1", "51_1", "52_1", "53_1", "54_1", "62_1", "71_1")
+    for c in fastcases():
+        pre, tapes = base(c, False)
+        r, na = fast(c, newfor="0")
+        case("s_nf0_" + c, tapes, pre, r)
+        r, na = fast(c, iopt="-1", iprint="0")
+        case("s_mx_" + c, tapes, pre + r, "acer\n 0 %d 93 91 92/\n -7 1 1 .66/\n 'mcnpx fix'/\n" % na)
+        r, na = fast(c, itype="2", iprint="0")
+        bt = dict(tapes, **{"fort.%d" % na: ("link", "tape%d" % na)})
+        case("s_bin_" + c, bt, pre + r, "acer\n 0 %d 93 91 92/\n 8 1 1 .55/\n 'binary fix'/\n" % na)
+        if c in charged:
+            r, na = fast(c, iprint="0")
+            case("s_fix_" + c, tapes, pre + r, "acer\n 0 %d 93 91 92/\n 7 1 1 .44/\n 'text fix'/\n" % na)
+
+    # triton and He-3 projectiles: the d + He-3 tape of case 62_1 with
+    # another AWI and NSUB in MF1 (only to reach the ACER branches for
+    # these particles)
+    pre, tapes = base("62_1", False)
+    d3 = open(tapes["tape20"]).read().splitlines(True)
+    for nm, awi, nsub in (("t", "2.990140+0", "10030"), ("s", "2.989032+0", "20030")):
+        s = list(d3)
+        s[3] = " %s%s%11s%s" % (awi, s[3][11:44], nsub, s[3][55:])
+        tp = dict(tapes, tape20=("text", "".join(s)))
+        run = "acer\n -21 -22 0 31 32\n 1 0 1 .10 /\n '%s + He3' /\n 225 0.0 /\n /\n /\n" % nm
+        case("s_proj_" + nm, tp, pre, run)
+        case("s_projfix_" + nm, tp, pre + run, "acer\n 0 31 93 91 92/\n 7 1 1 .44/\n 'text fix'/\n")
+        mx = run.replace(" 1 0 1 .10 /", " -1 0 1 .10 /")
+        case("s_projmx_" + nm, tp, pre + mx, "acer\n 0 31 93 91 92/\n -7 1 1 .66/\n 'mcnpx fix'/\n")
+
     print("%d cases written to %s" % (n, out))
 
 

@@ -109,6 +109,25 @@ notes record what each step found.
 
 ## Notes
 
+### Step 9 (variants and coverage)
+
+* `tools/make_variants_acer.py` makes 192 cases: the hand cases of
+  steps 1 to 8 (dosimetry, input options and errors, photoatomic,
+  thermal, photonuclear, fast) and three sweeps over the 34 fast
+  cases of the corpus: `newfor=0`, MCNPX format with its fix, and a
+  type 2 file with its fix (`iopt=8`); a text fix of the
+  charged-particle cases; triton and He-3 projectiles (the d + He-3
+  tape with another AWI and NSUB).
+* A binary fix case links `fort.N` to `tapeN` (gfortran opens
+  `fort.N` for the zaid read). `compare.py` and `coverage.sh` keep
+  such relative links.
+* The `newfor=0` sweep found a difference in 14 cases: an MF6 LAW=7
+  distribution that is all zero gives `renorm=1/0`, and
+  `sigfig(Inf*0)` is NaN in the Fortran but was 0 in Rust. gfortran
+  `int()` gives `i32::MIN` for NaN and for values out of the i32
+  range (`cvttsd2si`); `fmath::int` now does the same, so
+  `ten**(-ipwr)` is Inf and `0*Inf` is NaN, as in the Fortran.
+
 ### Step 8 (fast data: particle production)
 
 * `acelo.rs`: all of `acelcp` (yields, angular distributions, energy
