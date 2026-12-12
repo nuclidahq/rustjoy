@@ -163,7 +163,18 @@ def compare_case(fortran, rust, case_dir, work, timeout):
     if os.path.exists(base):
         sys.exit("%s exists: give a new work directory (nothing is deleted)" % base)
     pre = os.path.join(base, "pre")
-    shutil.copytree(os.path.join(case_dir, "tapes"), pre)
+    tapes = os.path.join(case_dir, "tapes")
+    shutil.copytree(tapes, pre, ignore_dangling_symlinks=True)
+    # a relative link names a file that pre.input makes (for example
+    # fort.31 -> tape31, the unit that gfortran opens without openz):
+    # keep it as a link
+    for f in os.listdir(tapes):
+        p = os.path.join(tapes, f)
+        if os.path.islink(p) and not os.path.isabs(os.readlink(p)):
+            q = os.path.join(pre, f)
+            if os.path.lexists(q):
+                os.remove(q)
+            os.symlink(os.readlink(p), q)
     shutil.copy(os.path.join(case_dir, "pre.input"), pre)
     shutil.copy(os.path.join(case_dir, "run.input"), pre)
     # the modules before the call run with the Fortran program (or with
