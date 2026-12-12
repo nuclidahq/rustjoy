@@ -429,11 +429,6 @@ impl Acer {
     }
 }
 
-/// A part of ACER that is not ported yet.
-fn not_yet(what: &str) -> ! {
-    panic!("acer: {} is not ported yet (see docs/ACER_PLAN.md)", what)
-}
-
 /// The fast data input (cards 6 and 7).
 #[derive(Default)]
 #[allow(dead_code)]

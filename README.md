@@ -452,20 +452,30 @@ not on the tape. PLOTR uses no worker threads.
 | Check | Cases | Identical |
 | --- | --- | --- |
 | Every ACER run that `build_corpus.py` finds in the NJOY2016 test suite (fast neutron and charged-particle data, thermal, dosimetry, photoatomic and photonuclear data, check and plot runs; one run stops with the same error in both programs) | 182 | **182** |
-| Variants (`tools/make_variants_acer.py`, the modules before ACER by the Fortran): dosimetry (also a binary fix); input options and 9 error exits; photoatomic data of other materials, an old format tape, fix runs of thermal files; thermal options; photonuclear options with fix runs; fast data with `newfor=0`, MCNPX format with a fix, binary ACE files with a binary fix (`iopt=8`), text fixes of the charged-particle files, triton and He-3 projectiles, thinning, `iopp=0`, a Madland-Nix fission spectrum (MF5 LF=12) | 192 | **192** |
+| Variants (`tools/make_variants_acer.py`, the modules before ACER by the Fortran): dosimetry (also a binary fix); input options and 9 error exits; photoatomic data of other materials, an old format tape, fix runs of thermal files; thermal options; photonuclear options with fix runs; fast data with `newfor=0`, MCNPX format with a fix, binary ACE files with a binary fix (`iopt=8`), text fixes of the charged-particle files, triton and He-3 projectiles, thinning, `iopp=0`, a Madland-Nix fission spectrum (MF5 LF=12), nu-bar that is not linear, He-3 and H-1 data, proton and deuteron projectiles with recoils (MF6 law 4) | 198 | **198** |
 
-Fortran line coverage of the 374 cases: `acer.f90` 155 of 156
+Fortran line coverage of the 380 cases: `acer.f90` 155 of 156
 executable lines run (99.4%), `acecm.f90` 280 of 324 (86.4%),
 `acedo.f90` 272 of 334 (81.4%), `acepa.f90` 559 of 590 (94.7%),
 `aceth.f90` 1,522 of 1,631 (93.3%), `acepn.f90` 2,163 of 2,564 (84.4%)
-and `acefc.f90` 11,304 of 13,654 (82.8%); in total 16,255 of 19,253
-(**84.4%**). What is not run: the particle production of some MF6 laws
-and projectiles in `acelcp` and `acephn`, some checks in `consis`, the
-polynomial nu-bar of `tabize`, some plots of `aplodd` and `aplots`,
-some error exits and "storage exceeded" messages. The `newfor=0`
-variants found one difference that is now fixed: gfortran `int()` gives
--2147483648 for NaN (see `docs/ACER_PLAN.md`). ACER uses no worker
-threads.
+and `acefc.f90` 11,633 of 13,654 (85.2%); in total 16,584 of 19,253
+(**86.1%**). What is not run:
+
+* code that NJOY2016 cannot reach: the type 2 branch of each fix
+  routine (a binary fix stops with a runtime error before it) and the
+  type 2 output of thermal data (ACER always writes type 1 there);
+* data forms that no file we tried has: law 7 recoils of
+  charged-particle projectiles, tabulated two-body angles, anisotropic
+  photons in MF6, law 67 in `acepcp` and `change`, histogram and
+  log-log angle tables in `pttab`, secondary energy tables that are not
+  linear in `cptab`, Legendre angles that are not isotropic with
+  `newfor=0` (`fndar1`), some photonuclear laws in `acephn`;
+* some checks in `consis`, some plots in `aplots` and `aplopf`, error
+  exits and "storage exceeded" messages.
+
+The `newfor=0` variants found one difference that is now fixed:
+gfortran `int()` gives -2147483648 for NaN (see `docs/ACER_PLAN.md`).
+ACER uses no worker threads.
 
 ## Results: PURR
 
@@ -833,9 +843,10 @@ runs thousands of cases made from the NJOY2016 test suite.
    PLOTR).
    **ACER corpus**: the same for every ACER call (182 cases; the
    modules before ACER by the Fortran), and
-   `tools/make_variants_acer.py` adds 192 variants (input options,
+   `tools/make_variants_acer.py` adds 198 variants (input options,
    error exits, binary ACE files, print, check and fix runs of each
-   ACE type, other projectiles and Madland-Nix spectra).
+   ACE type, other projectiles, recoils, Madland-Nix spectra and
+   nu-bar that is not linear).
    **VIEWR corpus**: the same for every VIEWR call (113 cases; the
    modules before VIEWR, often ACER, by the Fortran), and
    `tools/make_variants_viewr.py` adds 83 plot files written by hand

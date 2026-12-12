@@ -133,7 +133,7 @@ notes record what each step found.
 
 ### Step 9 (variants and coverage)
 
-* `tools/make_variants_acer.py` makes 192 cases: the hand cases of
+* `tools/make_variants_acer.py` makes 198 cases: the hand cases of
   steps 1 to 8 (dosimetry, input options and errors, photoatomic,
   thermal, photonuclear, fast) and three sweeps over the 34 fast
   cases of the corpus: `newfor=0`, MCNPX format with its fix, and a
@@ -160,6 +160,18 @@ notes record what each step found.
   ACER run, an ACER check run with plots, and viewr on H-2. (B-10
   ENDF/B-VIII.0 stops in `change` with "undefined law for dlwh block"
   in NJOY2016 too.)
+* Final review: 6 more fast cases (`f_nulog`, `f_si32`, `f_he3`,
+  `f_h1`, `f_pc13`, `f_dli6`, with a check run and viewr) for gaps that
+  data could reach: nu-bar that is not linear (`tabize`, made from the
+  Pu-241 tape), the recoil heating of proton and deuteron projectiles
+  (MF6 law 4: p + C-13, d + Li-6), the MT102 deuteron recoil of H-1
+  and two plot blocks. Four small ENDF/B-VIII.0 files are now in
+  `examples/endf`. All 380 cases identical; coverage now 16584/19253
+  (86.1%, `acefc` 11633/13654). No file in the ENDF/B-VIII.0 neutron,
+  proton, deuteron and alpha sublibraries has law 7 recoils for
+  charged-particle projectiles or tabulated two-body angles. The
+  type 2 branch of the fix routines and of the thermal output cannot
+  be reached in NJOY2016 (see the README).
 
 ### Step 8 (fast data: particle production)
 

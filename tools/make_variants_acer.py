@@ -18,7 +18,10 @@ of the options of each card. These cases cover the rest:
   g_*      photonuclear (iopt=5): MCNPX, type 2, nxtra, the fix path
   f_*      fast data (iopt=1): the GENDF photon path of test 7, iopp=0,
            newfor=0, thinning, URR tables with no purr data, MF5 LF=12
-           (Madland-Nix, made from the Pu-241 MF5 LF=7 section)
+           (Madland-Nix, made from the Pu-241 MF5 LF=7 section), nubar
+           that is not linear, Legendre angles with newfor=0, He-3 and
+           H-1, proton and deuteron projectiles with recoils; these
+           also make a check run and its plot
 
 A case that fixes a binary ACE file links fort.N to tapeN: the Fortran
 reads the zaid from unit N with no openz, so gfortran opens fort.N.
@@ -39,6 +42,11 @@ URX = "atrelax-092_U_000-ENDF8.0.endf"
 HPA = "photoat-001_H_000-ENDF8.0.endf"
 PU241 = "n-094_Pu_241-ENDF8.0.endf"
 SN119 = "n-050_Sn_119-ENDF8.0.endf"
+H1B6 = "n-001_H_001-ENDF8.0-Beta6.endf"
+HE3 = "n-002_He_003-ENDF8.0.endf"      # examples/endf
+SI32 = "n-014_Si_032-ENDF8.0.endf"     # examples/endf
+PC13 = "p-006_C_013-ENDF8.0.endf"      # examples/endf
+DLI6 = "d-003_Li_006-ENDF8.0.endf"     # examples/endf
 
 
 def main():
@@ -272,6 +280,42 @@ def main():
          "moder\n 20 -21\nreconr\n -21 -22/\n 'pendf for 9443'/\n 9443 0/\n .01/\n 0 /\n"
          "broadr\n -21 -22 -23/\n 9443 1 0 0/\n .01/\n 293.6/\n 0/\nmoder\n -23 34\n",
          "acer\n 20 34 0 41 42\n 1 1 1 .10 /\n 'fast acer for 9443 lf12' /\n 9443 293.6 /\n 0 1 /\n /\n")
+
+    # fast data with a check run and its plot (iopt=7, viewr)
+    def fx(name, tape, mat, c6, temp=True):
+        if temp:
+            pre = ("moder\n 20 -21\nreconr\n -21 -22/\n 'pendf for %d'/\n %d 0/\n .01/\n 0 /\n"
+                   "broadr\n -21 -22 -23/\n %d 1 0 0/\n .01/\n 293.6/\n 0/\nmoder\n -23 34\n"
+                   % (mat, mat, mat))
+            run = "acer\n 20 34 0 41 42\n 1 1 1 .10 /\n 'fast acer for %d' /\n %d 293.6 /\n" % (mat, mat)
+        else:
+            pre = "moder\n 20 -21\nmoder\n -21 -34\n"
+            run = "acer\n -21 -34 0 41 42\n 1 1 1 .10 /\n 'fast acer for %d' /\n %d 0.0 /\n" % (mat, mat)
+        run += " %s /\n /\nacer\n 0 41 43 44 45\n 7 1 1 -1/\n 'check'/\nviewr\n 43 46 /\n" % c6
+        case(name, {"tape20": tape}, pre, run)
+
+    # nubar that is not linear (tabize): the Pu-241 MT452, 455 and 456
+    # sections with log-log, lin-log and log-lin interpolation
+    nu, k = [], 0
+    for l in open(src(PU241)):
+        mt = l[70:75]
+        if mt in (" 1452", " 1455", " 1456") and l[:11].strip().isdigit() \
+                and l[11:22].strip() == "2" and l[22:66].strip() == "":
+            l = l[:11] + "%11d" % {" 1452": 5, " 1455": 4, " 1456": 3}[mt] + l[22:]
+            k += 1
+        nu.append(l)
+    assert k == 3
+    fx("f_nulog", ("text", "".join(nu)), 9443, "1 1")
+    # MF6 law 1 with Legendre angles and newfor=0 (Kalbach parameters
+    # from the Legendre data: fndar1)
+    fx("f_si32", src(SI32), 1437, "0 1")
+    # He-3 (n,p) and (n,d) data; H-1 with the deuteron recoil of MT102
+    fx("f_he3", src(HE3), 225, "1 1")
+    fx("f_h1", src(H1B6), 125, "1 1")
+    # charged-particle projectiles with recoils (MF6 law 4): heating from
+    # the recoil nuclides
+    fx("f_pc13", src(PC13), 628, "1 1", temp=False)
+    fx("f_dli6", src(DLI6), 325, "1 1", temp=False)
 
     # ------------------------------------------------------------------
     # sweeps over the fast cases of the corpus (iopt=1 in the first ACER
