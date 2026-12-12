@@ -1626,8 +1626,8 @@ impl CovrOpts {
         need(o.cases.iter().all(|c| c.0 > 0), "the material of a case must be positive")?;
         if let Some(l) = &o.library {
             need(l.matype == 3 || l.matype == 4, "matype must be 3 or 4")?;
-            need(l.hlibid.chars().count() <= 6, "hlibid has up to 6 characters")?;
-            return need(l.hdescr.chars().count() <= 21, "hdescr has up to 21 characters");
+            need(l.hlibid.len() <= 6, "hlibid has up to 6 characters (bytes)")?;
+            return need(l.hdescr.len() <= 21, "hdescr has up to 21 characters (bytes)");
         }
         need((0..=2).contains(&o.icolor), "icolor must be 0, 1 or 2")?;
         need(
@@ -1894,7 +1894,7 @@ impl PlotrOpts {
         need(p.istyle.is_none_or(|v| v == 1 || v == 2), "istyle must be 1 or 2")?;
         need(p.ipcol.is_none_or(|v| (0..=7).contains(&v)), "ipcol must be 0 to 7")?;
         need(!self.curves.is_empty(), "at least one curve is needed")?;
-        let text = |s: &str, what: &str| need(s.chars().count() <= 60, &format!("{} has up to 60 characters", what));
+        let text = |s: &str, what: &str| need(s.len() <= 60, &format!("{} has up to 60 characters (bytes)", what));
         let (mut ileg, mut is3d, mut auto) = (0, false, false);
         for (i, c) in self.curves.iter().enumerate() {
             let n = i + 1;
@@ -2192,8 +2192,8 @@ impl AcerOpts {
         if self.iz_aw.len() > 16 {
             return Err("up to 16 (iz, aw) pairs can be given".into());
         }
-        if self.hk.chars().count() > 70 {
-            return Err("hk must be 70 characters or fewer".into());
+        if self.hk.len() > 70 {
+            return Err("hk must be 70 characters (bytes) or fewer".into());
         }
         if self.hk.contains('\n') {
             return Err("hk must be one line".into());
@@ -2278,7 +2278,7 @@ pub fn acer_fast(
 pub fn acer_thermal(pendf: &Tape, t: &AcerThermal, o: &AcerOpts, opts: &Options) -> Result<AcerOutput, NjoyError> {
     assert!((1..=16).contains(&t.iza.len()), "acer: 1 to 16 za values are needed");
     if let Some(n) = &t.tname {
-        assert!(n.chars().count() <= 6 && !n.contains('\'') && !n.contains('\n'), "acer: tname is 1 to 6 characters");
+        assert!(n.len() <= 6 && !n.contains('\'') && !n.contains('\n'), "acer: tname is 1 to 6 characters (bytes)");
     }
     let mut cards = o.cards(0, unit(21, pendf.mode), 0, 2, o.output);
     cards.push_str(&card(&[

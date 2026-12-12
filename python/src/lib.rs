@@ -1409,7 +1409,7 @@ fn acer_thermal<'py>(
         return Err(PyValueError::new_err("acer: 1 to 16 za values are needed"));
     }
     if let Some(n) = &tname {
-        if n.chars().count() > 6 || n.contains('\'') || n.contains('\n') {
+        if n.len() > 6 || n.contains('\'') || n.contains('\n') {
             return Err(PyValueError::new_err("acer: tname is 1 to 6 characters"));
         }
     }

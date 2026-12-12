@@ -149,15 +149,25 @@ pub fn mask_tape(b: &[u8]) -> Vec<u8> {
     let mut first = true;
     let mut in_hol = false;
     while off + 4 <= b.len() {
-        let n = int_at(&b, off) as usize;
+        let n = int_at(&b, off);
         let d0 = off + 4;
-        if d0 + 20 > b.len() {
+        if n < 0 {
             break;
+        }
+        let n = n as usize;
+        if n < 20 || d0 + 20 > b.len() {
+            // not an ENDF record (a binary ACE file has records of one
+            // real); nothing to mask
+            first = false;
+            in_hol = false;
+            off += 8 + n;
+            continue;
         }
         let (mf, mt, nb, nw) = (int_at(&b, d0 + 4), int_at(&b, d0 + 8), int_at(&b, d0 + 12), int_at(&b, d0 + 16));
         let data = d0 + 20;
         let zero = |b: &mut Vec<u8>, from: usize| {
-            for x in &mut b[from + 68..from + 136] {
+            let to = (from + 136).min(b.len());
+            for x in &mut b[(from + 68).min(to)..to] {
                 *x = 0;
             }
         };

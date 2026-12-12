@@ -1290,3 +1290,36 @@ fn acer_checks_the_pairs() {
     let a = AcerOpts { iz_aw: vec![(1001, 1.0); 17], ..Default::default() };
     let _ = api::acer_dosimetry(&Tape::new(Mode::Text), 1, None, &a, &opts());
 }
+
+#[test]
+fn text_lengths_are_bytes() {
+    // NJOY reads the text into fixed character fields of bytes: text that
+    // is not ASCII counts by its bytes
+    let a = |hk: String| AcerOpts { hk, ..Default::default() }.check();
+    assert_eq!(a("x".repeat(70)), Ok(()));
+    assert!(a("é".repeat(36)).unwrap_err().contains("70 characters (bytes)"));
+    let lib = |hlibid: &str| CovrOpts {
+        cases: vec![(128, 0, 0, 0)],
+        library: Some(CovrLibrary { matype: 3, hlibid: hlibid.into(), hdescr: String::new() }),
+        ..Default::default()
+    }
+    .check();
+    assert_eq!(lib("ééé"), Ok(()));
+    assert!(lib("éééé").unwrap_err().contains("hlibid"));
+}
+
+#[test]
+fn mask_tape_skips_records_that_are_not_endf() {
+    // a binary ACE file: a long header record, then records of a few reals
+    let rec = |data: &[u8]| {
+        let mut r = (data.len() as i32).to_le_bytes().to_vec();
+        r.extend_from_slice(data);
+        r.extend_from_slice(&(data.len() as i32).to_le_bytes());
+        r
+    };
+    let mut b = rec(&[b'h'; 200]);
+    b.extend(rec(&1.5f64.to_le_bytes()));
+    b.extend(rec(&[1, 0, 0, 0, 1, 0, 0, 0, 0xc3, 1, 0, 0]));
+    b.extend_from_slice(&(-8i32).to_le_bytes());
+    assert_eq!(mask_tape(&b), b);
+}
