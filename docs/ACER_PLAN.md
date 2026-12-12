@@ -1,6 +1,6 @@
 # Plan: port ACER
 
-Status: steps 1 to 5 done; step 6 next.
+Status: steps 1 to 6 done; step 7 next.
 
 ## Goal
 
@@ -213,3 +213,27 @@ notes record what each step found.
 * Results: all 83 fast fix cases (`iopt=7`, with the `_a` copies) are
   identical, with the listing and the plot tape. The corpus runs every
   plot routine except `aplopf` (no fast fix case has MT 20, 21 or 38).
+
+### Step 6 (fast data: the ENDF stage)
+
+* `acefe.rs`: `acetop` up to `acelod` (`first`, `tabize`, `convr`,
+  `aordr`, `unionx`, `awt`, `topfil`, `ordr`, `ptinit`, `ptleg`,
+  `cptab`, `pttab`, `chekit`, `summer`, `fix6`, `gamsum`, `gamout`).
+  The module variables of this part are the fields of `Fe`.
+* `acetop` stops after the scratch tape `mscr` is complete (`not_yet`,
+  exit 101). With `RUSTJOY_ACER_SCRATCH` set, it first writes
+  `acer_scratch.txt` (text tape: the lines; binary tape: `(6i8)` of the
+  record head and the count, then `(4z17)` of the values) and
+  `acer_listing.txt` (the listing so far). The patched NJOY2016 for the
+  check writes the same `acer_scratch.txt` after `atend(mscr)`.
+* Fortran reads out of bounds that are given a value here: `acum(0)`
+  in `ptleg` is 0; `p(0)` in `pttab` is 0; `chekit` called from
+  `pttab` gets `nw=0` and stops with its error. `tbmu` starts at 0.
+* `cptab` is only called for mf6, where `np` is not set in the Fortran
+  (the linearization branch is not reached); here `np=0`.
+* Results: the scratch tape and the listing up to that point are the
+  same as NJOY2016 on all 67 fast cases (the `_a` copies checked in
+  separate folders, as their `pre.input` also runs ACER; 10_1_a stops
+  with the same error) and on 8 hand cases (`hand6`: `newfor=0` and
+  `iopp=0` on modern and old evaluations, energy-skip and
+  integral-fraction thinning).

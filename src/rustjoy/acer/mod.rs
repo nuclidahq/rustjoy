@@ -9,8 +9,9 @@
 //! in the Fortran), are the fields of `Acer`.
 //!
 //! Status (see `docs/ACER_PLAN.md`): steps 1 (frame and dosimetry), 2
-//! (photoatomic), 3 (thermal), 4 (photonuclear) and 5 (fast data:
-//! print, output, fix and plots).
+//! (photoatomic), 3 (thermal), 4 (photonuclear), 5 (fast data: print,
+//! output, fix and plots) and 6 (fast data: the ENDF stage, up to
+//! `acelod`).
 
 #![allow(clippy::too_many_lines)]
 #![allow(clippy::collapsible_if)]
@@ -21,6 +22,7 @@
 pub mod acecm;
 mod acedo;
 mod acefc;
+mod acefe;
 mod acefp;
 mod acepa;
 mod acepn;
@@ -91,6 +93,7 @@ pub struct Acer {
     pho: acepa::Pho,
     phn: acepn::Phn,
     fc: acefc::Fc,
+    fe: acefe::Fe,
     th: aceth::Th,
 }
 
@@ -107,7 +110,7 @@ fn li(label: &str, v: i32) -> String {
 
 impl Acer {
     pub fn new() -> Acer {
-        Acer { hk: " ".repeat(70), typen: acecm::Typen::default(), dos: acedo::Dos::new(), pho: acepa::Pho::new(), phn: acepn::Phn::new(), fc: acefc::Fc::new(), th: aceth::Th::new() }
+        Acer { hk: " ".repeat(70), typen: acecm::Typen::default(), dos: acedo::Dos::new(), pho: acepa::Pho::new(), phn: acepn::Phn::new(), fc: acefc::Fc::new(), fe: acefe::Fe::new(), th: aceth::Th::new() }
     }
 
     /// `acer`: the module.
@@ -346,7 +349,10 @@ impl Acer {
         //--allocate xss array
         let mut xss = acecm::new_xss();
         match iopt {
-            1 => not_yet("fast data (iopt=1)"),
+            1 => {
+                let thin = fast.thin;
+                self.acetop(c, nendf, npend, ngend, matd, tempd, fast.newfor, fast.iopp, &thin)
+            }
             2 => {
                 let t = &therm;
                 self.acesix(
