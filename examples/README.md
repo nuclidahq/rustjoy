@@ -54,7 +54,8 @@ listing and every tape that the deck writes. See the
 `reference.txt` in each directory holds the NJOY2016 results: the exit
 status, and the length and SHA-256 checksum of each output file after the
 masks are applied. Only bytes that differ between two runs of NJOY2016 are
-masked: CPU times, dates and times, and some bytes of binary tapes that
+masked: CPU times, dates and times (also the date in the header of an ACE
+file), and some bytes of binary tapes that
 NJOY2016 fills from uninitialised memory. The checksums replace the
 outputs themselves, which are about 180 MB in total.
 

@@ -21,10 +21,14 @@
 * The b10-plotr example as function calls gives the NJOY2016 reference
   tapes (Linux x86-64 only); plotr with points and a binary tape, and its
   argument checks.
+* The h2-acer example as function calls gives the NJOY2016 reference
+  tapes (Linux x86-64 only); the other ACER data types (binary output,
+  dosimetry, photoatomic, photonuclear, thermal), and the argument checks.
 """
 
 import hashlib
 import platform
+import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -180,10 +184,18 @@ def reference(name):
     return sums
 
 
+ACE_DATE = re.compile(rb"(?m)^(.{10}(?:...)?.{12} .{7}E.{3}   )\d\d/\d\d/\d\d$")
+
+
 def check_reference(name, tapes):
+    """The tapes have the checksums of examples/NAME/reference.txt (the
+    date in the header of a text ACE file is masked, as in the reference)."""
     sums = reference(name)
     for file, tape in tapes.items():
-        assert sha256(tape) == sums[file], f"{name}: {file}"
+        b = tape.to_bytes()
+        if tape.mode == "text":
+            b = ACE_DATE.sub(rb"\1##/##/##", b)
+        assert hashlib.sha256(b).hexdigest() == sums[file], f"{name}: {file}"
 
 
 def example(name, file="tape20"):
@@ -513,3 +525,60 @@ def test_b10_plotr():
                 [dict(iplot=1, axes={}, data=data(0, 3, 1), colour=1)]):
         with pytest.raises((ValueError, TypeError)):
             rustjoy.plotr([t22], curves=bad)
+
+
+def test_h2_acer():
+    t21 = rustjoy.to_binary(example("h2-acer"))
+    t22 = rustjoy.reconr(t21, mat=128, err=0.001, label="pendf for h-2 acer example")
+    t23 = rustjoy.broadr(t21, t22, mat=128, temperatures=[293.6], errthn=0.001)
+    t24 = rustjoy.heatr(t21, t23, mat=128, partial_kermas=[302, 402, 444])
+    t25 = rustjoy.gaspr(t21, t24)
+    ace, xsdir = rustjoy.acer_fast(t21, t25, mat=128, temp=293.6, newfor=1, iopp=1, ismooth=1, iprint=1,
+                                   suff=0.10, hk="h-2 fast ace data at 293.6 k")
+    assert ace.mode == "text" and "acer" in ace.listing
+    assert xsdir.to_bytes().startswith(b"  1002.10c")
+    ace2, xsdir2, plot = rustjoy.acer_edit(ace, plot=True, iprint=1, suff=-1, hk="h-2 acer check and plot tape")
+    ps = rustjoy.viewr(plot)
+    if LINUX_X86_64:
+        check_reference("h2-acer", {"tape31": ace, "tape32": xsdir, "tape33": plot,
+                                    "tape34": ace2, "tape35": xsdir2, "tape36": ps})
+    # binary output, MCNPX format, (iz, aw) pairs and thinning
+    b, d = rustjoy.acer_fast(t21, t25, mat=128, temp=293.6, newfor=0, thin=[1, 1e6, 2], mcnpx=True,
+                             iz_aw=[(1002, 1.996)], suff=0.711, output="binary")
+    assert b.mode == "binary" and b"1002.711nc" in d.to_bytes()
+    # the edit keeps the old comment, with a new suffix
+    e, d = rustjoy.acer_edit(ace, suff=0.12)
+    assert b"1002.12c" in d.to_bytes() and b"h-2 fast ace data" in e.to_bytes()[:200]
+
+
+def test_acer_other_data():
+    fe = rustjoy.Tape.from_file(ENDF / "n-026_Fe_000-IRDFF-II.endf")
+    ace, d = rustjoy.acer_dosimetry(fe, mat=2600, temp=0, suff=0.02)
+    # NJOY2016 also writes zaid 0 and aw NaN for this IRDFF-II tape
+    assert b"0.02y" in d.to_bytes() and len(ace.to_bytes()) > 1000
+    h = rustjoy.Tape.from_file(ENDF / "photoat-001_H_000-ENDF8.0.endf")
+    ace, d = rustjoy.acer_photoatomic(h, mat=100, suff=0.12, iprint=0)
+    assert b"1000.12p" in d.to_bytes()
+    he3 = rustjoy.Tape.from_file(ENDF / "g-002-He-3-IAEA.endf")
+    pendf = rustjoy.reconr(he3, mat=225, err=0.001)
+    ace, d = rustjoy.acer_photonuclear(he3, pendf, mat=225, suff=0.31)
+    assert b"2003.31u" in d.to_bytes()
+    zr = rustjoy.to_binary(rustjoy.Tape.from_file(ENDF / "n-040_Zr_090-ENDF8.0.endf"))
+    zrh = rustjoy.to_binary(rustjoy.Tape.from_file(ENDF / "tsl-ZrinZrH-ENDF8.0.endf"))
+    p = rustjoy.reconr(zr, mat=4025, err=0.001)
+    p = rustjoy.broadr(zr, p, mat=4025, temperatures=[296], errthn=0.001)
+    p = rustjoy.thermr(zrh, p, mat=4025, mat_thermal=58, temperatures=[296], nbin=20, iinc=2, mtref=227,
+                       tol=0.001, emax=1.00022, iform=0, natom=1)
+    ace, d = rustjoy.acer_thermal(p, mat=4025, temp=296, tname="zrzrh", iza=[40090, 40091, 40092], mti=227,
+                                  emax=1.00022, iwt=2, suff=0.80)
+    assert b"zrzrh.80t" in d.to_bytes()
+    # argument checks
+    for call in (lambda: rustjoy.acer_dosimetry(fe, mat=2600, iz_aw=[(1, 1.0)] * 17),
+                 lambda: rustjoy.acer_dosimetry(fe, mat=2600, hk="x" * 71),
+                 lambda: rustjoy.acer_dosimetry(fe, mat=2600, output="ascii"),
+                 lambda: rustjoy.acer_thermal(p, mat=4025, iza=[], mti=227),
+                 lambda: rustjoy.acer_thermal(p, mat=4025, iza=[40090], mti=227, tname="toolong"),
+                 lambda: rustjoy.acer_fast(zr, p, mat=4025, thin=[1, 2, 3, 4]),
+                 lambda: rustjoy.acer_edit(rustjoy.to_binary(fe))):
+        with pytest.raises((ValueError, TypeError)):
+            call()

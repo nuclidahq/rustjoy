@@ -22,6 +22,9 @@
 //!   its deck.
 //! * The `b10-plotr` example as function calls gives the NJOY2016 reference
 //!   tapes; a plotr call with more options gives the same tape as its deck.
+//! * The `h2-acer` example as function calls gives the NJOY2016 reference
+//!   tapes; acer calls of each data type and options give the same tapes
+//!   as their decks.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -32,7 +35,7 @@ mod common;
 use common::{mask_tape, mask_text, sha256_hex};
 
 use rustjoy::api::{
-    self, BroadrOpts, CovrLibrary, CovrOpts, DataKind, DtfrOpts, ErrorrOpts, ErrorrTapes, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts,
+    self, AcerFast, AcerOpts, AcerOutput, AcerThermal, BroadrOpts, CovrLibrary, CovrOpts, DataKind, DtfrOpts, ErrorrOpts, ErrorrTapes, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts,
     LeaprOpts, LeaprTemp, MixrOpts, PlotrAxes, PlotrCurve, PlotrData, PlotrOpts, PlotrPage, PlotrTapeData, PowrFast, PowrLib, PowrOpts, PowrThermal, PurrOpts, ReconrOpts, ResxsrOpts,
     SelectOpts, TapeOutput, ThermrOpts, UnresrOpts,
 };
@@ -1112,4 +1115,178 @@ fn plotr_check() {
     c.legend = "x".into();
     let p = PlotrOpts { curves: vec![c1, c], ..Default::default() };
     assert!(p.check(1).unwrap_err().contains("needs ileg"));
+}
+
+/// The ACER output `o` is the same as the one-module deck `acer` `cards`
+/// (ACE file on unit 30, directory on 31, plot tape on 32), and its
+/// listing is part of the deck listing.
+fn check_acer(test: &str, o: &AcerOutput, cards: &str, inputs: &[(&str, &Tape)]) {
+    let deck = format!("acer\n{}stop\n", cards);
+    let (deck_listing, files) = run_deck(test, &deck, inputs);
+    let mut outs = vec![("tape30", &o.ace), ("tape31", &o.directory)];
+    if let Some(p) = &o.plot {
+        outs.push(("tape32", p));
+    }
+    assert_eq!(files.keys().map(|s| s.as_str()).collect::<Vec<_>>(), outs.iter().map(|(n, _)| *n).collect::<Vec<_>>(), "{}: tapes of the deck", test);
+    for (name, t) in &outs {
+        assert!(mask_tape(&t.to_bytes()) == files[*name], "{}: {} is not the same as the deck", test, name);
+    }
+    assert!(o.ace.to_bytes().len() > 1000 && o.directory.to_bytes().len() > 50, "{}: the output is too short", test);
+    let l = mask_text(&o.listing);
+    assert!(deck_listing.windows(l.len()).any(|w| w == &l[..]), "{}: the listing is not part of the deck listing", test);
+}
+
+/// The H-2 PENDF tape of `examples/h2-acer` (moder, reconr, broadr, heatr,
+/// gaspr as function calls): the binary ENDF tape and tapes 23 to 25.
+fn h2_acer_pendf(o: &Options) -> (Tape, Tape, Tape, Tape) {
+    let t21 = api::to_binary(&example_tape("h2-acer", "tape20"), o).unwrap().tape;
+    let r = ReconrOpts { label: "pendf tape for h-2 acer example".into(), ..ReconrOpts::new(128, 0.001) };
+    let t22 = api::reconr(&t21, &r, o).unwrap().tape;
+    let t23 = api::broadr(&t21, &t22, &BroadrOpts::new(128, &[293.6], 0.001), o).unwrap().tape;
+    let t24 = api::heatr(&t21, &t23, &HeatrOpts::new(128, &[302, 402, 444]), o).unwrap().tape;
+    let t25 = api::gaspr(&t21, &t24, o).unwrap().tape;
+    (t21, t23, t24, t25)
+}
+
+/// `examples/h2-acer` as function calls gives the NJOY2016 tapes.
+#[test]
+fn h2_acer_gives_the_reference_tapes() {
+    let o = opts();
+    let (t21, t23, t24, t25) = h2_acer_pendf(&o);
+    let a = AcerOpts { iprint: Some(1), suff: Some(0.10), hk: "h-2 fast ace data at 293.6 k".into(), ..Default::default() };
+    let f = AcerFast { mat: 128, temp: Some(293.6), newfor: Some(1), iopp: Some(1), ismooth: Some(1), ..Default::default() };
+    let fast = api::acer_fast(&t21, &t25, None, &f, &a, &o).unwrap();
+    assert!(fast.plot.is_none());
+    let e = AcerOpts { iprint: Some(1), suff: Some(-1.0), hk: "h-2 acer check and plot tape".into(), ..Default::default() };
+    let edit = api::acer_edit(&fast.ace, true, &e, &o).unwrap();
+    let plot = edit.plot.clone().unwrap();
+    let ps = api::viewr(&plot, &o).unwrap().tape;
+    check_reference(
+        "h2-acer",
+        &[
+            ("tape23", &t23),
+            ("tape24", &t24),
+            ("tape25", &t25),
+            ("tape31", &fast.ace),
+            ("tape32", &fast.directory),
+            ("tape33", &plot),
+            ("tape34", &edit.ace),
+            ("tape35", &edit.directory),
+            ("tape36", &ps),
+        ],
+    );
+}
+
+/// acer_fast with more options (MCNPX format, a binary file, (iz, aw)
+/// pairs, thinning, `newfor=0`) and acer_edit of a text file give the
+/// same tapes as their decks.
+#[test]
+fn acer_fast_and_edit_same_as_deck() {
+    let o = opts();
+    let (t21, _, _, t25) = h2_acer_pendf(&o);
+    let inputs = [("tape20", &t21), ("tape21", &t25)];
+    let a = AcerOpts {
+        mcnpx: true,
+        iprint: Some(0),
+        output: Mode::Binary,
+        suff: Some(0.711),
+        hk: "it's h-2".into(),
+        iz_aw: vec![(1002, 1.996), (1001, 0.9992)],
+        ..Default::default()
+    };
+    let f = AcerFast { mat: 128, temp: Some(293.6), newfor: Some(0), thin: [Some(1.0), Some(1e6), Some(2.0)], ..Default::default() };
+    let fast = api::acer_fast(&t21, &t25, None, &f, &a, &o).unwrap();
+    assert_eq!(fast.ace.mode, Mode::Binary);
+    let cards = "-20 -21 0 30 31/\n-1 0 2 .711 2/\n'it''s h-2'/\n1002 1.996\n1001 .9992/\n128 293.6/\n0/\n1 1e6 2/\n";
+    check_acer("acer_fast", &fast, cards, &inputs);
+    // the same data as a text file (not MCNPX: NJOY2016 edits no MCNPX
+    // fast file), and an edit of it
+    let t = AcerOpts { mcnpx: false, output: Mode::Text, ..a.clone() };
+    let text = api::acer_fast(&t21, &t25, None, &f, &t, &o).unwrap();
+    let e = AcerOpts { suff: Some(0.722), iz_aw: vec![(1002, 1.9968)], ..Default::default() };
+    let edit = api::acer_edit(&text.ace, false, &e, &o).unwrap();
+    assert!(edit.plot.is_none());
+    let cards = "0 21 0 30 31/\n7 1 1 .722 1/\n/\n1002 1.9968/\n";
+    check_acer("acer_edit", &edit, cards, &[("tape21", &text.ace)]);
+}
+
+#[test]
+#[should_panic(expected = "acer: the ACE file must be text")]
+fn acer_edit_needs_a_text_file() {
+    let _ = api::acer_edit(&Tape::new(Mode::Binary), false, &AcerOpts::default(), &opts());
+}
+
+/// acer_thermal on the ZrH thermr tape gives the same tapes as its deck.
+#[test]
+fn acer_thermal_same_as_deck() {
+    let o = opts();
+    let t21 = api::to_binary(&example_tape("zrh-thermr", "tape20"), &o).unwrap().tape;
+    let t31 = api::to_binary(&example_tape("zrh-thermr", "tape30"), &o).unwrap().tape;
+    let r = ReconrOpts { label: "zr-90".into(), ..ReconrOpts::new(4025, 0.001) };
+    let t22 = api::reconr(&t21, &r, &o).unwrap().tape;
+    let t23 = api::broadr(&t21, &t22, &BroadrOpts::new(4025, &[296.0], 0.001), &o).unwrap().tape;
+    let th = ThermrOpts {
+        mat_thermal: 58,
+        mat: 4025,
+        nbin: 20,
+        temperatures: vec![296.0],
+        iinc: 2,
+        icoh: 0,
+        iform: Some(0),
+        natom: Some(1),
+        mtref: 227,
+        iprint: 0,
+        tol: 0.001,
+        emax: 1.00022,
+    };
+    let pendf = api::thermr(Some(&t31), &t23, &th, &o).unwrap().tape;
+    let t = AcerThermal {
+        mat: 4025,
+        temp: Some(296.0),
+        tname: Some("zrzrh".into()),
+        iza: vec![40090, 40091, 40092],
+        mti: 227,
+        nbint: 0,
+        mte: 0,
+        ielas: 0,
+        nmix: Some(1),
+        emax: Some(1.00022),
+        iwt: Some(2),
+    };
+    let a = AcerOpts { suff: Some(0.80), hk: "zr in zrh at 296 k".into(), ..Default::default() };
+    let out = api::acer_thermal(&pendf, &t, &a, &o).unwrap();
+    let cards = "0 -21 0 30 31/\n2 1 1 .8 0/\n'zr in zrh at 296 k'/\n4025 296 'zrzrh' 3/\n40090 40091 40092/\n227 0 0 0 1 1.00022 2/\n";
+    check_acer("acer_thermal", &out, cards, &[("tape21", &pendf)]);
+}
+
+/// acer_dosimetry, acer_photoatomic and acer_photonuclear give the same
+/// tapes as their decks.
+#[test]
+fn acer_other_data_same_as_deck() {
+    let o = opts();
+    let fe = endf("n-026_Fe_000-IRDFF-II.endf");
+    let a = AcerOpts { suff: Some(0.02), hk: "fe dosimetry".into(), ..Default::default() };
+    let out = api::acer_dosimetry(&fe, 2600, Some(0.0), &a, &o).unwrap();
+    check_acer("acer_dosimetry", &out, "0 21 0 30 31/\n3 1 1 .02 0/\n'fe dosimetry'/\n2600 0/\n", &[("tape21", &fe)]);
+
+    let h = endf("photoat-001_H_000-ENDF8.0.endf");
+    let a = AcerOpts { suff: Some(0.12), iprint: Some(0), ..Default::default() };
+    let out = api::acer_photoatomic(&h, None, 100, &a, &o).unwrap();
+    check_acer("acer_photoatomic", &out, "20 0 0 30 31/\n4 0 1 .12 0/\n/\n100/\n", &[("tape20", &h)]);
+
+    let he3 = endf("g-002-He-3-IAEA.endf");
+    let r = ReconrOpts { label: "he3".into(), ..ReconrOpts::new(225, 0.001) };
+    let pendf = api::reconr(&he3, &r, &o).unwrap().tape;
+    let a = AcerOpts { suff: Some(0.31), hk: "he3 photonuclear".into(), izaopt: Some(1), ..Default::default() };
+    let out = api::acer_photonuclear(&he3, &pendf, 225, &a, &o).unwrap();
+    assert_eq!(pendf.mode, Mode::Binary);
+    let cards = "20 -21 0 30 31/\n5 1 1 .31 0 1/\n'he3 photonuclear'/\n225/\n";
+    check_acer("acer_photonuclear", &out, cards, &[("tape20", &he3), ("tape21", &pendf)]);
+}
+
+#[test]
+#[should_panic(expected = "acer: up to 16 (iz, aw) pairs can be given")]
+fn acer_checks_the_pairs() {
+    let a = AcerOpts { iz_aw: vec![(1001, 1.0); 17], ..Default::default() };
+    let _ = api::acer_dosimetry(&Tape::new(Mode::Text), 1, None, &a, &opts());
 }

@@ -1,6 +1,6 @@
 # Plan: port ACER
 
-Status: steps 1 to 9 done; step 10 next.
+Status: steps 1 to 10 done (ACER is finished).
 
 ## Goal
 
@@ -108,6 +108,28 @@ notes record what each step found.
     tests.
 
 ## Notes
+
+### Step 10 (API)
+
+* `api.rs` has one function for each kind of run: `acer_fast`,
+  `acer_thermal`, `acer_dosimetry`, `acer_photoatomic`,
+  `acer_photonuclear` and `acer_edit`, with the shared `AcerOpts`
+  (cards 2 to 4) and `AcerOutput` (ACE file, directory line, and the
+  plot tape of an edit run). The Python package has the same six
+  functions; they return a tuple of tapes.
+* The ACE unit on card 1 is always positive: for a binary file
+  (`itype=2`) ACER opens `-nace` itself.
+* `acer_edit` takes only a text ACE file. A binary edit (`iopt=8`)
+  reads the zaid from `fort.N` as binary, then opens `tapeN` as text,
+  and stops with a runtime error (exit 2) in NJOY2016; every binary fix
+  variant does this in both programs.
+* NJOY2016 edits no MCNPX fast file: the zaid class `nc` matches no fix
+  routine, and the run writes nothing.
+* The ACE header line holds the date of the run. The test masks
+  (`tests/common`, `tools/compare.py`, the Python tests) now mask it,
+  so the `h2-acer` reference holds on other days.
+* `examples/endf` has two more files from the NJOY2016 test resources
+  for the tests: H photoatomic data and He-3 photonuclear data.
 
 ### Step 9 (variants and coverage)
 

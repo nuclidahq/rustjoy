@@ -103,6 +103,26 @@ fn replace_pattern(b: &mut Vec<u8>, pat: &[u8], with: &[u8]) {
     }
 }
 
+/// Mask the date in the header line of a text ACE file: the line
+/// `(a10,f12.6,1x,1p,e11.4,1x,a10)` (`a13` for the MCNPX format) ends
+/// with the date `mm/dd/yy`.
+pub fn mask_ace_dates(b: &mut [u8]) {
+    let mut start = 0;
+    while start < b.len() {
+        let end = b[start..].iter().position(|&c| c == b'\n').map_or(b.len(), |i| start + i);
+        let n = end - start;
+        if n == 45 || n == 48 {
+            let l = &b[start..end];
+            let digit = |i: usize| l[n - 8 + i].is_ascii_digit();
+            let date = (0..8).all(|i| if i == 2 || i == 5 { l[n - 8 + i] == b'/' } else { digit(i) });
+            if date && l[n - 15] == b'E' && l[n - 10..n - 8] == *b"  " {
+                b[end - 8..end].copy_from_slice(b"##/##/##");
+            }
+        }
+        start = end + 1;
+    }
+}
+
 fn int_at(b: &[u8], i: usize) -> i32 {
     i32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]])
 }
@@ -122,6 +142,7 @@ pub fn is_unformatted(b: &[u8]) -> bool {
 pub fn mask_tape(b: &[u8]) -> Vec<u8> {
     let mut b = b.to_vec();
     if !is_unformatted(&b) {
+        mask_ace_dates(&mut b);
         return b;
     }
     let mut off = 0;

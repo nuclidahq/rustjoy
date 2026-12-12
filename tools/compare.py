@@ -57,8 +57,18 @@ def is_unformatted(b):
     return b[4 + n:8 + n] == b[:4]
 
 
+ACE_DATE_RE = re.compile(rb"(?m)^(.{10}(?:...)?.{12} .{7}E.{3}   )\d\d/\d\d/\d\d$")
+
+
+def mask_ace_dates(b):
+    """Mask the date at the end of the header line of a text ACE file,
+    (a10,f12.6,1x,1p,e11.4,1x,a10) or a13 for the MCNPX format."""
+    return ACE_DATE_RE.sub(rb"\1##/##/##", b)
+
+
 def mask_tape(b):
-    """Mask the bytes of a binary tape that the Fortran leaves undefined.
+    """Mask the bytes of a binary tape that the Fortran leaves undefined,
+    and the date in the header of a text ACE file.
 
     1. bytes 68..135 of the tape-label record (rlabel/tlabel equivalence in
        reconr), and its nw word when it is not 17 (an unset local in
@@ -67,7 +77,7 @@ def mask_tape(b):
        records written by hdatio (z/tz equivalence in recout).
     """
     if not is_unformatted(b):
-        return b
+        return mask_ace_dates(b)
     b = bytearray(b)
     off = 0
     first = True

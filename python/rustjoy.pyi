@@ -540,3 +540,125 @@ def plotr(
 def viewr(plot: Tape, *, threads: Optional[int] = None) -> Tape:
     """plot: a plot tape (text) from covr or dtfr, or written by hand in
     the viewr plot-file format. Returns the PostScript tape (text)."""
+def acer_fast(
+    endf: Tape,
+    pendf: Tape,
+    gendf: Optional[Tape] = None,
+    *,
+    mat: int,
+    temp: Optional[float] = None,
+    newfor: Optional[int] = None,
+    iopp: Optional[int] = None,
+    ismooth: Optional[int] = None,
+    thin: Optional[Sequence[Optional[float]]] = None,
+    hk: str = "",
+    suff: Optional[float] = None,
+    iprint: Optional[int] = None,
+    mcnpx: bool = False,
+    izaopt: Optional[int] = None,
+    iz_aw: Sequence[tuple[int, float]] = (),
+    output: Mode = "text",
+    threads: Optional[int] = None,
+) -> tuple[Tape, Tape]:
+    """Fast neutron or charged-particle ACE data. gendf: a GENDF tape with
+    the photon production, or None. thin: up to 3 thinning values. An
+    option that is None takes the NJOY default. Returns (ACE file in the
+    mode of output, directory line)."""
+def acer_thermal(
+    pendf: Tape,
+    *,
+    mat: int,
+    iza: Sequence[int],
+    mti: int,
+    temp: Optional[float] = None,
+    tname: Optional[str] = None,
+    nbint: int = 0,
+    mte: int = 0,
+    ielas: int = 0,
+    nmix: Optional[int] = None,
+    emax: Optional[float] = None,
+    iwt: Optional[int] = None,
+    hk: str = "",
+    suff: Optional[float] = None,
+    iprint: Optional[int] = None,
+    mcnpx: bool = False,
+    iz_aw: Sequence[tuple[int, float]] = (),
+    output: Mode = "text",
+    threads: Optional[int] = None,
+) -> tuple[Tape, Tape]:
+    """Thermal scattering ACE data from a PENDF tape made by thermr. iza:
+    1 to 16 za values of the moderator components; tname: up to 6
+    characters. Returns (ACE file, directory line)."""
+def acer_dosimetry(
+    endf: Tape,
+    *,
+    mat: int,
+    temp: Optional[float] = None,
+    hk: str = "",
+    suff: Optional[float] = None,
+    iprint: Optional[int] = None,
+    mcnpx: bool = False,
+    iz_aw: Sequence[tuple[int, float]] = (),
+    output: Mode = "text",
+    threads: Optional[int] = None,
+) -> tuple[Tape, Tape]:
+    """Dosimetry ACE data. Returns (ACE file, directory line)."""
+def acer_photoatomic(
+    photoatomic: Tape,
+    relaxation: Optional[Tape] = None,
+    *,
+    mat: int,
+    hk: str = "",
+    suff: Optional[float] = None,
+    iprint: Optional[int] = None,
+    mcnpx: bool = False,
+    iz_aw: Sequence[tuple[int, float]] = (),
+    output: Mode = "text",
+    threads: Optional[int] = None,
+) -> tuple[Tape, Tape]:
+    """Photoatomic ACE data. relaxation: the atomic relaxation tape (for
+    fluorescence data), or None. Returns (ACE file, directory line)."""
+def acer_photonuclear(
+    endf: Tape,
+    pendf: Tape,
+    *,
+    mat: int,
+    hk: str = "",
+    suff: Optional[float] = None,
+    iprint: Optional[int] = None,
+    mcnpx: bool = False,
+    izaopt: Optional[int] = None,
+    iz_aw: Sequence[tuple[int, float]] = (),
+    output: Mode = "text",
+    threads: Optional[int] = None,
+) -> tuple[Tape, Tape]:
+    """Photonuclear ACE data from the ENDF tape and its PENDF tape.
+    Returns (ACE file, directory line)."""
+@overload
+def acer_edit(
+    ace: Tape,
+    *,
+    plot: Literal[False] = False,
+    hk: str = "",
+    suff: Optional[float] = None,
+    iprint: Optional[int] = None,
+    mcnpx: bool = False,
+    iz_aw: Sequence[tuple[int, float]] = (),
+    threads: Optional[int] = None,
+) -> tuple[Tape, Tape]: ...
+@overload
+def acer_edit(
+    ace: Tape,
+    *,
+    plot: Literal[True],
+    hk: str = "",
+    suff: Optional[float] = None,
+    iprint: Optional[int] = None,
+    mcnpx: bool = False,
+    iz_aw: Sequence[tuple[int, float]] = (),
+    threads: Optional[int] = None,
+) -> tuple[Tape, Tape, Tape]:
+    """Check, print and edit a text ACE file (a binary ACE file stops with
+    a runtime error in NJOY2016, so it is refused). suff < 0, hk="" and no
+    iz_aw keep the old values. Returns (ACE file, directory line), and the
+    plot tape for viewr with plot=True."""

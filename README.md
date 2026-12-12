@@ -657,15 +657,16 @@ the listing goes to `output`, tapes are `tapeNN` files:
 ```
 
 Decks may contain `moder`, `reconr`, `broadr`, `heatr`, `thermr`, `unresr`,
-`gaspr`, `purr`, `leapr`, `mixr`, `resxsr`, `dtfr`, `gaminr`, `groupr`, `powr`, `errorr`, `covr` and `--` cards; any other module name
+`gaspr`, `purr`, `leapr`, `mixr`, `resxsr`, `dtfr`, `gaminr`, `groupr`, `powr`, `errorr`, `covr`,
+`plotr`, `viewr`, `acer` and `--` cards; any other module name
 stops with `illegal module name`. For other modules in a chain, run them
 with the Fortran `njoy` on the same tapes.
 
 `NJOY_THREADS=n` sets the number of worker threads (default: the number of
 CPUs; 1 turns them off). The output is the same for any value.
 
-[`examples/`](examples) has 12 input decks with their ENDF files, which
-use all 15 ported modules, and tells how to run them.
+[`examples/`](examples) has 16 input decks with their ENDF files, which
+use 19 of the 20 ported modules (all but POWR), and tells how to run them.
 
 ## Python
 
@@ -692,8 +693,9 @@ print(pendf.listing)
 
 Functions: `to_binary`, `to_text`, `select_materials`, `reconr`,
 `broadr`, `unresr`, `heatr`, `gaspr`, `thermr`, `purr`, `leapr`, `mixr`,
-`resxsr`, `gaminr`, `groupr`, `dtfr`, `powr`, `errorr`, `covr`, `plotr` and `viewr` (see
-`python/rustjoy.pyi`). An
+`resxsr`, `gaminr`, `groupr`, `dtfr`, `powr`, `errorr`, `covr`, `plotr`, `viewr`,
+`acer_fast`, `acer_thermal`, `acer_dosimetry`, `acer_photoatomic`,
+`acer_photonuclear` and `acer_edit` (see `python/rustjoy.pyi`). An
 error in a module raises `rustjoy.NjoyError` (with `module`, `message`,
 `exit_code`, `listing`, `terminal` and `tapes`). Tests:
 `python -m pytest python/tests`.

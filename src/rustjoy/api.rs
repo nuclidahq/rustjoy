@@ -2077,6 +2077,291 @@ pub fn plotr(tapes: &[&Tape], o: &PlotrOpts, opts: &Options) -> Result<TapeOutpu
 }
 
 // ---------------------------------------------------------------------------
+// acer
+
+/// The options that all ACER runs share (cards 2 to 4).
+#[derive(Clone, Debug)]
+pub struct AcerOpts {
+    /// The MCNPX zaid format (a negative `iopt`).
+    pub mcnpx: bool,
+    /// The print option: 0 min, 1 max (NJOY default 1).
+    pub iprint: Option<i32>,
+    /// The form of the output ACE file: text (type 1) or binary (type 2).
+    /// The mode of the output tape is the same. [`acer_edit`] always
+    /// writes a text file.
+    pub output: Mode,
+    /// The zaid suffix (`suff`, NJOY default .00). For [`acer_edit`], a
+    /// negative value keeps the old zaid.
+    pub suff: Option<f64>,
+    /// The zaid option (`izaopt`: 0 or 1, NJOY default 0; fast and
+    /// photonuclear data only).
+    pub izaopt: Option<i32>,
+    /// The comment (`hk`, up to 70 characters). An empty text is a null
+    /// card (for [`acer_edit`]: keep the old comment).
+    pub hk: String,
+    /// The (iz, aw) pairs (`nxtra` pairs, up to 16).
+    pub iz_aw: Vec<(i32, f64)>,
+}
+
+impl Default for AcerOpts {
+    fn default() -> AcerOpts {
+        AcerOpts {
+            mcnpx: false,
+            iprint: None,
+            output: Mode::Text,
+            suff: None,
+            izaopt: None,
+            hk: String::new(),
+            iz_aw: Vec::new(),
+        }
+    }
+}
+
+/// The fast data options of [`acer_fast`] (cards 5 to 7).
+#[derive(Clone, Debug, Default)]
+pub struct AcerFast {
+    /// The material to process.
+    pub mat: i32,
+    /// The temperature in K (NJOY default 300).
+    pub temp: Option<f64>,
+    /// The new formats: law 61 and particle production (0 or 1, NJOY
+    /// default 1).
+    pub newfor: Option<i32>,
+    /// Detailed photons (0 or 1, NJOY default 1).
+    pub iopp: Option<i32>,
+    /// Smoothing (0 or 1, NJOY default 1).
+    pub ismooth: Option<i32>,
+    /// The thinning values `thin(1)` to `thin(3)` (all null: no
+    /// thinning).
+    pub thin: [Option<f64>; 3],
+}
+
+/// The thermal data options of [`acer_thermal`] (cards 8 to 9).
+#[derive(Clone, Debug, Default)]
+pub struct AcerThermal {
+    /// The material to process.
+    pub mat: i32,
+    /// The temperature in K (NJOY default 300).
+    pub temp: Option<f64>,
+    /// The thermal zaid name (up to 6 characters, NJOY default: the za).
+    pub tname: Option<String>,
+    /// The za values of the moderator components (1 to 16).
+    pub iza: Vec<i32>,
+    /// The MT of the incoherent inelastic data.
+    pub mti: i32,
+    /// The number of bins for incoherent scattering (0: 16).
+    pub nbint: i32,
+    /// The MT of the elastic data (0: none).
+    pub mte: i32,
+    /// The elastic type: 0 coherent, 1 incoherent, 2 mixed.
+    pub ielas: i32,
+    /// The number of atom types in a mixed moderator (NJOY default 1).
+    pub nmix: Option<i32>,
+    /// The maximum energy for the thermal treatment, in eV (NJOY default
+    /// 1000).
+    pub emax: Option<f64>,
+    /// The weight option: 0 variable, 1 constant, 2 tabulated (NJOY
+    /// default 0).
+    pub iwt: Option<i32>,
+}
+
+/// The result of the ACER functions.
+#[derive(Clone, Debug)]
+pub struct AcerOutput {
+    /// The ACE file (text or binary, as `AcerOpts::output`).
+    pub ace: Tape,
+    /// The directory line for MCNP (`xsdir`, text).
+    pub directory: Tape,
+    /// The plot tape of [`acer_edit`] (text, VIEWR input), when asked.
+    pub plot: Option<Tape>,
+    /// The listing, without the banner.
+    pub listing: Vec<u8>,
+    /// The terminal output.
+    pub terminal: Vec<u8>,
+}
+
+/// The ACE file and the directory are on units 30 and 31, the plot tape
+/// of an edit run on unit 32.
+const ACE_UNIT: i32 = 30;
+const DIR_UNIT: i32 = 31;
+const ACE_PLOT_UNIT: i32 = 32;
+
+impl AcerOpts {
+    /// Check the options.
+    pub fn check(&self) -> Result<(), String> {
+        if self.iz_aw.len() > 16 {
+            return Err("up to 16 (iz, aw) pairs can be given".into());
+        }
+        if self.hk.chars().count() > 70 {
+            return Err("hk must be 70 characters or fewer".into());
+        }
+        if self.hk.contains('\n') {
+            return Err("hk must be one line".into());
+        }
+        Ok(())
+    }
+
+    /// Cards 1 to 4 for the run option `iopt` (1 to 7), with the ACE file
+    /// in the form `output`.
+    fn cards(&self, nendf: i32, npend: i32, ngend: i32, iopt: i32, output: Mode) -> String {
+        // the ACE unit is positive: ACER opens it as binary for type 2
+        let itype = if output == Mode::Text { 1 } else { 2 };
+        let mut s = format!("{} {} {} {} {}/\n", nendf, npend, ngend, ACE_UNIT, DIR_UNIT);
+        s.push_str(&card(&[
+            int(if self.mcnpx { -iopt } else { iopt }),
+            self.iprint.map(|i| i.to_string()),
+            int(itype),
+            opt_real(self.suff),
+            int(self.iz_aw.len() as i32),
+            self.izaopt.map(|i| i.to_string()),
+        ]));
+        if self.hk.is_empty() {
+            s.push_str("/\n");
+        } else {
+            s.push_str(&format!("{}/\n", quoted(&self.hk)));
+        }
+        if !self.iz_aw.is_empty() {
+            let v: Vec<String> = self.iz_aw.iter().map(|&(z, a)| format!("{} {}", z, real(a))).collect();
+            s.push_str(&format!("{}/\n", v.join("\n")));
+        }
+        s
+    }
+
+    /// Run ACER with `cards` on `inputs` (unit number, tape) and take the
+    /// output tapes: the ACE file in the form `output`, and the plot tape
+    /// if `plot`.
+    fn run(
+        &self,
+        cards: &str,
+        inputs: &[(i32, &Tape)],
+        output: Mode,
+        plot: bool,
+        opts: &Options,
+    ) -> Result<AcerOutput, NjoyError> {
+        if let Err(m) = self.check() {
+            panic!("acer: {}", m);
+        }
+        let mut r = run_units("acer", cards, inputs, opts)?;
+        let ace = take(&mut r, unit(ACE_UNIT, output));
+        let directory = take(&mut r, DIR_UNIT);
+        let plot = if plot { Some(take(&mut r, ACE_PLOT_UNIT)) } else { None };
+        Ok(AcerOutput { ace, directory, plot, listing: r.listing, terminal: r.terminal })
+    }
+}
+
+/// Fast (continuous energy) neutron or charged-particle data (`iopt=1`).
+/// The ENDF tape is on unit 20, the PENDF tape on unit 21 and the GENDF
+/// tape with the photon production (if given) on unit 22.
+pub fn acer_fast(
+    endf: &Tape,
+    pendf: &Tape,
+    gendf: Option<&Tape>,
+    f: &AcerFast,
+    o: &AcerOpts,
+    opts: &Options,
+) -> Result<AcerOutput, NjoyError> {
+    let ngend = gendf.map_or(0, |t| unit(22, t.mode));
+    let mut cards = o.cards(unit(20, endf.mode), unit(21, pendf.mode), ngend, 1, o.output);
+    cards.push_str(&card(&[int(f.mat), opt_real(f.temp)]));
+    let i = |x: Option<i32>| x.map(|i| i.to_string());
+    cards.push_str(&card(&[i(f.newfor), i(f.iopp), i(f.ismooth)]));
+    cards.push_str(&card(&[opt_real(f.thin[0]), opt_real(f.thin[1]), opt_real(f.thin[2])]));
+    let mut inputs = vec![(20, endf), (21, pendf)];
+    if let Some(g) = gendf {
+        inputs.push((22, g));
+    }
+    o.run(&cards, &inputs, o.output, false, opts)
+}
+
+/// Thermal scattering data (`iopt=2`) from a PENDF tape made by THERMR
+/// (unit 21).
+pub fn acer_thermal(pendf: &Tape, t: &AcerThermal, o: &AcerOpts, opts: &Options) -> Result<AcerOutput, NjoyError> {
+    assert!((1..=16).contains(&t.iza.len()), "acer: 1 to 16 za values are needed");
+    if let Some(n) = &t.tname {
+        assert!(n.chars().count() <= 6 && !n.contains('\'') && !n.contains('\n'), "acer: tname is 1 to 6 characters");
+    }
+    let mut cards = o.cards(0, unit(21, pendf.mode), 0, 2, o.output);
+    cards.push_str(&card(&[
+        int(t.mat),
+        opt_real(t.temp),
+        t.tname.as_deref().map(quoted),
+        int(t.iza.len() as i32),
+    ]));
+    cards.push_str(&ints(&t.iza));
+    cards.push_str(&card(&[
+        int(t.mti),
+        int(t.nbint),
+        int(t.mte),
+        int(t.ielas),
+        t.nmix.map(|i| i.to_string()),
+        opt_real(t.emax),
+        t.iwt.map(|i| i.to_string()),
+    ]));
+    o.run(&cards, &[(21, pendf)], o.output, false, opts)
+}
+
+/// Dosimetry data (`iopt=3`) from an ENDF or PENDF tape (unit 21).
+pub fn acer_dosimetry(
+    endf: &Tape,
+    mat: i32,
+    temp: Option<f64>,
+    o: &AcerOpts,
+    opts: &Options,
+) -> Result<AcerOutput, NjoyError> {
+    let mut cards = o.cards(0, unit(21, endf.mode), 0, 3, o.output);
+    cards.push_str(&card(&[int(mat), opt_real(temp)]));
+    o.run(&cards, &[(21, endf)], o.output, false, opts)
+}
+
+/// Photoatomic data (`iopt=4`): the photoatomic tape is on unit 20 and the
+/// atomic relaxation tape (for fluorescence data, if given) on unit 21.
+pub fn acer_photoatomic(
+    photoatomic: &Tape,
+    relaxation: Option<&Tape>,
+    mat: i32,
+    o: &AcerOpts,
+    opts: &Options,
+) -> Result<AcerOutput, NjoyError> {
+    let nlax = relaxation.map_or(0, |t| unit(21, t.mode));
+    let mut cards = o.cards(unit(20, photoatomic.mode), nlax, 0, 4, o.output);
+    cards.push_str(&ints(&[mat]));
+    let mut inputs = vec![(20, photoatomic)];
+    if let Some(t) = relaxation {
+        inputs.push((21, t));
+    }
+    o.run(&cards, &inputs, o.output, false, opts)
+}
+
+/// Photonuclear data (`iopt=5`): the ENDF tape is on unit 20, the PENDF
+/// tape on unit 21.
+pub fn acer_photonuclear(
+    endf: &Tape,
+    pendf: &Tape,
+    mat: i32,
+    o: &AcerOpts,
+    opts: &Options,
+) -> Result<AcerOutput, NjoyError> {
+    let mut cards = o.cards(unit(20, endf.mode), unit(21, pendf.mode), 0, 5, o.output);
+    cards.push_str(&ints(&[mat]));
+    o.run(&cards, &[(20, endf), (21, pendf)], o.output, false, opts)
+}
+
+/// Check, print and edit a text ACE file that exists (`iopt=7`), on unit
+/// 21. The new ACE file (text) has the zaid suffix, the comment and the
+/// (iz, aw) pairs of `o` (or the old ones, see [`AcerOpts`]). With `plot`,
+/// ACER also writes the standard ACE plots (a VIEWR plot tape).
+///
+/// A binary ACE file (`iopt=8`) is not accepted: NJOY2016 reads its zaid
+/// as binary and then opens the file as text, and stops with a runtime
+/// error.
+pub fn acer_edit(ace: &Tape, plot: bool, o: &AcerOpts, opts: &Options) -> Result<AcerOutput, NjoyError> {
+    assert!(ace.mode == Mode::Text, "acer: the ACE file must be text");
+    let ngend = if plot { ACE_PLOT_UNIT } else { 0 };
+    let cards = o.cards(0, 21, ngend, 7, Mode::Text);
+    o.run(&cards, &[(21, ace)], Mode::Text, plot, opts)
+}
+
+// ---------------------------------------------------------------------------
 // viewr
 
 /// Draw a plot tape (made by COVR, DTFR or PLOTR, or written by hand in the
