@@ -1,6 +1,6 @@
 [package]
 name = "rustjoy-python"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Python bindings of rustjoy (a Rust port of NJOY2016 modules)"
 license = "MIT AND BSD-3-Clause"
