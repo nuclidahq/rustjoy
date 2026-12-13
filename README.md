@@ -559,6 +559,12 @@ without the GIL, so Python threads can run modules at the same time. The
 output is byte for byte the same as the `rustjoy` command.
 
 ```bash
+pip install rustjoy
+```
+
+To build it from this repository:
+
+```bash
 cd python
 pip install maturin
 maturin develop --release   # in a virtualenv
@@ -626,8 +632,10 @@ NJOY=/path/to/njoy RUSTJOY_LIVE_ONLY=1 cargo test --release --test examples
   list of modules). The script also runs locally:
   `tools/ci_module.sh thermr /path/to/njoy2016 /new/work/dir`.
 * `.github/workflows/python.yml` builds the Python wheels for Linux
-  x86-64 and macOS arm64, runs the Python tests with each wheel and keeps
-  the wheels as workflow artifacts.
+  (x86-64, arm64), macOS (arm64, x86-64) and Windows (x86-64) and a source
+  distribution, runs the Python tests with each and keeps them as workflow
+  artifacts. On a version tag it uploads them to PyPI (Trusted Publishing;
+  the tag must match the version in `python/Cargo.toml`).
 
 The debug build (`cargo test`) gives the same results, but it is about
 six times slower. After a test passes, its work directory in `target/tmp` is
