@@ -166,14 +166,19 @@ fn check(f: &dyn Format, kind: DataKind) -> Result<()> {
     }
 }
 
-/// The format for reading: by name, else by the extension of `path`, else
-/// from the bytes.
+/// The format for reading: by name, else by the extension of `path` if
+/// that format accepts the bytes, else from the bytes. (A binary NJOY tape
+/// in a file `h1.pendf` is read as binary, not as text.) If no format
+/// accepts the bytes, the format of the extension is used.
 fn for_reading(name: Option<&str>, path: Option<&Path>, bytes: &[u8]) -> Result<Arc<dyn Format>> {
     if let Some(n) = name {
         return get(n);
     }
-    if let Some(f) = path.and_then(by_extension) {
-        return Ok(f);
+    let by_ext = path.and_then(by_extension);
+    if let Some(f) = &by_ext {
+        if f.detect(bytes) {
+            return Ok(f.clone());
+        }
     }
     // The newest format first: a format that is registered later is more
     // specific than the built-in ones.
@@ -182,6 +187,7 @@ fn for_reading(name: Option<&str>, path: Option<&Path>, bytes: &[u8]) -> Result<
         .rev()
         .find(|f| f.detect(bytes))
         .cloned()
+        .or(by_ext)
         .ok_or_else(|| FlowError::Format("no format accepts the bytes of the file".into()))
 }
 

@@ -115,7 +115,9 @@ class Reconstruct(Step[Evaluation, Pointwise]):
     integral_tolerance: Optional[float] = None
     """The tolerance of the integral (NJOY ``errint``)."""
     temperature: Optional[float] = None
-    """The temperature in K written on the data (default 0 K)."""
+    """The reconstruction temperature in K (NJOY ``tempr``; default 0 K).
+    RECONR broadens some resonance formalisms to it, but not the background
+    cross sections; for data at a temperature, use ``Broaden``."""
     extra_energies: Sequence[float] = ()
     """Energies (eV) to add to the grid, in increasing order."""
     description: Sequence[str] = ()

@@ -145,6 +145,14 @@ fn library() {
     lib.to_file(&path).unwrap();
     let back = Library::from_file(&path).unwrap();
     assert_eq!(back.names(), lib.names());
+    // contains: by name (any case) and by MAT, without a select.
+    assert!(lib.contains("sn119") && lib.contains("H2") && !lib.contains("U235"));
+    assert!(lib.contains_mat(5046) && !lib.contains_mat(1));
+    // A tape with one MAT at two temperatures is not a library of
+    // evaluations: an error, not one entry for each temperature.
+    let two = run(&Broaden::new([296.0, 600.0]), h2_0k());
+    let e = Library::from_tape(two.tape().clone()).unwrap_err();
+    assert!(e.to_string().contains("MAT 128 has 2 blocks"), "{}", e);
 }
 
 fn tmp(name: &str) -> PathBuf {
@@ -183,6 +191,16 @@ fn formats() {
     assert_eq!(std::fs::read(d.join("h2.data")).unwrap(), bin);
     let c = Pointwise::from_file_as(d.join("h2.data"), "njoy-binary").unwrap();
     assert_eq!(c.tape().mode, Mode::Binary);
+    // A binary tape in a file with a text extension is read as binary, and
+    // a text tape in a file with a binary extension as text.
+    std::fs::write(d.join("h2-binary.pendf"), &bin).unwrap();
+    std::fs::write(d.join("h2-text.bin"), &text).unwrap();
+    let e = Pointwise::from_file(d.join("h2-binary.pendf")).unwrap();
+    assert_eq!(e.tape().mode, Mode::Binary);
+    assert_eq!(e.temperatures(), vec![296.0]);
+    let f = Pointwise::from_file(d.join("h2-text.bin")).unwrap();
+    assert_eq!(f.tape().mode, Mode::Text);
+    assert_eq!(f.to_bytes(None).unwrap(), text);
     // Unknown names.
     assert!(matches!(p.to_bytes(Some("gnds")), Err(FlowError::Format(_))));
 }
@@ -457,6 +475,10 @@ fn mix_and_resxs() {
     assert_eq!(r.tape().mode, Mode::Binary);
     assert!(matches!(resxs(&[("too-long-name", &p)], &Resxs::new(1.0, 1000.0)), Err(FlowError::Setting { .. })));
     assert!(matches!(resxs(&[("sn", &p)], &Resxs::new(1000.0, 1.0)), Err(FlowError::Setting { .. })));
+    for m in [0, -1] {
+        let r = resxs(&[("sn", &p)], &Resxs { max_temperatures: Some(m), ..Resxs::new(1.0, 1000.0) });
+        assert!(matches!(&r, Err(FlowError::Setting { message, .. }) if message.contains("max_temperatures")), "{}", m);
+    }
 }
 
 #[test]
@@ -483,6 +505,7 @@ fn settings_are_checked() {
         (dynp(vec![Arc::new(Heating::new([Kerma::Damage, Kerma::Mt(444)]))]), "twice"),
         (dynp(vec![Arc::new(Heating { q_values: vec![(102, 1e8)], ..Default::default() })]), "variable Q"),
         (dynp(vec![Arc::new(Thermal { reaction: Some(300), ..Thermal::free_gas() })]), "221 to 250"),
+        (dynp(vec![Arc::new(Thermal { law: Some(zrh_law().clone()), reaction: Some(250), elastic: Some(true), ..Default::default() })]), "221 to 249"),
         (dynp(vec![Arc::new(Thermal { law: Some(h2().clone()), reaction: Some(222), ..Default::default() })]), "thermal scattering"),
         (dynp(vec![Arc::new(Thermal { law: Some(zrh_law().clone()), ..Default::default() })]), "give the reaction"),
         (dynp(vec![Arc::new(Thermal { inelastic: Some(Inelastic::Tabulated), ..Default::default() })]), "needs a law"),
@@ -502,6 +525,19 @@ fn settings_are_checked() {
     }
     let m = setting_error(&DtfTables::claw(0, 30), &run(&GroupAverage::new("lanl-30"), h2_296()));
     assert!(m.contains("1 or more"), "{}", m);
+    // Edit names without edits must still be total position - 3 names.
+    let layout = DtfLayout::Table {
+        tables: 5,
+        groups: 30,
+        total_position: 4,
+        in_group_position: 5,
+        length: 16,
+        thermal: None,
+        edit_names: vec!["a".into(), "b".into()],
+        edits: Vec::new(),
+    };
+    let m = setting_error(&DtfTables::new(layout), &run(&GroupAverage::new("lanl-30"), h2_296()));
+    assert!(m.contains("give 1 edit names"), "{}", m);
     assert!(Kerma::from_name("Elastic_Damage").unwrap() == Kerma::ElasticDamage);
     assert_eq!(Kerma::from_name("mt-450").unwrap(), Kerma::Mt(450));
     assert!(Kerma::from_name("heat").is_err());
@@ -603,8 +639,10 @@ fn photon_data() {
     assert!(m.contains("step 2 (PhotonGroupAverage(lanl-12)): the evaluation of H has no form factors (MF27)"), "{}", m);
     let t32 = Library::from_file(examples().join("photon-gaminr").join("tape32")).unwrap();
     let wrong = PhotonGroupAverage { form_factors: Some(t32.get_mat(92).unwrap()), ..PhotonGroupAverage::new("lanl-12") };
-    let m = data_error((Reconstruct::default() | wrong).run(&h).unwrap_err());
-    assert!(m.contains("the form factors are for U, not for H"), "{}", m);
+    // Found by the check, before RECONR runs.
+    let (pos, m) = pipeline_error(&(Reconstruct::default() | wrong), &h);
+    assert_eq!(pos, 2);
+    assert!(m.contains("the form factors are for U (MAT 92), not for MAT 1"), "{}", m);
     let gamma = PhotonGroupAverage { form_factors: Some(t32.get_mat(1).unwrap()), ..PhotonGroupAverage::new("lanl-12") };
     let g = run(&(Reconstruct::default() | gamma), &h);
     assert_eq!(g.kind(), MaterialKind::Photon);
@@ -629,6 +667,20 @@ fn photon_data() {
     assert_eq!(d.what(), "dtf");
     let (_, m) = pipeline_error(&PowrLibrary::fast(), &g);
     assert!(m.contains("incident neutron"), "{}", m);
+}
+
+#[test]
+fn broaden_after_a_reconstruct_temperature_warns() {
+    let at300 = Reconstruct { temperature: Some(300.0), ..Default::default() };
+    let w = warnings(&(at300.clone() | Broaden::new([600.0])), h2());
+    assert_eq!(w.len(), 1, "{:?}", w);
+    assert_eq!(w[0].0, 2);
+    assert!(w[0].1.contains("Broaden starts from 300 K") && w[0].1.contains("start_temperature"), "{}", w[0].1);
+    // The start temperature given: no warning.
+    let given = Broaden { start_temperature: Some(300.0), ..Broaden::new([600.0]) };
+    assert!(warnings(&(at300 | given), h2()).is_empty());
+    // Data at 0 K: no warning.
+    assert!(warnings(&(Reconstruct::default() | Broaden::new([600.0])), h2()).is_empty());
 }
 
 #[test]
@@ -805,6 +857,62 @@ fn taps() {
     // A tap first.
     let first = Tap::new(|e: &Evaluation| if e.name() == "H2" { Ok(()) } else { Err("not H2".into()) });
     assert!((first | Reconstruct::default()).run(h2()).is_ok());
+}
+
+/// A step written outside the crate that says it gives `says` but gives
+/// its input.
+#[derive(Debug)]
+struct Liar {
+    says: Option<DataKind>,
+}
+
+impl DynStep for Liar {
+    fn name(&self) -> &str {
+        "Liar"
+    }
+    fn describe(&self) -> String {
+        "Liar".into()
+    }
+    fn input_kind(&self) -> Option<DataKind> {
+        Some(DataKind::Pointwise)
+    }
+    fn output_kind(&self) -> Option<DataKind> {
+        self.says
+    }
+    fn validate(&self) -> std::result::Result<(), String> {
+        Ok(())
+    }
+    fn check_state(&self, state: &mut State) -> std::result::Result<Vec<String>, String> {
+        if let Some(k) = self.says {
+            state.kind = k;
+        }
+        Ok(Vec::new())
+    }
+    fn apply_any(&self, input: &AnyData, _options: &Options) -> std::result::Result<AnyData, Failure> {
+        Ok(input.clone())
+    }
+}
+
+/// A typed pipeline of one `Liar` that says it gives Groupwise data.
+struct LiarStep(Liar);
+
+impl Step for LiarStep {
+    type Input = Pointwise;
+    type Output = Groupwise;
+    fn steps<'a>(&'a self, out: &mut Vec<&'a dyn DynStep>) {
+        out.push(&self.0);
+    }
+}
+
+#[test]
+fn a_step_that_gives_the_wrong_kind_is_an_error_not_a_panic() {
+    // The step says Groupwise: the runner finds that it gave Pointwise.
+    let p = dynp(vec![Arc::new(Liar { says: Some(DataKind::Groupwise) })]);
+    let e = p.run(&h2_296().clone().into_any()).unwrap_err();
+    assert!(e.to_string().contains("step 1 (Liar): the step gave Pointwise data, not the Groupwise data"), "{}", e);
+    // The step says nothing; the typed pipeline wants Groupwise.
+    let e = LiarStep(Liar { says: None }).run(h2_296()).unwrap_err();
+    assert!(matches!(&e, FlowError::Data(m) if m.contains("not the output type of the pipeline")), "{}", e);
 }
 
 #[test]

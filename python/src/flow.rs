@@ -11,7 +11,7 @@ use std::sync::Arc;
 use pyo3::exceptions::{PyIndexError, PyKeyError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::BoundObject;
-use pyo3::types::{PyBytes, PyDict, PyList, PyTuple};
+use pyo3::types::{PyBool, PyBytes, PyDict, PyList, PyString, PyTuple};
 
 use njoy::deck::Options;
 use njoy::flow::{
@@ -352,7 +352,13 @@ impl PyLibrary {
         r.map(PyEvaluation).map_err(|e| PyKeyError::new_err(e.to_string()))
     }
     fn __contains__(&self, key: &Bound<'_, PyAny>) -> bool {
-        self.__getitem__(key).is_ok()
+        if let Ok(name) = key.extract::<String>() {
+            self.0.contains(&name)
+        } else if let (false, Ok(mat)) = (key.is_instance_of::<PyBool>(), key.extract::<i32>()) {
+            self.0.contains_mat(mat)
+        } else {
+            false
+        }
     }
     /// The evaluation at position `index` (0 is the first).
     fn at(&self, index: usize) -> PyResult<PyEvaluation> {
@@ -360,7 +366,9 @@ impl PyLibrary {
     }
     fn __iter__(slf: PyRef<'_, Self>) -> PyResult<Py<PyAny>> {
         let py = slf.py();
-        let v: Vec<PyEvaluation> = (0..slf.0.len()).filter_map(|i| slf.0.at(i).ok()).map(PyEvaluation).collect();
+        let v: Vec<PyEvaluation> = (0..slf.0.len())
+            .map(|i| slf.0.at(i).map(PyEvaluation).map_err(|e| flow_error(py, e)))
+            .collect::<PyResult<_>>()?;
         Ok(PyList::new(py, v)?.try_iter()?.into_any().unbind())
     }
 }
@@ -655,6 +663,9 @@ fn weight_value(py: Python<'_>, w: &Weight) -> PyResult<Py<PyAny>> {
 }
 
 fn kerma(step: &str, v: &Bound<'_, PyAny>) -> PyResult<Kerma> {
+    if v.is_instance_of::<PyBool>() {
+        return Err(PyTypeError::new_err(format!("{}: a kerma is a name or an MT, not a bool", step)));
+    }
     if let Ok(mt) = v.extract::<i32>() {
         let name = njoy::flow::names::name_of(&njoy::flow::names::KERMA, mt);
         return Ok(name.and_then(|n| Kerma::from_name(n).ok()).unwrap_or(Kerma::Mt(mt)));
@@ -725,6 +736,9 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
         "Heating" => {
             let kerma = match s.any("kerma")? {
                 None => Vec::new(),
+                // one name or MT alone is a list of one ("damage" is not
+                // a list of letters)
+                Some(v) if v.is_instance_of::<PyString>() || v.extract::<i32>().is_ok() => vec![kerma(name, &v)?],
                 Some(v) => v.try_iter()?.map(|k| kerma(name, &k?)).collect::<PyResult<Vec<_>>>()?,
             };
             let listing = match s.name("listing", "short")?.as_str() {

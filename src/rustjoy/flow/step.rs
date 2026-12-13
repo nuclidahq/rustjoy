@@ -40,6 +40,8 @@ pub struct State {
     pub kind: DataKind,
     /// The sublibrary of the material.
     pub material: MaterialKind,
+    /// The MAT number of the material (0 for a product).
+    pub mat: i32,
     /// The temperatures on the data, in K.
     pub temperatures: Vec<f64>,
     /// The sections (MF, MT) on the data (all the temperatures).
@@ -81,9 +83,16 @@ impl State {
                 done.insert("Thermal".to_string());
             }
         }
+        let mat = match data {
+            AnyData::Evaluation(e) => e.material().mat,
+            AnyData::Pointwise(p) => p.material().mat,
+            AnyData::Groupwise(g) => g.material().mat,
+            AnyData::Product(_) => 0,
+        };
         State {
             kind: data.kind(),
             material,
+            mat,
             temperatures,
             sections,
             done,
@@ -566,7 +575,10 @@ impl<'h> Runner<'h> {
         let mut steps = Vec::new();
         step.steps(&mut steps);
         let out = self.run_steps(&steps, input.clone().into_any())?;
-        Ok(S::Output::from_any(out).expect("a typed pipeline gives its output type"))
+        let kind = out.kind();
+        S::Output::from_any(out).ok_or_else(|| {
+            FlowError::Data(format!("the steps gave {:?} data, not the output type of the pipeline", kind))
+        })
     }
 
     /// Run a pipeline built at run time.
@@ -631,6 +643,19 @@ impl<'h> Runner<'h> {
                 Failure::Hook(e) => FlowError::Hook { position, step: s.describe(), error: e },
                 Failure::Data(m) => FlowError::Data(format!("step {} ({}): {}", position, s.describe(), m)),
             })?;
+            // A step (for example one written outside this crate) must give
+            // the kind of data that it says it gives.
+            if let Some(k) = s.output_kind() {
+                if out.kind() != k {
+                    return Err(FlowError::Data(format!(
+                        "step {} ({}): the step gave {:?} data, not the {:?} data that it says it gives",
+                        position,
+                        s.describe(),
+                        out.kind(),
+                        k
+                    )));
+                }
+            }
             let end = StepEvent {
                 position,
                 total,

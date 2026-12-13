@@ -407,6 +407,9 @@ pub fn resxs_with(parts: &[(&str, &Pointwise)], settings: &Resxs, options: &Opti
     if settings.text.iter().any(|t| t.chars().count() > 72) {
         return Err(setting(S, "a line of text has more than 72 characters"));
     }
+    if let Some(m) = settings.max_temperatures.filter(|&m| m < 1) {
+        return Err(setting(S, format!("max_temperatures must be 1 or more, not {}", m)));
+    }
     let maxt = settings.max_temperatures.unwrap_or_else(|| {
         parts.iter().map(|(_, p)| p.temperatures().len() as i32).max().unwrap_or(1)
     });

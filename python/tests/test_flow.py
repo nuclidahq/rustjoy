@@ -139,6 +139,10 @@ def test_library(h2: Evaluation, sn119: Evaluation) -> None:
     with pytest.raises(IndexError):
         lib.at(2)
     assert Library.from_bytes(lib.to_bytes()).names == ["H2", "Sn119"]
+    # One MAT at two temperatures is not a library of evaluations.
+    two = h2 | Reconstruct() | Broaden(temperatures=[296.0, 600.0])
+    with pytest.raises(DataError, match="MAT 128 has 2 blocks"):
+        Library.from_bytes(two.tape.to_bytes())
     # Reconstruct takes one evaluation: a library is not the input.
     with pytest.raises(TypeError, match="one material"):
         lib | Reconstruct()  # type: ignore[operator]
@@ -154,6 +158,10 @@ def test_formats(h2: Evaluation, h2_296: Pointwise, tmp_path: Path) -> None:
     assert Pointwise.from_bytes(binary).to_bytes() == h2_296.to_bytes()
     h2_296.to_file(tmp_path / "h2.bin", "njoy-binary")
     assert Pointwise.from_file(tmp_path / "h2.bin").temperatures == [296.0]
+    # A binary tape in a file with a text extension is read as binary.
+    (tmp_path / "h2-binary.pendf").write_bytes(binary)
+    p = Pointwise.from_file(tmp_path / "h2-binary.pendf")
+    assert p.tape.mode == "binary" and p.to_bytes() == h2_296.to_bytes()
     with pytest.raises(FormatError, match="gnds"):
         h2.to_bytes("gnds")
     with pytest.raises(DataError, match="no material"):
@@ -277,6 +285,8 @@ def test_mix_and_resxs(h2_0k: Pointwise, h2_296: Pointwise, sn119: Evaluation) -
         rj.resxs([("too-long-name", p)], rj.Resxs(min_energy=1.0, max_energy=1000.0))
     with pytest.raises(SettingError):
         rj.resxs([("sn", p)], rj.Resxs(min_energy=1000.0, max_energy=1.0))
+    with pytest.raises(SettingError, match="max_temperatures"):
+        rj.resxs([("sn", p)], rj.Resxs(min_energy=1.0, max_energy=1000.0, max_temperatures=0))
 
 
 def small_law(**kw: object) -> rj.ScatteringLaw:
@@ -390,6 +400,8 @@ def test_steps_are_frozen_and_keyword_only() -> None:
 def test_names_and_descriptions(h2_296: Pointwise) -> None:
     assert Broaden(temperatures=[293.6, 600.0]).describe() == "Broaden(293.6, 600 K)"
     assert Heating(kerma=["damage"]).describe() == "Heating(damage)"
+    # One name alone is a list of one, not a list of letters.
+    assert Heating(kerma="damage").describe() == "Heating(damage)"
     assert GroupAverage(groups="VITAMIN_J_175").describe() == "GroupAverage(VITAMIN_J_175)"
     assert GroupAverage(groups=[1.0, 2.0, 3.0]).describe() == "GroupAverage(2 groups)"
     n = rj.names()
@@ -436,6 +448,8 @@ SETTING_CASES = [
     (lambda: PhotonGroupAverage(groups="csewg-240"), "csewg-240"),
     (lambda: DtfTables.claw(tables=0, groups=30), "1 or more"),
     (lambda: DtfTables(layout=None), "no neutron tables"),
+    (lambda: DtfTables(layout=TableLayout(tables=5, groups=12, total_position=4, in_group_position=5, length=16,
+                                          edit_names=["a", "b"])), "give 1 edit names"),
     (lambda: DtfTables(layout=TableLayout(tables=5, groups=12, total_position=4, in_group_position=5, length=16),
                        plot="all"), "plot"),  # type: ignore[arg-type]
 ]
@@ -454,9 +468,15 @@ def test_settings_that_need_the_law(h2: Evaluation, zrh_law: Evaluation, h2_296:
         h2_296 | Thermal(law=h2, reaction=222)
     with pytest.raises(SettingError, match="give the reaction"):
         h2_296 | Thermal(law=zrh_law)
+    # The elastic data goes in the next MT: 251 is the mubar MT.
+    with pytest.raises(SettingError, match="221 to 249"):
+        Thermal(law=zrh_law, reaction=250, elastic=True)
 
 
 def test_unknown_and_wrong_settings() -> None:
+    # True is an int in Python; it is not MT1.
+    with pytest.raises(TypeError, match="not a bool"):
+        Heating(kerma=[True])
     with pytest.raises(TypeError):
         Broaden(temperatures=[296.0], temperature=1)  # type: ignore[call-arg]
     with pytest.raises(TypeError, match="unknown setting"):
@@ -554,6 +574,12 @@ def test_check_runs_no_module(h2_0k: Pointwise, h2: Evaluation) -> None:
     assert len(w) == 1 and w[0][0] == 1 and "not broadened" in w[0][1]
     assert (Broaden(temperatures=[0.0]) | GroupAverage(groups="lanl-30")).check(h2_0k) == []
     assert len(Reconstruct(tolerance=0.05).check(h2)) == 1
+    # Broaden after Reconstruct(temperature): a warning, unless the start
+    # temperature is given.
+    w = (Reconstruct(temperature=300.0) | Broaden(temperatures=[600.0])).check(h2)
+    assert len(w) == 1 and w[0][0] == 2 and "start_temperature" in w[0][1]
+    given = Broaden(temperatures=[600.0], start_temperature=300.0)
+    assert (Reconstruct(temperature=300.0) | given).check(h2) == []
     with pytest.raises(PipelineError):
         (Heating() | Heating()).check(h2_0k)
 
@@ -572,8 +598,9 @@ def test_photon_data() -> None:
     with pytest.raises(DataError, match=r"step 2 \(PhotonGroupAverage\(lanl-12\)\): the evaluation of H has no form"):
         h | (Reconstruct() | PhotonGroupAverage(groups="lanl-12"))
     t32 = Library.from_file(EXAMPLES / "photon-gaminr" / "tape32")
-    with pytest.raises(DataError, match="the form factors are for U, not for H"):
-        h | (Reconstruct() | PhotonGroupAverage(groups="lanl-12", form_factors=t32[92]))
+    # Found by the check, before RECONR runs.
+    pos, m = pipeline_error(Reconstruct() | PhotonGroupAverage(groups="lanl-12", form_factors=t32[92]), h)
+    assert pos == 2 and "the form factors are for U (MAT 92), not for MAT 1" in m
     g = h | Reconstruct() | PhotonGroupAverage(groups="lanl-12", form_factors=t32[1])
     assert g.kind == "photon" and g.name == "H"
     layout = TableLayout(tables=5, groups=12, total_position=4, in_group_position=5, length=16,

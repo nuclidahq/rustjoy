@@ -191,8 +191,10 @@ pub struct Reconstruct {
     pub max_tolerance: Option<f64>,
     /// The integral tolerance (NJOY `errint`; `None`: `tolerance`/20000).
     pub integral_tolerance: Option<f64>,
-    /// The temperature written to the header, in K (NJOY `tempr`; `None`:
-    /// 0). The data is not broadened.
+    /// The reconstruction temperature, in K (NJOY `tempr`; `None`: 0).
+    /// RECONR broadens some resonance formalisms to this temperature, but
+    /// not the background cross sections; for data at a temperature, use
+    /// Broaden.
     pub temperature: Option<f64>,
     /// More energies for the grid, in eV.
     pub extra_energies: Vec<f64>,
@@ -373,8 +375,21 @@ impl Process for Broaden {
         if let Some(t) = self.temperatures.iter().find(|&&t| t < start && !same_temperature(t, start)) {
             return Err(format!("Broaden cannot go down from {} K to {} K", start, t));
         }
+        let mut warnings = Vec::new();
+        if self.start_temperature.is_none()
+            && start > 0.0
+            && state.was_done("Reconstruct")
+            && !state.was_done("Broaden")
+        {
+            warnings.push(format!(
+                "Broaden starts from {} K, the temperature of Reconstruct; RECONR broadens only some resonance \
+                 formalisms to that temperature (not the background cross sections). Give start_temperature \
+                 to say that this is what you want",
+                start
+            ));
+        }
         state.temperatures = self.temperatures.clone();
-        Ok(Vec::new())
+        Ok(warnings)
     }
     fn apply(&self, input: &Pointwise, options: &Options) -> Applied<Pointwise> {
         let start = self.start_temperature.unwrap_or_else(|| input.temperatures().first().copied().unwrap_or(0.0));
@@ -878,6 +893,11 @@ impl Process for Thermal {
         if !(221..=250).contains(&self.reaction()) {
             return Err(format!("the reaction must be an MT number from 221 to 250, not {}", self.reaction()));
         }
+        if self.elastic() && self.reaction() == 250 {
+            return Err("with elastic scattering the reaction must be from 221 to 249: the elastic data goes in \
+                        the next MT (251 is the mubar MT)"
+                .into());
+        }
         if self.inelastic() == Inelastic::None && !self.elastic() {
             return Err("no inelastic and no elastic scattering: nothing to do".into());
         }
@@ -906,6 +926,13 @@ impl Process for Thermal {
         let mt = self.reaction();
         if state.sections.contains(&(3, mt)) {
             return Err(format!("the data already has MT{}; use another reaction number", mt));
+        }
+        if self.elastic() && state.sections.contains(&(3, mt + 1)) {
+            return Err(format!(
+                "the data already has MT{}, where the elastic data of reaction {} goes; use another reaction number",
+                mt + 1,
+                mt
+            ));
         }
         state.sections.insert((3, mt));
         state.sections.insert((6, mt));
@@ -1369,7 +1396,18 @@ impl Process for PhotonGroupAverage {
         if state.material != MaterialKind::Photon {
             return Err(format!("PhotonGroupAverage needs photon data, not {} data", state.material.name()));
         }
-        need_evaluation(state, "PhotonGroupAverage")?;
+        match &self.form_factors {
+            Some(f) if f.material().mat != state.mat => {
+                return Err(format!(
+                    "the form factors are for {} (MAT {}), not for MAT {}",
+                    f.name(),
+                    f.material().mat,
+                    state.mat
+                ))
+            }
+            Some(_) => {}
+            None => need_evaluation(state, "PhotonGroupAverage")?,
+        }
         state.sections.clear();
         state.has_pointwise = true;
         Ok(Vec::new())
@@ -1570,7 +1608,7 @@ impl Process for DtfTables {
                 if *total_position < 1 || *in_group_position < 1 || *length < 1 {
                     return Err("the positions and the table length must be 1 or more".into());
                 }
-                if !edits.is_empty() && edit_names.len() as i32 != total_position - 3 {
+                if (!edits.is_empty() || !edit_names.is_empty()) && edit_names.len() as i32 != total_position - 3 {
                     return Err(format!(
                         "give {} edit names (total position - 3), not {}",
                         total_position - 3,

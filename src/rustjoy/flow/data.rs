@@ -223,6 +223,19 @@ impl Library {
         if blocks.is_empty() {
             return Err(FlowError::Data("no material on the library tape".into()));
         }
+        // An evaluation has one block. A MAT with more than one block (for
+        // example PENDF data at more than one temperature) is not a library
+        // of evaluations.
+        for (i, b) in blocks.iter().enumerate() {
+            let n = blocks.iter().filter(|x| x.mat == b.mat).count();
+            if n > 1 && blocks[..i].iter().all(|x| x.mat != b.mat) {
+                return Err(FlowError::Data(format!(
+                    "MAT {} has {} blocks on the library tape (data at more than one temperature?); \
+                     a library has one block for each material: read it as Pointwise",
+                    b.mat, n
+                )));
+            }
+        }
         let materials = blocks.iter().map(Material::of).collect();
         Ok(Library { tape, materials: Arc::new(materials) })
     }
@@ -296,6 +309,17 @@ impl Library {
             return Err(FlowError::Data(format!("no MAT {} in the library", mat)));
         }
         self.by_mat(mat)
+    }
+
+    /// True if the library has a material with this name (the case is not
+    /// important).
+    pub fn contains(&self, name: &str) -> bool {
+        self.materials.iter().any(|m| m.name.eq_ignore_ascii_case(name.trim()))
+    }
+
+    /// True if the library has a material with this MAT number.
+    pub fn contains_mat(&self, mat: i32) -> bool {
+        self.materials.iter().any(|m| m.mat == mat)
     }
 
     /// The evaluation at position `i`.
