@@ -4,3 +4,5 @@
 /target-dev
 __pycache__/
 /python/target
+/python/python/rustjoy/*.so
+/python/python/rustjoy/*.pyd

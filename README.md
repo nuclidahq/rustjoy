@@ -518,6 +518,7 @@ versions), which is why synthetic data was needed to test them at all.
 | — | `src/rustjoy/tape.rs` | tapes in memory (`Tape`, `TapeStore`); `main.rs` reads and writes the `tapeNN` files |
 | — | `src/rustjoy/deck.rs` | library API: `run_module` (one module on tapes in memory, new state for each call) and `DeckState` (the state of a deck, used by `main.rs`) |
 | — | `src/rustjoy/api.rs`, `python/` | typed module functions (`reconr`, `broadr`, ...) in Rust and Python |
+| — | `src/rustjoy/flow/`, `python/` | the library API: data types, steps joined with `\|`, checks, hooks and file formats, in Rust and Python |
 
 Not ported (unreachable from RECONR):
 
@@ -551,18 +552,91 @@ CPUs; 1 turns them off). The output is the same for any value.
 [`examples/`](examples) has 11 input decks with their ENDF files, which
 use all 14 ported modules, and tells how to run them.
 
-## Python
+## Library: Rust and Python
 
-`python/` is a Python package (PyO3 and maturin) with the typed module
-functions of `src/rustjoy/api.rs`: tapes in, tapes out, no files. A module runs
-without the GIL, so Python threads can run modules at the same time. The
-output is byte for byte the same as the `rustjoy` command.
+The same API is in Rust (`rustjoy::flow`) and in Python (`rustjoy`). You
+give data to steps; you do not give MAT numbers or NJOY card values. Each
+step is one module with descriptive names and defaults. `|` joins steps.
+All data stays in memory: no file is written unless you ask for one, and
+no data is copied between steps.
+
+| Step | NJOY | Input | Output |
+| --- | --- | --- | --- |
+| `Reconstruct` | RECONR | Evaluation | Pointwise |
+| `Broaden` | BROADR | Pointwise | Pointwise |
+| `Unresolved` | UNRESR | Pointwise | Pointwise |
+| `ProbabilityTables` | PURR | Pointwise | Pointwise |
+| `Heating` | HEATR | Pointwise | Pointwise |
+| `GasProduction` | GASPR | Pointwise | Pointwise |
+| `Thermal` | THERMR | Pointwise | Pointwise |
+| `GroupAverage` | GROUPR | Pointwise | Groupwise |
+| `PhotonGroupAverage` | GAMINR | Pointwise (photon) | Groupwise |
+| `DtfTables` | DTFR | Groupwise | Product |
+| `PowrLibrary` | POWR | Groupwise | Product |
+
+The functions `mix` (MIXR), `resxs` (RESXSR) and `scattering_law` (LEAPR)
+take more than one input, or none.
+
+Python:
 
 ```bash
 pip install rustjoy
 ```
 
-To build it from this repository:
+```python
+from rustjoy import Evaluation, Reconstruct, Broaden, Heating, GroupAverage, hooks
+
+sn119 = Evaluation.from_file("n-050_Sn_119-ENDF8.0.endf")
+pendf = sn119 | Reconstruct() | Broaden(temperatures=[293.6]) | Heating(kerma=["damage"])
+pendf.to_file("sn119.pendf")
+
+# A pipeline is a value: check it, run it again, print each step.
+steps = Reconstruct(tolerance=0.001) | Broaden(temperatures=[293.6]) | GroupAverage(groups="vitamin-j-175")
+print(steps.check(sn119))                        # warnings; no module runs
+gendf = steps.run(sn119, hooks=[hooks.progress()])
+```
+
+Rust:
+
+```rust
+use rustjoy::flow::*;
+
+let sn119 = Evaluation::from_file("n-050_Sn_119-ENDF8.0.endf")?;
+let pendf = (Reconstruct::default() | Broaden::new([293.6]) | Heating::new([Kerma::Damage])).run(&sn119)?;
+pendf.to_file("sn119.pendf")?;
+```
+
+Checks:
+
+* **Kinds.** A step that cannot take the data of the step before it (for
+  example `Reconstruct() | DtfTables(...)`) does not compile in Rust, and
+  is a type error in mypy. At run time it is a `PipelineError`.
+* **Settings.** A bad value (for example temperatures that do not
+  increase) is a `SettingError` when you make the step.
+* **Order.** Before the first module runs, the pipeline is checked
+  against the data: for example, Broaden must come before Heating and
+  Unresolved, a step must not be done twice, and photon steps need photon
+  data. `check()` gives the warnings (for example, group averages of data
+  that is not broadened).
+
+Hooks get an event before and after each step and for each warning
+(`hooks.progress`, `hooks.log` and `hooks.write_each` are ready to use; any
+function is a hook). `Tap(function=...)` is a step that looks at the data
+and does not change it. An error in a module raises `NjoyError` with the
+step, its position, the listing and the terminal output.
+
+Files: `to_file` and `from_file` (and `to_bytes`, `from_bytes`) take a
+format name: `"endf"` (the default, ENDF text) or `"njoy-binary"` (NJOY
+blocked binary). `rustjoy.formats()` gives the names. Other formats (for
+example GNDS) can be added to the format registry later without a change
+to the steps.
+
+The NJOY functions of rustjoy 0.x (`reconr`, `broadr`, ...: tapes in,
+tapes out, NJOY card values) are in `rustjoy.njoy` (Python) and
+`rustjoy::api` (Rust). Migration from 0.x: change `import rustjoy` to
+`from rustjoy import njoy as rustjoy`, or use the steps.
+
+To build the Python package from this repository:
 
 ```bash
 cd python
@@ -570,23 +644,9 @@ pip install maturin
 maturin develop --release   # in a virtualenv
 ```
 
-```python
-import rustjoy
-endf  = rustjoy.to_binary(rustjoy.Tape.from_file("n-050_Sn_119-ENDF8.0.endf"))
-pendf = rustjoy.reconr(endf, mat=5046, err=0.001)
-pendf = rustjoy.broadr(endf, pendf, mat=5046, temperatures=[293.6], errthn=0.001)
-pendf, plot = rustjoy.heatr(endf, pendf, mat=5046, partial_kermas=[302, 402], plot=True)
-rustjoy.to_text(pendf).to_file("tape35")
-print(pendf.listing)
-```
-
-Functions: `to_binary`, `to_text`, `select_materials`, `reconr`,
-`broadr`, `unresr`, `heatr`, `gaspr`, `thermr`, `purr`, `leapr`, `mixr`,
-`resxsr`, `gaminr`, `groupr`, `dtfr` and `powr` (see
-`python/rustjoy.pyi`). An
-error in a module raises `rustjoy.NjoyError` (with `module`, `message`,
-`exit_code`, `listing`, `terminal` and `tapes`). Tests:
-`python -m pytest python/tests`.
+Tests: `python -m pytest python/tests`. A module runs without the GIL, so
+Python threads can run pipelines at the same time; the output is byte for
+byte the same as the `rustjoy` command.
 
 ## Tests
 

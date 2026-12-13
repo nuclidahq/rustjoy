@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-import rustjoy
+from rustjoy import njoy as rustjoy
 
 HERE = Path(__file__).parent
 EXAMPLES = HERE.parent.parent / "examples"

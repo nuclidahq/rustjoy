@@ -610,8 +610,26 @@ fn shift_point_ref(s: &str, k: i32) -> String {
     }
 }
 
+/// NaN and infinity as gfortran writes them in a field of width `w`
+/// ("NaN", "Infinity" or "Inf", asterisks if the field is too small).
+fn nonfinite_ref(x: f64, w: usize) -> String {
+    let s = if x.is_nan() {
+        "NaN"
+    } else if x > 0.0 {
+        if w >= 8 { "Infinity" } else { "Inf" }
+    } else if w >= 9 {
+        "-Infinity"
+    } else {
+        "-Inf"
+    };
+    if s.len() > w { "*".repeat(w) } else { rjust_ref(s, w) }
+}
+
 /// `kP,Fw.d`.
 pub fn fp_ref(x: f64, w: usize, d: usize, k: i32) -> String {
+    if !x.is_finite() {
+        return nonfinite_ref(x, w);
+    }
     let neg = x.is_sign_negative();
     let ax = x.abs();
     let dd = (d as i32 + k).max(0) as usize;
@@ -641,6 +659,9 @@ pub fn f_ref(x: f64, w: usize, d: usize) -> String {
 
 /// `kP,Ew.d` with the default exponent field (gfortran).
 pub fn ep_ref(x: f64, w: usize, d: usize, k: i32) -> String {
+    if !x.is_finite() {
+        return nonfinite_ref(x, w);
+    }
     let neg = x.is_sign_negative();
     let ax = x.abs();
     // number of significant digits
@@ -1003,4 +1024,18 @@ pub fn read_f_ref(fld: &[u8], d: usize) -> Result<f64, ReadError> {
         expo
     );
     txt.parse::<f64>().map_err(|_| bad())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nan_and_infinity_as_gfortran_writes_them() {
+        assert_eq!(e_ref(f64::NAN, 11, 4), "        NaN");
+        assert_eq!(f_ref(f64::INFINITY, 10, 3), "  Infinity");
+        assert_eq!(e_ref(f64::NEG_INFINITY, 6, 1), "  -Inf");
+        assert_eq!(f_ref(f64::INFINITY, 2, 1), "**");
+        assert_eq!(e1p_ref(f64::NAN, 3, 1), "NaN");
+    }
 }

@@ -1,0 +1,201 @@
+"""The compiled part of rustjoy (Rust). Use the names of ``rustjoy``."""
+
+from __future__ import annotations
+
+import os
+from typing import Any, Iterator, Literal, Optional, Sequence, Union, final
+
+from .njoy import Tape as Tape
+
+__version__: str
+
+_Path = Union[str, os.PathLike[str]]
+
+class _Material:
+    @property
+    def name(self) -> str:
+        """The material, for example "U235" or "H2"."""
+    @property
+    def za(self) -> float: ...
+    @property
+    def awr(self) -> float:
+        """The mass ratio to the neutron."""
+    @property
+    def isomer(self) -> int: ...
+    @property
+    def kind(self) -> str:
+        """"neutron", "photon", "thermal-scattering" or "nsub-N" (another
+        ENDF sublibrary)."""
+    @property
+    def mat(self) -> int:
+        """The ENDF MAT number."""
+    @property
+    def tape(self) -> Tape:
+        """The NJOY tape of the data."""
+
+class _Processed(_Material):
+    @property
+    def temperatures(self) -> list[float]:
+        """In K."""
+    @property
+    def log(self) -> str:
+        """The listings of the steps that made the data."""
+    @property
+    def terminal(self) -> str: ...
+    @property
+    def history(self) -> list[Record]:
+        """The steps that made the data, the first first."""
+    @property
+    def plots(self) -> list[tuple[str, Tape]]:
+        """The plot tapes of the steps, in order: (name, tape), for example
+        ("heating", tape)."""
+    def plot(self, name: str) -> Optional[Tape]:
+        """The last plot tape with this name (None if there is none)."""
+
+@final
+class Evaluation(_Material):
+    """One material of an evaluated (ENDF) file."""
+
+    @staticmethod
+    def from_file(path: _Path, format: Optional[str] = None) -> Evaluation: ...
+    @staticmethod
+    def from_bytes(data: bytes, format: Optional[str] = None) -> Evaluation: ...
+    def to_file(self, path: _Path, format: Optional[str] = None) -> None: ...
+    def to_bytes(self, format: Optional[str] = None) -> bytes: ...
+    @property
+    def sections(self) -> list[tuple[int, int]]:
+        """The (MF, MT) numbers of the sections."""
+
+@final
+class Library:
+    """Many evaluations, for example a file with many materials."""
+
+    @staticmethod
+    def from_file(path: _Path, format: Optional[str] = None) -> Library: ...
+    @staticmethod
+    def from_bytes(data: bytes, format: Optional[str] = None) -> Library: ...
+    def to_file(self, path: _Path, format: Optional[str] = None) -> None: ...
+    def to_bytes(self, format: Optional[str] = None) -> bytes: ...
+    @staticmethod
+    def merge(evaluations: Sequence[Evaluation]) -> Library: ...
+    @property
+    def names(self) -> list[str]: ...
+    @property
+    def tape(self) -> Tape: ...
+    def at(self, index: int) -> Evaluation:
+        """The evaluation at the index (IndexError if there is none)."""
+    def __len__(self) -> int: ...
+    def __getitem__(self, key: Union[str, int]) -> Evaluation:
+        """By name (case is ignored) or by MAT number (KeyError if not there)."""
+    def __contains__(self, key: object) -> bool: ...
+    def __iter__(self) -> Iterator[Evaluation]: ...
+
+@final
+class Pointwise(_Processed):
+    """Pointwise cross sections (PENDF)."""
+
+    @staticmethod
+    def from_file(path: _Path, format: Optional[str] = None) -> Pointwise: ...
+    @staticmethod
+    def from_bytes(data: bytes, format: Optional[str] = None) -> Pointwise: ...
+    def to_file(self, path: _Path, format: Optional[str] = None) -> None: ...
+    def to_bytes(self, format: Optional[str] = None) -> bytes: ...
+    @property
+    def evaluation(self) -> Optional[Evaluation]:
+        """The evaluation that the data came from (None after from_file)."""
+    def with_evaluation(self, evaluation: Evaluation) -> Pointwise:
+        """The same data, joined to its evaluation (for data from a file)."""
+
+@final
+class Groupwise(_Processed):
+    """Group-averaged cross sections (GENDF)."""
+
+    @staticmethod
+    def from_file(path: _Path, format: Optional[str] = None) -> Groupwise: ...
+    @staticmethod
+    def from_bytes(data: bytes, format: Optional[str] = None) -> Groupwise: ...
+    def to_file(self, path: _Path, format: Optional[str] = None) -> None: ...
+    def to_bytes(self, format: Optional[str] = None) -> bytes: ...
+    @property
+    def pointwise(self) -> Optional[Pointwise]: ...
+
+@final
+class Product:
+    """The end of a pipeline: DTF tables, a POWR library or a RESXS file."""
+
+    @property
+    def what(self) -> str:
+        """"dtf", "powr" or "resxs"."""
+    @property
+    def tape(self) -> Tape: ...
+    @property
+    def log(self) -> str: ...
+    @property
+    def terminal(self) -> str: ...
+    @property
+    def history(self) -> list[Record]: ...
+    @property
+    def plots(self) -> list[tuple[str, Tape]]: ...
+    def plot(self, name: str) -> Optional[Tape]: ...
+    def to_file(self, path: _Path, format: Optional[str] = None) -> None: ...
+    def to_bytes(self, format: Optional[str] = None) -> bytes: ...
+
+@final
+class Record:
+    """One step that made the data."""
+
+    @property
+    def step(self) -> str:
+        """The step, for example "Broaden(293.6 K)"."""
+    @property
+    def listing(self) -> str: ...
+    @property
+    def terminal(self) -> str: ...
+
+Data = Union[Evaluation, Library, Pointwise, Groupwise, Product]
+
+@final
+class StepEvent:
+    """What a hook gets: a step starts or ends, or a check gives a warning."""
+
+    @property
+    def position(self) -> int:
+        """The position of the step (1 is the first)."""
+    @property
+    def total(self) -> int: ...
+    @property
+    def step(self) -> str: ...
+    @property
+    def name(self) -> str:
+        """The step class, for example "Broaden"."""
+    @property
+    def phase(self) -> Literal["start", "end", "warning"]: ...
+    @property
+    def warning(self) -> Optional[str]: ...
+    @property
+    def input(self) -> Optional[Data]: ...
+    @property
+    def output(self) -> Optional[Data]:
+        """The output of the step (only at "end")."""
+    @property
+    def seconds(self) -> Optional[float]: ...
+    @property
+    def log(self) -> Optional[str]: ...
+
+def default_settings(name: str) -> dict[str, Any]: ...
+def check_settings(name: str, settings: dict[str, Any]) -> str: ...
+def check_steps(steps: Sequence[tuple[str, dict[str, Any]]], data: Any) -> list[tuple[int, str]]: ...
+def run_steps(
+    steps: Sequence[tuple[str, dict[str, Any]]],
+    data: Any,
+    *,
+    hooks: Sequence[Any] = ...,
+    threads: Optional[int] = None,
+    keep: bool = False,
+) -> tuple[Any, list[Any]]: ...
+def mix(parts: Sequence[tuple[Pointwise, float]], settings: dict[str, Any], *, threads: Optional[int] = None) -> Pointwise: ...
+def resxs(parts: Sequence[tuple[str, Pointwise]], settings: dict[str, Any], *, threads: Optional[int] = None) -> Product: ...
+def scattering_law(settings: dict[str, Any], *, threads: Optional[int] = None) -> Evaluation: ...
+def formats() -> list[str]:
+    """The names of the file formats."""
+def names() -> dict[str, list[str]]: ...
