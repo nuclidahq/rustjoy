@@ -150,7 +150,7 @@ pub trait Process: Send + Sync + fmt::Debug {
     /// Check that the step fits the data in `state`, and change `state` as
     /// the step would change the data. Returns warnings, or a message that
     /// tells what is wrong.
-    fn check(&self, state: &mut State) -> std::result::Result<Vec<String>, String>;
+    fn check_state(&self, state: &mut State) -> std::result::Result<Vec<String>, String>;
     /// Run the step.
     fn apply(&self, input: &Self::Input, options: &Options) -> std::result::Result<Self::Output, Failure>;
 }
@@ -168,8 +168,8 @@ pub trait DynStep: Send + Sync + fmt::Debug {
     fn output_kind(&self) -> Option<DataKind>;
     /// Check the settings.
     fn validate(&self) -> std::result::Result<(), String>;
-    /// Check that the step fits the data (see [`Process::check`]).
-    fn check(&self, state: &mut State) -> std::result::Result<Vec<String>, String>;
+    /// Check that the step fits the data (see [`Process::check_state`]).
+    fn check_state(&self, state: &mut State) -> std::result::Result<Vec<String>, String>;
     /// Run the step.
     fn apply_any(&self, input: &AnyData, options: &Options) -> std::result::Result<AnyData, Failure>;
 }
@@ -190,8 +190,8 @@ impl<P: Process> DynStep for P {
     fn validate(&self) -> std::result::Result<(), String> {
         Process::validate(self)
     }
-    fn check(&self, state: &mut State) -> std::result::Result<Vec<String>, String> {
-        Process::check(self, state)
+    fn check_state(&self, state: &mut State) -> std::result::Result<Vec<String>, String> {
+        Process::check_state(self, state)
     }
     fn apply_any(&self, input: &AnyData, options: &Options) -> std::result::Result<AnyData, Failure> {
         let x = P::Input::from_any(input.clone())
@@ -218,6 +218,17 @@ pub trait Step: Send + Sync {
         Self: Sized,
     {
         Runner::new().run(self, input)
+    }
+
+    /// Check the steps on `input` without a run: the settings, the kinds of
+    /// data and the order rules. Returns the warnings (position, text).
+    fn check(&self, input: &Self::Input) -> Result<Vec<(usize, String)>>
+    where
+        Self: Sized,
+    {
+        let mut v = Vec::new();
+        self.steps(&mut v);
+        Runner::check(&v, &input.clone().into_any())
     }
 
     /// The number of steps.
@@ -325,7 +336,7 @@ impl<T: Data, F: Fn(&T) -> std::result::Result<(), Box<dyn Error + Send + Sync>>
     fn describe(&self) -> String {
         self.name.clone()
     }
-    fn check(&self, _state: &mut State) -> std::result::Result<Vec<String>, String> {
+    fn check_state(&self, _state: &mut State) -> std::result::Result<Vec<String>, String> {
         Ok(Vec::new())
     }
     fn apply(&self, input: &T, _options: &Options) -> std::result::Result<T, Failure> {
@@ -580,7 +591,7 @@ impl<'h> Runner<'h> {
                     return Err(err(format!("{} needs {} data, but {} {} data", s.name(), need.name(), from, state.kind.name())));
                 }
             }
-            for w in s.check(&mut state).map_err(err)? {
+            for w in s.check_state(&mut state).map_err(err)? {
                 warnings.push((i + 1, w));
             }
             if let Some(k) = s.output_kind() {

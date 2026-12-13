@@ -4,21 +4,21 @@ All settings are keyword arguments. A bad value raises ``SettingError`` (a
 ``ValueError``) when you make the step. ``step.replace(...)`` gives a copy
 with other settings.
 
-=====================  ======  ======================  ==========
-Step                   NJOY    Input                   Output
-=====================  ======  ======================  ==========
-``Reconstruct``        RECONR  Evaluation              Pointwise
-``Broaden``            BROADR  Pointwise               Pointwise
-``Unresolved``         UNRESR  Pointwise               Pointwise
-``ProbabilityTables``  PURR    Pointwise               Pointwise
-``Heating``            HEATR   Pointwise               Pointwise
-``GasProduction``      GASPR   Pointwise               Pointwise
-``Thermal``            THERMR  Pointwise               Pointwise
-``GroupAverage``       GROUPR  Pointwise               Groupwise
-``PhotonGroupAverage`` GAMINR  Pointwise (photon)      Groupwise
-``DtfTables``          DTFR    Groupwise               Product
-``PowrLibrary``        POWR    Groupwise               Product
-=====================  ======  ======================  ==========
+======================  ======  ======================  ==========
+Step                    NJOY    Input                   Output
+======================  ======  ======================  ==========
+``Reconstruct``         RECONR  Evaluation              Pointwise
+``Broaden``             BROADR  Pointwise               Pointwise
+``Unresolved``          UNRESR  Pointwise               Pointwise
+``ProbabilityTables``   PURR    Pointwise               Pointwise
+``Heating``             HEATR   Pointwise               Pointwise
+``GasProduction``       GASPR   Pointwise               Pointwise
+``Thermal``             THERMR  Pointwise               Pointwise
+``GroupAverage``        GROUPR  Pointwise               Groupwise
+``PhotonGroupAverage``  GAMINR  Pointwise (photon)      Groupwise
+``DtfTables``           DTFR    Groupwise               Product
+``PowrLibrary``         POWR    Groupwise               Product
+======================  ======  ======================  ==========
 """
 
 from __future__ import annotations

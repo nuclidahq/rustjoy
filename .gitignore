@@ -6,3 +6,5 @@ __pycache__/
 /python/target
 /python/python/rustjoy/*.so
 /python/python/rustjoy/*.pyd
+/docs/_build
+/docs/reference/_names.md

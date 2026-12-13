@@ -70,27 +70,21 @@ fn same(a: &Tape, b: &Tape) -> bool {
 
 /// The pipeline error of `s` on `input`, before any module runs.
 fn pipeline_error<S: Step>(s: &S, input: &S::Input) -> (usize, String) {
-    let mut v = Vec::new();
-    s.steps(&mut v);
-    match Runner::check(&v, &input.clone().into_any()) {
+    match s.check(input) {
         Err(FlowError::Pipeline { position, message, .. }) => (position, message),
         r => panic!("no pipeline error: {:?}", r.map(|_| ())),
     }
 }
 
 fn setting_error<S: Step>(s: &S, input: &S::Input) -> String {
-    let mut v = Vec::new();
-    s.steps(&mut v);
-    match Runner::check(&v, &input.clone().into_any()) {
+    match s.check(input) {
         Err(FlowError::Setting { message, .. }) => message,
         r => panic!("no setting error: {:?}", r.map(|_| ())),
     }
 }
 
 fn warnings<S: Step>(s: &S, input: &S::Input) -> Vec<(usize, String)> {
-    let mut v = Vec::new();
-    s.steps(&mut v);
-    Runner::check(&v, &input.clone().into_any()).unwrap()
+    s.check(input).unwrap()
 }
 
 // ---------------------------------------------------------------------------

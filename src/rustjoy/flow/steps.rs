@@ -250,7 +250,7 @@ impl Process for Reconstruct {
         }
         max_chars(&self.label, 66, "label")
     }
-    fn check(&self, state: &mut State) -> Check {
+    fn check_state(&self, state: &mut State) -> Check {
         if state.material == MaterialKind::ThermalScattering {
             return Err(
                 "Reconstruct needs evaluated cross sections; a thermal scattering law is used by Thermal(law=...)".into()
@@ -344,7 +344,7 @@ impl Process for Broaden {
         opt_positive(self.max_tolerance, "maximum tolerance")?;
         opt_positive(self.integral_tolerance, "integral tolerance")
     }
-    fn check(&self, state: &mut State) -> Check {
+    fn check_state(&self, state: &mut State) -> Check {
         need_neutron(state, "Broaden")?;
         need_evaluation(state, "Broaden")?;
         for s in AFTER_BROADEN {
@@ -427,7 +427,7 @@ impl Process for Unresolved {
         }
         positive_list(&self.sigma_zeros, "sigma zeros")
     }
-    fn check(&self, state: &mut State) -> Check {
+    fn check_state(&self, state: &mut State) -> Check {
         need_neutron(state, "Unresolved")?;
         need_evaluation(state, "Unresolved")?;
         not_twice(state, "Unresolved")?;
@@ -512,7 +512,7 @@ impl Process for ProbabilityTables {
         }
         Ok(())
     }
-    fn check(&self, state: &mut State) -> Check {
+    fn check_state(&self, state: &mut State) -> Check {
         need_neutron(state, "ProbabilityTables")?;
         need_evaluation(state, "ProbabilityTables")?;
         not_twice(state, "ProbabilityTables")?;
@@ -670,7 +670,7 @@ impl Process for Heating {
         }
         opt_positive(self.displacement_energy, "displacement energy")
     }
-    fn check(&self, state: &mut State) -> Check {
+    fn check_state(&self, state: &mut State) -> Check {
         need_neutron(state, "Heating")?;
         need_evaluation(state, "Heating")?;
         // Heating again is right only to add other partial kermas.
@@ -722,7 +722,7 @@ impl Process for GasProduction {
     fn name(&self) -> &'static str {
         "GasProduction"
     }
-    fn check(&self, state: &mut State) -> Check {
+    fn check_state(&self, state: &mut State) -> Check {
         need_neutron(state, "GasProduction")?;
         need_evaluation(state, "GasProduction")?;
         not_twice(state, "GasProduction")?;
@@ -887,7 +887,7 @@ impl Process for Thermal {
         }
         Ok(())
     }
-    fn check(&self, state: &mut State) -> Check {
+    fn check_state(&self, state: &mut State) -> Check {
         need_neutron(state, "Thermal")?;
         if let Some(t) = &self.temperatures {
             on_data(state, t, "Thermal")?;
@@ -1220,7 +1220,7 @@ impl Process for GroupAverage {
         }
         max_chars(&self.title, 66, "title")
     }
-    fn check(&self, state: &mut State) -> Check {
+    fn check_state(&self, state: &mut State) -> Check {
         need_neutron(state, "GroupAverage")?;
         need_evaluation(state, "GroupAverage")?;
         let ts = chosen(&self.temperatures, &state.temperatures);
@@ -1354,7 +1354,7 @@ impl Process for PhotonGroupAverage {
         }
         max_chars(&self.title, 66, "title")
     }
-    fn check(&self, state: &mut State) -> Check {
+    fn check_state(&self, state: &mut State) -> Check {
         if state.material != MaterialKind::Photon {
             return Err(format!("PhotonGroupAverage needs photon data, not {} data", state.material.name()));
         }
@@ -1594,7 +1594,7 @@ impl Process for DtfTables {
         }
         Ok(())
     }
-    fn check(&self, state: &mut State) -> Check {
+    fn check_state(&self, state: &mut State) -> Check {
         if let Some(t) = self.temperature {
             on_data(state, &[t], "DtfTables")?;
         }
@@ -1793,7 +1793,7 @@ impl Process for PowrLibrary {
         }
         Ok(())
     }
-    fn check(&self, state: &mut State) -> Check {
+    fn check_state(&self, state: &mut State) -> Check {
         need_neutron(state, "PowrLibrary")?;
         Ok(Vec::new())
     }

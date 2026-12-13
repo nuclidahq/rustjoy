@@ -1174,7 +1174,7 @@ impl DynStep for PyTap {
     fn validate(&self) -> Result<(), String> {
         Ok(())
     }
-    fn check(&self, _state: &mut State) -> Result<Vec<String>, String> {
+    fn check_state(&self, _state: &mut State) -> Result<Vec<String>, String> {
         Ok(Vec::new())
     }
     fn apply_any(&self, input: &AnyData, _options: &Options) -> Result<AnyData, flow::Failure> {

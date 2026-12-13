@@ -1,0 +1,26 @@
+# The `rustjoy` command
+
+`rustjoy` is a drop-in replacement for the `njoy` program for the ported
+modules. It reads the input deck from standard input, writes the listing
+to `output` and reads and writes `tapeNN` files, as NJOY2016 does:
+
+```bash
+rustjoy < input
+```
+
+The modules are MODER, RECONR, BROADR, HEATR, THERMR, UNRESR, GASPR, PURR,
+LEAPR, MIXR, RESXSR, DTFR, GAMINR, GROUPR and POWR. Another module name
+stops the run with `illegal module name`; run those modules with the
+Fortran `njoy` on the same tapes.
+
+The output (the exit status, standard output, the listing and each tape)
+is byte for byte the same as NJOY2016 (commit `ab27c64`, version 2016.80,
+gfortran on Linux x86-64). The
+[README](https://github.com/nuclidahq/rustjoy#readme) tells how this is
+checked, with the results for each module.
+
+`NJOY_THREADS=n` sets the number of threads (default: the number of CPUs).
+The output is the same for each number.
+
+The [`examples/`](https://github.com/nuclidahq/rustjoy/tree/main/examples)
+folder has 12 input decks with their ENDF files.
