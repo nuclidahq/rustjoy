@@ -60,12 +60,14 @@ jobs:
           target: ${{ matrix.target }}
           manylinux: auto
           args: --release --locked --out dist
-      - name: Test the wheel
+      - name: Unit tests (no ENDF file, no NJOY module)
         run: |
           python -m pip install pytest mypy python/dist/*.whl
-          python -m pytest -q python/tests
+          python -m pytest -q python/tests/unit
+      - name: Integration and example tests
+        run: python -m pytest -q python/tests/integration python/tests/examples
       - name: Check the types (the package and the typed tests)
-        run: python -m mypy --strict --warn-unused-ignores python/tests/test_flow.py python/tests/examples
+        run: python -m mypy --strict --warn-unused-ignores python/tests/unit python/tests/integration/test_flow.py python/tests/examples
       - uses: actions/upload-artifact@v4
         with:
           name: wheel-${{ matrix.os }}-${{ matrix.target }}

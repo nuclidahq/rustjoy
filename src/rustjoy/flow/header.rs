@@ -199,3 +199,62 @@ pub fn looks_binary(b: &[u8]) -> bool {
     }
     false
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::flow::testing::{tape_of, Fake};
+
+    #[test]
+    fn a_block_has_the_numbers_of_mf1_mt451() {
+        let b = blocks(&Fake::h2().temperatures(&[296.0]).tape());
+        assert_eq!(b.len(), 1);
+        assert_eq!(b[0].mat, 128);
+        assert_eq!(b[0].za, 1002.0);
+        assert_eq!(b[0].temperature, 296.0);
+        assert_eq!(b[0].version, 6);
+        assert_eq!(b[0].kind, MaterialKind::Neutron);
+    }
+
+    #[test]
+    fn the_sections_are_in_tape_order() {
+        let b = blocks(&Fake::h2().sections(&[(3, 2), (3, 1), (6, 2)]).tape());
+        assert_eq!(b[0].sections, vec![(1, 451), (3, 2), (3, 1), (6, 2)]);
+        assert!(b[0].has(6, 2) && !b[0].has(6, 1));
+    }
+
+    #[test]
+    fn each_temperature_is_a_block() {
+        let b = blocks(&Fake::h2().temperatures(&[296.0, 600.0]).tape());
+        assert_eq!(b.iter().map(|b| b.temperature).collect::<Vec<_>>(), vec![296.0, 600.0]);
+        assert_eq!(materials(&b), vec![128]);
+    }
+
+    #[test]
+    fn each_material_is_a_block() {
+        let b = blocks(&tape_of(&[Fake::h2(), Fake::h2().mat(525, 5010.0)]));
+        assert_eq!(materials(&b), vec![128, 525]);
+    }
+
+    #[test]
+    fn nsub_gives_the_kind() {
+        let kind = |nsub| blocks(&Fake::h2().nsub(nsub).tape())[0].kind;
+        assert_eq!(kind(3), MaterialKind::Photon);
+        assert_eq!(kind(12), MaterialKind::ThermalScattering);
+        assert_eq!(kind(4), MaterialKind::Other(4));
+        assert_eq!(MaterialKind::Other(4).name(), "nsub-4");
+    }
+
+    #[test]
+    fn a_tape_with_only_a_label_has_no_block() {
+        assert!(blocks(&tape_of(&[])).is_empty());
+    }
+
+    #[test]
+    fn binary_is_a_record_between_two_equal_length_markers() {
+        assert!(looks_binary(&[2, 0, 0, 0, 7, 7, 2, 0, 0, 0]));
+        assert!(!looks_binary(&[2, 0, 0, 0, 7, 7, 3, 0, 0, 0]));
+        assert!(!looks_binary(b" a text line\n"));
+        assert!(!looks_binary(&[]));
+    }
+}

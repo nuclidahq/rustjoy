@@ -74,6 +74,9 @@ pub mod hooks;
 pub mod names;
 pub mod step;
 pub mod steps;
+#[cfg(test)]
+#[allow(dead_code)] // the inherent methods that pipe! adds to the fake steps
+mod testing;
 
 pub use data::{AnyData, Data, Evaluation, Groupwise, Library, Material, Pointwise, Product, Record};
 pub use error::{FlowError, Result};

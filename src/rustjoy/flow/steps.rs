@@ -1895,3 +1895,199 @@ pipe!(
     DtfTables,
     PowrLibrary,
 );
+
+#[cfg(test)]
+mod tests {
+    //! Unit tests of the settings and order checks of each step, on a
+    //! hand-made state. No module runs.
+
+    use super::*;
+    use crate::flow::testing::{state, Fake};
+
+    fn refused(step: &impl Process, s: &mut State) -> String {
+        step.check_state(s).unwrap_err()
+    }
+
+    #[test]
+    fn reconstruct_needs_cross_sections() {
+        let mut s = state(&[0.0], &[(1, 451), (2, 151)], &[]);
+        assert!(refused(&Reconstruct::default(), &mut s).contains("no cross sections"));
+        for mf in [3, 10, 13, 23] {
+            let mut s = state(&[0.0], &[(mf, 1)], &[]);
+            assert!(Reconstruct::default().check_state(&mut s).is_ok(), "MF{}", mf);
+        }
+    }
+
+    #[test]
+    fn reconstruct_refuses_a_scattering_law() {
+        let mut s = state(&[0.0], &[(7, 4)], &[]);
+        s.material = MaterialKind::ThermalScattering;
+        assert!(refused(&Reconstruct::default(), &mut s).contains("Thermal(law=...)"));
+    }
+
+    #[test]
+    fn reconstruct_sets_the_temperature_and_warns_on_a_large_tolerance() {
+        let mut s = state(&[300.0], &[(3, 1)], &[]);
+        let step = Reconstruct { tolerance: 0.05, temperature: Some(293.6), ..Default::default() };
+        let w = step.check_state(&mut s).unwrap();
+        assert_eq!(w.len(), 1);
+        assert!(w[0].contains("large"));
+        assert_eq!(s.temperatures, vec![293.6]);
+    }
+
+    #[test]
+    fn reconstruct_settings() {
+        assert!(Reconstruct::with_tolerance(0.0).validate().is_err());
+        let r = Reconstruct { extra_energies: vec![2.0, 1.0], ..Default::default() };
+        assert!(r.validate().unwrap_err().contains("increase"));
+        let r = Reconstruct { label: "x".repeat(67), ..Default::default() };
+        assert!(r.validate().unwrap_err().contains("label"));
+        assert!(Reconstruct::default().validate().is_ok());
+    }
+
+    #[test]
+    fn broaden_temperatures_must_increase() {
+        assert!(Broaden::new([600.0, 300.0]).validate().unwrap_err().contains("increase"));
+        assert!(Broaden::new([300.0, 300.0]).validate().is_err());
+        assert!(Broaden::new([-1.0]).validate().is_err());
+        assert!(Broaden::new([300.0, 600.0]).validate().is_ok());
+    }
+
+    #[test]
+    fn broaden_sets_the_new_temperatures() {
+        let mut s = state(&[0.0], &[(3, 1)], &["Reconstruct"]);
+        assert!(Broaden::new([300.0, 600.0]).check_state(&mut s).unwrap().is_empty());
+        assert_eq!(s.temperatures, vec![300.0, 600.0]);
+    }
+
+    #[test]
+    fn broaden_comes_before_the_steps_that_need_the_temperature() {
+        for after in AFTER_BROADEN {
+            let mut s = state(&[0.0], &[(3, 1)], &[after]);
+            assert!(refused(&Broaden::new([300.0]), &mut s).contains(&format!("before {}", after)));
+        }
+    }
+
+    #[test]
+    fn broaden_needs_one_temperature_and_cannot_go_down() {
+        let mut s = state(&[300.0, 600.0], &[(3, 1)], &[]);
+        assert!(refused(&Broaden::new([900.0]), &mut s).contains("one temperature"));
+        let mut s = state(&[600.0], &[(3, 1)], &[]);
+        assert!(refused(&Broaden::new([300.0]), &mut s).contains("go down"));
+    }
+
+    #[test]
+    fn broaden_warns_after_reconstruct_at_a_temperature() {
+        let mut s = state(&[293.6], &[(3, 1)], &["Reconstruct"]);
+        let w = Broaden::new([600.0]).check_state(&mut s).unwrap();
+        assert_eq!(w.len(), 1);
+        assert!(w[0].contains("start_temperature"));
+        let mut s = state(&[293.6], &[(3, 1)], &["Reconstruct"]);
+        let b = Broaden { start_temperature: Some(293.6), ..Broaden::new([600.0]) };
+        assert!(b.check_state(&mut s).unwrap().is_empty());
+    }
+
+    #[test]
+    fn steps_need_neutron_data_and_the_evaluation() {
+        let mut s = state(&[0.0], &[(3, 1)], &[]);
+        s.material = MaterialKind::Photon;
+        assert!(refused(&Heating::default(), &mut s).contains("neutron"));
+        let mut s = state(&[0.0], &[(3, 1)], &[]);
+        s.has_evaluation = false;
+        assert!(refused(&GasProduction, &mut s).contains("with_evaluation"));
+    }
+
+    #[test]
+    fn some_steps_are_done_once() {
+        let mut s = state(&[300.0], &[(3, 1)], &["Unresolved"]);
+        assert!(refused(&Unresolved::default(), &mut s).contains("already done"));
+        let mut s = state(&[300.0], &[(3, 1)], &["ProbabilityTables"]);
+        assert!(refused(&ProbabilityTables::default(), &mut s).contains("already done"));
+        let mut s = state(&[300.0], &[(3, 1)], &["GasProduction"]);
+        assert!(refused(&GasProduction, &mut s).contains("already done"));
+    }
+
+    #[test]
+    fn a_temperature_must_be_on_the_data() {
+        let step = Unresolved { temperatures: Some(vec![600.0]), ..Default::default() };
+        let mut s = state(&[300.0], &[(3, 1)], &[]);
+        assert!(refused(&step, &mut s).contains("no temperature 600"));
+    }
+
+    #[test]
+    fn steps_add_their_sections() {
+        let mut s = state(&[300.0], &[(3, 1)], &[]);
+        Unresolved::default().check_state(&mut s).unwrap();
+        ProbabilityTables::default().check_state(&mut s).unwrap();
+        GasProduction.check_state(&mut s).unwrap();
+        assert!(s.sections.contains(&(2, 152)) && s.sections.contains(&(2, 153)));
+        assert!((203..=207).all(|mt| s.sections.contains(&(3, mt))));
+    }
+
+    #[test]
+    fn heating_again_only_for_new_partial_kermas() {
+        let mut s = state(&[300.0], &[(3, 1), (3, 301), (3, 302)], &["Heating"]);
+        assert!(refused(&Heating::default(), &mut s).contains("already done"));
+        assert!(refused(&Heating::new([Kerma::Elastic]), &mut s).contains("MT302"));
+        Heating::new([Kerma::Capture]).check_state(&mut s).unwrap();
+        assert!(s.sections.contains(&(3, 402)));
+    }
+
+    #[test]
+    fn heating_settings() {
+        assert!(Heating::new([Kerma::Elastic, Kerma::Mt(302)]).validate().unwrap_err().contains("twice"));
+        assert!(Heating::new([Kerma::Mt(0)]).validate().is_err());
+        let h = Heating { q_values: vec![(18, 99e6)], ..Default::default() };
+        assert!(h.validate().is_err());
+        assert_eq!(Kerma::Damage.mt(), 444);
+        assert_eq!(Kerma::Mt(500).mt(), 500);
+    }
+
+    #[test]
+    fn thermal_settings() {
+        assert!(Thermal::free_gas().validate().is_ok());
+        let t = Thermal { elastic: Some(true), ..Default::default() };
+        assert!(t.validate().unwrap_err().contains("needs a law"));
+        let t = Thermal { reaction: Some(251), ..Default::default() };
+        assert!(t.validate().unwrap_err().contains("221 to 250"));
+        let t = Thermal { angle_bins: 0, ..Default::default() };
+        assert!(t.validate().is_err());
+    }
+
+    #[test]
+    fn thermal_reaction_must_be_free() {
+        let mut s = state(&[300.0], &[(3, 1), (3, 221)], &[]);
+        assert!(refused(&Thermal::free_gas(), &mut s).contains("MT221"));
+        let mut s = state(&[300.0], &[(3, 1)], &[]);
+        Thermal::free_gas().check_state(&mut s).unwrap();
+        assert!(s.sections.contains(&(3, 221)) && s.sections.contains(&(6, 221)));
+        assert!(!s.sections.contains(&(3, 222)));
+    }
+
+    #[test]
+    fn group_average_warns_on_data_at_0_k() {
+        let mut s = state(&[0.0], &[(3, 1)], &["Reconstruct"]);
+        let w = GroupAverage::new("vitamin-j-175").check_state(&mut s).unwrap();
+        assert!(w[0].contains("0 K"));
+        assert!(s.sections.is_empty() && s.has_pointwise);
+        let mut s = state(&[300.0], &[(3, 1)], &["Reconstruct", "Broaden"]);
+        assert!(GroupAverage::new("vitamin-j-175").check_state(&mut s).unwrap().is_empty());
+    }
+
+    #[test]
+    fn photon_group_average_needs_photon_data() {
+        let mut s = state(&[0.0], &[(23, 501)], &[]);
+        assert!(refused(&PhotonGroupAverage::new("csewg-94"), &mut s).contains("photon data"));
+        s.material = MaterialKind::Photon;
+        assert!(PhotonGroupAverage::new("csewg-94").check_state(&mut s).is_ok());
+    }
+
+    #[test]
+    fn photon_form_factors_must_be_of_the_same_material() {
+        let other = Fake::h2().mat(100, 1000.0).nsub(3).sections(&[(23, 501), (27, 502)]).evaluation();
+        let step = PhotonGroupAverage { form_factors: Some(other), ..PhotonGroupAverage::new("csewg-94") };
+        let mut s = state(&[0.0], &[(23, 501)], &[]);
+        s.material = MaterialKind::Photon;
+        assert!(refused(&step, &mut s).contains("MAT 100"));
+    }
+}

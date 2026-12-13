@@ -695,3 +695,89 @@ data_impl!(Evaluation);
 data_impl!(Pointwise);
 data_impl!(Groupwise);
 data_impl!(Product);
+
+#[cfg(test)]
+mod tests {
+    //! Unit tests of the data types, on small fake tapes made in memory.
+
+    use super::*;
+    use crate::flow::testing::{tape_of, Fake};
+
+    fn fe56() -> Fake {
+        Fake::h2().mat(2631, 26056.0)
+    }
+
+    #[test]
+    fn evaluation_has_its_material() {
+        let e = Fake::h2().evaluation();
+        assert_eq!(e.material().mat, 128);
+        assert_eq!(e.name(), "H2");
+        assert_eq!(e.kind(), MaterialKind::Neutron);
+        assert_eq!(e.sections(), &[(1, 451), (3, 1), (3, 2)]);
+    }
+
+    #[test]
+    fn evaluation_needs_one_block() {
+        let err = Evaluation::from_tape(Fake::h2().temperatures(&[0.0, 300.0]).tape()).unwrap_err();
+        assert!(err.to_string().contains("2 blocks"), "{}", err);
+    }
+
+    #[test]
+    fn evaluation_needs_one_material() {
+        let err = Evaluation::from_tape(tape_of(&[Fake::h2(), fe56()])).unwrap_err();
+        assert!(err.to_string().contains("use a Library"), "{}", err);
+        let err = Evaluation::from_tape(tape_of(&[])).unwrap_err();
+        assert!(err.to_string().contains("no material"), "{}", err);
+    }
+
+    #[test]
+    fn library_knows_its_materials() {
+        let lib = Library::from_tape(tape_of(&[Fake::h2(), fe56()])).unwrap();
+        assert_eq!(lib.names(), vec!["H2", "Fe56"]);
+        assert_eq!(lib.len(), 2);
+        assert!(lib.contains("fe56") && lib.contains(" H2 "));
+        assert!(!lib.contains("U235"));
+        assert!(lib.contains_mat(2631) && !lib.contains_mat(9228));
+        assert_eq!(lib.materials()[1].za, 26056.0);
+    }
+
+    #[test]
+    fn library_errors_name_what_is_missing() {
+        let lib = Library::from_tape(tape_of(&[Fake::h2(), fe56()])).unwrap();
+        assert!(lib.get("U235").unwrap_err().to_string().contains("H2, Fe56"));
+        assert!(lib.get_mat(9228).is_err());
+        assert!(lib.at(2).is_err());
+    }
+
+    #[test]
+    fn library_refuses_a_mat_at_many_temperatures() {
+        let err = Library::from_tape(Fake::h2().temperatures(&[300.0, 600.0]).tape()).unwrap_err();
+        assert!(err.to_string().contains("read it as Pointwise"), "{}", err);
+        assert!(Library::from_tape(tape_of(&[])).is_err());
+    }
+
+    #[test]
+    fn pointwise_has_each_temperature() {
+        let p = Fake::h2().temperatures(&[300.0, 600.0]).pointwise();
+        assert_eq!(p.temperatures(), vec![300.0, 600.0]);
+        assert_eq!(p.blocks().len(), 2);
+        assert!(p.evaluation().is_none());
+        assert!(p.history().is_empty());
+    }
+
+    #[test]
+    fn pointwise_with_evaluation_of_the_same_mat() {
+        let p = Fake::h2().pointwise();
+        let e = Fake::h2().evaluation();
+        assert!(p.with_evaluation(&e).unwrap().evaluation().unwrap().ptr_eq(&e));
+        let err = p.with_evaluation(&fe56().evaluation()).unwrap_err();
+        assert!(err.to_string().contains("MAT 2631"), "{}", err);
+    }
+
+    #[test]
+    fn a_clone_shares_the_data() {
+        let e = Fake::h2().evaluation();
+        assert!(e.clone().ptr_eq(&e));
+        assert!(!Fake::h2().evaluation().ptr_eq(&e));
+    }
+}

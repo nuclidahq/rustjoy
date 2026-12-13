@@ -274,7 +274,7 @@ fn a_registered_format() {
 #[test]
 fn nis_pipeline_gives_the_nis_checksums() {
     let sums: BTreeMap<String, String> = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("python").join("tests").join("nis_sn119.sha256"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("python").join("tests").join("integration").join("nis_sn119.sha256"),
     )
     .unwrap()
     .lines()

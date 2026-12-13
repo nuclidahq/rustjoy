@@ -228,3 +228,96 @@ pub(crate) fn write_file(tape: &Tape, kind: DataKind, path: &Path, name: Option<
     std::fs::write(path, f.write(tape, kind)?)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TEXT: &[u8] = b" a text tape\n";
+    const BINARY: &[u8] = &[2, 0, 0, 0, 7, 7, 2, 0, 0, 0];
+
+    fn name_for(name: Option<&str>, path: Option<&str>, bytes: &[u8]) -> String {
+        for_reading(name, path.map(Path::new), bytes).unwrap().name().to_string()
+    }
+
+    /// A format of the tests: text that starts with `UNIT-TEST`.
+    struct Marked;
+
+    impl Format for Marked {
+        fn name(&self) -> &str {
+            "unit-test-marked"
+        }
+        fn extensions(&self) -> &[&str] {
+            &["marked"]
+        }
+        fn detect(&self, bytes: &[u8]) -> bool {
+            bytes.starts_with(b"UNIT-TEST")
+        }
+        fn supports(&self, kind: DataKind) -> bool {
+            kind == DataKind::Pointwise
+        }
+        fn read(&self, bytes: &[u8], _kind: DataKind) -> Result<Tape> {
+            Ok(Tape::from_bytes(Mode::Text, &bytes[9..]))
+        }
+        fn write(&self, _tape: &Tape, _kind: DataKind) -> Result<Vec<u8>> {
+            Ok(b"UNIT-TEST".to_vec())
+        }
+    }
+
+    #[test]
+    fn the_built_in_formats_are_there() {
+        let n = names();
+        assert!(n.contains(&"endf".to_string()) && n.contains(&"njoy-binary".to_string()));
+    }
+
+    #[test]
+    fn an_unknown_name_is_a_format_error() {
+        let e = get("gnds").err().unwrap();
+        assert!(matches!(&e, FlowError::Format(m) if m.contains("unknown format \"gnds\"")), "{}", e);
+    }
+
+    #[test]
+    fn a_name_wins_over_the_extension_and_the_bytes() {
+        assert_eq!(name_for(Some("endf"), Some("a.bin"), BINARY), "endf");
+    }
+
+    #[test]
+    fn the_extension_chooses_when_it_fits_the_bytes() {
+        assert_eq!(name_for(None, Some("a.pendf"), TEXT), "endf");
+        assert_eq!(name_for(None, Some("a.BIN"), BINARY), "njoy-binary");
+    }
+
+    #[test]
+    fn the_bytes_choose_when_the_extension_does_not_fit() {
+        assert_eq!(name_for(None, Some("a.pendf"), BINARY), "njoy-binary");
+        assert_eq!(name_for(None, Some("a.bin"), TEXT), "endf");
+    }
+
+    #[test]
+    fn the_bytes_choose_without_a_known_extension() {
+        assert_eq!(name_for(None, Some("a.xyz"), BINARY), "njoy-binary");
+        assert_eq!(name_for(None, None, TEXT), "endf");
+    }
+
+    #[test]
+    fn a_registered_format_is_found_by_extension_and_by_bytes() {
+        register(Arc::new(Marked));
+        assert_eq!(name_for(None, Some("a.marked"), b"UNIT-TEST x"), "unit-test-marked");
+        assert_eq!(name_for(None, None, b"UNIT-TEST x"), "unit-test-marked");
+        // A format that cannot hold the data kind is refused.
+        let e = read_bytes(b"UNIT-TEST x", DataKind::Evaluation, Some("unit-test-marked"), None).unwrap_err();
+        assert!(e.to_string().contains("cannot hold Evaluation data"), "{}", e);
+    }
+
+    #[test]
+    fn writing_uses_endf_by_default() {
+        let t = Tape::from_bytes(Mode::Text, TEXT);
+        assert_eq!(write_bytes(&t, DataKind::Pointwise, None).unwrap(), TEXT);
+    }
+
+    #[test]
+    fn the_text_format_cannot_hold_a_product() {
+        let t = Tape::from_bytes(Mode::Text, TEXT);
+        assert!(matches!(write_bytes(&t, DataKind::Product, Some("endf")), Err(FlowError::Format(_))));
+    }
+}

@@ -681,3 +681,272 @@ impl<'h> Runner<'h> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::flow::data::Pointwise;
+    use crate::flow::testing::{any, Fake, Same};
+
+    fn data() -> Pointwise {
+        Fake::h2().temperatures(&[296.0]).pointwise()
+    }
+
+    fn a() -> Same {
+        Same::named("A")
+    }
+
+    fn b() -> Same {
+        Same::named("B")
+    }
+
+    /// The names of the steps of a typed pipeline.
+    fn names<S: Step>(s: &S) -> Vec<String> {
+        let mut v = Vec::new();
+        s.steps(&mut v);
+        v.iter().map(|s| s.name().to_string()).collect()
+    }
+
+    // --- | and Chain
+
+    #[test]
+    fn pipe_joins_two_steps_in_order() {
+        assert_eq!(names(&(a() | b())), vec!["A", "B"]);
+    }
+
+    #[test]
+    fn pipe_joins_a_chain_and_a_step() {
+        let p = a() | b() | Same::named("C");
+        assert_eq!(names(&p), vec!["A", "B", "C"]);
+        assert_eq!(p.len(), 3);
+    }
+
+    #[test]
+    fn pipe_joins_a_step_and_a_chain() {
+        assert_eq!(names(&(a() | (b() | Same::named("C")))), vec!["A", "B", "C"]);
+    }
+
+    #[test]
+    fn a_step_alone_is_a_pipeline_of_one() {
+        assert_eq!(a().len(), 1);
+    }
+
+    #[test]
+    fn a_chain_runs_many_times() {
+        let p = a() | b();
+        let d = data();
+        for _ in 0..3 {
+            assert_eq!(p.run(&d).unwrap().temperatures(), vec![296.0]);
+        }
+    }
+
+    #[test]
+    fn step_name_is_the_text_before_the_bracket() {
+        assert_eq!(step_name("Broaden(293.6 K)"), "Broaden");
+        assert_eq!(step_name("Heating"), "Heating");
+    }
+
+    // --- Pipeline built at run time
+
+    #[test]
+    fn an_empty_pipeline_has_no_kinds() {
+        let p = Pipeline::new();
+        assert!(p.is_empty());
+        assert_eq!((p.input_kind(), p.output_kind()), (None, None));
+    }
+
+    #[test]
+    fn then_adds_steps_in_order() {
+        let p = Pipeline::new().then(Arc::new(a())).unwrap().then(Arc::new(b())).unwrap();
+        assert_eq!(p.len(), 2);
+        assert_eq!(p.steps().iter().map(|s| s.name()).collect::<Vec<_>>(), vec!["A", "B"]);
+        assert_eq!(p.input_kind(), Some(DataKind::Pointwise));
+        assert_eq!(p.output_kind(), Some(DataKind::Pointwise));
+    }
+
+    #[test]
+    fn then_refuses_a_step_of_another_kind() {
+        let p = Pipeline::new().then(Arc::new(a())).unwrap();
+        let e = p.then(Arc::new(crate::flow::Reconstruct::default())).unwrap_err();
+        match e {
+            FlowError::Pipeline { position, message, .. } => {
+                assert_eq!(position, 2);
+                assert!(message.contains("Reconstruct needs Evaluation data"), "{}", message);
+            }
+            e => panic!("{}", e),
+        }
+    }
+
+    #[test]
+    fn extend_adds_the_steps_of_another_pipeline() {
+        let p = Pipeline::new().then(Arc::new(a())).unwrap();
+        let q = Pipeline::new().then(Arc::new(b())).unwrap();
+        assert_eq!(p.extend(&q).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_pipeline_is_a_value_then_gives_a_new_one() {
+        let p = Pipeline::new().then(Arc::new(a())).unwrap();
+        let q = p.clone().then(Arc::new(b())).unwrap();
+        assert_eq!((p.len(), q.len()), (1, 2));
+    }
+
+    // --- Checks
+
+    #[test]
+    fn check_returns_the_warnings_with_positions() {
+        let w = (a() | Same { warning: Some("look"), ..b() }).check(&data()).unwrap();
+        assert_eq!(w, vec![(2, "look".to_string())]);
+    }
+
+    #[test]
+    fn check_finds_bad_settings_before_order_rules() {
+        let p = Same { refuse: Some("A"), ..b() } | Same { invalid: Some("bad value"), ..Same::named("C") };
+        let e = (a() | p).check(&data()).unwrap_err();
+        assert!(matches!(&e, FlowError::Setting { message, .. } if message == "bad value"), "{}", e);
+    }
+
+    #[test]
+    fn check_sees_the_steps_before() {
+        let e = (a() | Same { refuse: Some("A"), ..b() }).check(&data()).unwrap_err();
+        assert!(matches!(&e, FlowError::Pipeline { position: 2, message, .. } if message == "B after A"), "{}", e);
+    }
+
+    #[test]
+    fn check_refuses_input_of_another_kind() {
+        let p = Pipeline::new().then(Arc::new(a())).unwrap();
+        let e = p.run(&AnyData::Evaluation(Fake::h2().evaluation())).unwrap_err();
+        assert!(e.to_string().contains("A needs Pointwise data, but the input is Evaluation data"), "{}", e);
+    }
+
+    // --- Runner and hooks
+
+    #[derive(Debug, PartialEq)]
+    enum Ev {
+        Start(usize, String),
+        End(usize, String),
+        Warning(usize, String),
+    }
+
+    fn events(p: &Chain<Same, Same>) -> (Result<Pointwise>, Vec<Ev>) {
+        let mut seen = Vec::new();
+        let mut hook = |e: &StepEvent<'_>| {
+            let name = e.step.name().to_string();
+            seen.push(match e.phase {
+                Phase::Start => Ev::Start(e.position, name),
+                Phase::End => Ev::End(e.position, name),
+                Phase::Warning(w) => Ev::Warning(e.position, w.to_string()),
+            });
+        };
+        let r = Runner::new().hook(&mut hook).run(p, &data());
+        (r, seen)
+    }
+
+    #[test]
+    fn hooks_get_the_warnings_then_start_and_end_of_each_step() {
+        let (r, seen) = events(&(a() | Same { warning: Some("look"), ..b() }));
+        r.unwrap();
+        assert_eq!(
+            seen,
+            vec![
+                Ev::Warning(2, "look".into()),
+                Ev::Start(1, "A".into()),
+                Ev::End(1, "A".into()),
+                Ev::Start(2, "B".into()),
+                Ev::End(2, "B".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failed_step_stops_the_run_with_its_position() {
+        let (r, seen) = events(&(Same { fail: Some("broken"), ..a() } | b()));
+        let e = r.unwrap_err();
+        assert!(matches!(&e, FlowError::Data(m) if m == "step 1 (A): broken"), "{}", e);
+        assert_eq!(seen, vec![Ev::Start(1, "A".into())]);
+    }
+
+    #[test]
+    fn a_hook_error_stops_the_run() {
+        struct Stop;
+        impl Hook for Stop {
+            fn on_event(&mut self, e: &StepEvent<'_>) -> std::result::Result<(), Box<dyn Error + Send + Sync>> {
+                if e.position == 2 {
+                    return Err("stop".into());
+                }
+                Ok(())
+            }
+        }
+        let mut stop = Stop;
+        let e = Runner::new().hook(&mut stop).run(&(a() | b()), &data()).unwrap_err();
+        assert!(matches!(&e, FlowError::Hook { position: 2, .. }), "{}", e);
+    }
+
+    #[test]
+    fn keep_gives_the_output_of_each_step() {
+        let mut r = Runner::new().keep(true);
+        r.run(&(a() | b()), &data()).unwrap();
+        assert_eq!(r.kept().len(), 2);
+        assert_eq!(r.take_kept().len(), 2);
+        assert!(r.kept().is_empty());
+    }
+
+    #[test]
+    fn without_keep_nothing_is_kept() {
+        let mut r = Runner::new();
+        r.run(&(a() | b()), &data()).unwrap();
+        assert!(r.kept().is_empty());
+    }
+
+    #[test]
+    fn threads_are_one_or_more() {
+        assert_eq!(Runner::new().threads(0).options.threads, 1);
+        assert_eq!(Runner::new().threads(3).options.threads, 3);
+    }
+
+    // --- Tap
+
+    #[test]
+    fn a_tap_sees_the_data_and_gives_it_on_without_a_copy() {
+        let seen = std::sync::Mutex::new(Vec::new());
+        let tap = Tap::new(|p: &Pointwise| {
+            seen.lock().unwrap().push(p.temperatures());
+            Ok(())
+        });
+        let d = data();
+        let out = (tap | a()).run(&d).unwrap();
+        assert_eq!(*seen.lock().unwrap(), vec![vec![296.0]]);
+        assert!(Arc::ptr_eq(&out.tape().records, &d.tape().records));
+    }
+
+    #[test]
+    fn a_tap_error_is_a_hook_error_with_the_tap_name() {
+        let tap = Tap::new(|_: &Pointwise| Err("no".into())).named("check");
+        match (a() | tap).run(&data()) {
+            Err(FlowError::Hook { position: 2, step, error }) => {
+                assert_eq!(step, "Tap(check)");
+                assert_eq!(error.to_string(), "no");
+            }
+            r => panic!("{:?}", r.map(|_| ())),
+        }
+    }
+
+    // --- State
+
+    #[test]
+    fn the_state_of_data_has_its_kind_mat_and_temperatures() {
+        let s = State::of(&any(&Fake::h2().temperatures(&[296.0, 600.0]).pointwise()));
+        assert_eq!(s.kind, DataKind::Pointwise);
+        assert_eq!(s.mat, 128);
+        assert_eq!(s.temperatures, vec![296.0, 600.0]);
+        assert!(s.sections.contains(&(3, 2)));
+        assert!(!s.has_evaluation);
+    }
+
+    #[test]
+    fn sections_on_the_data_are_evidence_of_steps() {
+        let s = State::of(&any(&Fake::h2().sections(&[(3, 1), (3, 301), (3, 229)]).pointwise()));
+        assert!(s.was_done("Heating") && s.was_done("Thermal"));
+        assert!(!s.was_done("ProbabilityTables"));
+    }
+}

@@ -37,7 +37,7 @@ import pytest
 from rustjoy import njoy as rustjoy
 
 HERE = Path(__file__).parent
-EXAMPLES = HERE.parent.parent / "examples"
+EXAMPLES = HERE.parent.parent.parent / "examples"
 ENDF = EXAMPLES / "endf"
 SN119 = ENDF / "n-050_Sn_119-ENDF8.0.endf"
 H2 = ENDF / "n-001_H_002-ENDF8.0.endf"
