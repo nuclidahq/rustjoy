@@ -8,7 +8,7 @@ description = "NJOY2016 modules (a Rust port) as Python functions: tapes in, tap
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT AND BSD-3-Clause"
-license-files = ["LICENSE", "LICENSE-NJOY2016"]
+license-files = ["LICENSES/LICENSE", "LICENSES/LICENSE-NJOY2016"]
 classifiers = [
     "Programming Language :: Rust",
     "Programming Language :: Python :: Implementation :: CPython",
