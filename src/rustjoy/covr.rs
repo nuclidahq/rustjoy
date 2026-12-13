@@ -19,7 +19,7 @@
 use crate::endf::{rd_i, Ctx};
 use crate::farr::{IV, RV};
 use crate::ffmt;
-use crate::fio::{Kind, RecW, Val};
+use crate::fio::{geti, getr, Kind, RecW, Val};
 use crate::fmath::{int, ipow, log10, nint, powi, sqrt};
 use crate::util::sigfig;
 
@@ -28,22 +28,6 @@ const NLEVMX: usize = 9;
 /// Extra words past the Fortran array sizes (a Fortran read can write past
 /// the end of a small buffer).
 const SLACK: usize = 4096;
-
-fn geti(v: &Option<Val>, d: i32) -> i32 {
-    match v {
-        Some(Val::Int(i)) => *i,
-        Some(Val::Real(x)) => *x as i32,
-        _ => d,
-    }
-}
-
-fn getr(v: &Option<Val>, d: f64) -> f64 {
-    match v {
-        Some(Val::Real(x)) => *x,
-        Some(Val::Int(i)) => *i as f64,
-        _ => d,
-    }
-}
 
 fn getc(v: &Option<Val>, d: &str) -> String {
     match v {

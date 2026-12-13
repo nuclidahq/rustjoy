@@ -54,7 +54,8 @@ pub fn sha256_hex(data: &[u8]) -> String {
 // Masks: the same rules as mask_text and mask_tape in tools/compare.py.
 
 /// Mask CPU times at line ends (`[ 0-9.-]{8}s` that reads as `f8.1`), and
-/// `date: 99/99/99`, `time: 99:99:99` and `99/99/99 99:99:99` (9: a digit).
+/// `date: 99/99/99`, `time: 99:99:99`, `99/99/99 99:99:99` and the ACE
+/// date of the ACER listing, `date  99/99/99` (9: a digit).
 pub fn mask_text(b: &[u8]) -> Vec<u8> {
     let mut lines: Vec<Vec<u8>> = b.split(|&c| c == b'\n').map(|l| l.to_vec()).collect();
     for line in &mut lines {
@@ -68,6 +69,7 @@ pub fn mask_text(b: &[u8]) -> Vec<u8> {
     }
     let mut out = lines.join(&b'\n');
     replace_pattern(&mut out, b"date: 99/99/99", b"date: ##/##/##");
+    replace_pattern(&mut out, b"date  99/99/99", b"date  ##/##/##");
     replace_pattern(&mut out, b"time: 99:99:99", b"time: ##:##:##");
     replace_pattern(&mut out, b"99/99/99 99:99:99", b"##/##/## ##:##:##");
     out

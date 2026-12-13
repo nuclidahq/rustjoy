@@ -9,7 +9,8 @@ What is compared, per case:
 
 The only bytes that are masked before comparison are:
   * run-time values that differ between any two runs (CPU seconds at the end
-    of listing lines, the date and time in the banner)
+    of listing lines, the date and time in the banner, the date of the ACE
+    table in the ACER listing)
   * bytes 68..135 of the tape-label record of a binary (unformatted) PENDF
     tape. The Fortran fills these from uninitialised stack memory
     (equivalence of character(4)::tlabel(17) with real(kr)::rlabel(17)), so
@@ -35,7 +36,7 @@ import time
 
 TIME_RE = re.compile(rb"[ 0-9.-]{8}s$", re.M)
 TIME_FIELD = re.compile(rb"^ *-?\d+\.\d$")
-DATE_RE = re.compile(rb"(date: )\d\d/\d\d/\d\d")
+DATE_RE = re.compile(rb"(date: |date  )\d\d/\d\d/\d\d")
 CLOCK_RE = re.compile(rb"(time: )\d\d:\d\d:\d\d")
 TERM_DT_RE = re.compile(rb"\d\d/\d\d/\d\d \d\d:\d\d:\d\d")
 

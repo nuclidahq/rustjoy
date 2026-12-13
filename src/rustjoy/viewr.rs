@@ -17,27 +17,13 @@
 
 use crate::endf::Ctx;
 use crate::ffmt;
-use crate::fio::{Kind, ListInput, Val};
+use crate::fio::{geti, getr, Kind, ListInput, Val};
 use crate::fmath::{int, log10, nint, pow, powi};
 use crate::graph::Graph;
 
 const MMAX: usize = 20000;
 const MAXAA: usize = 500000;
 const MXC: usize = 80;
-
-fn geti(v: &Option<Val>, d: i32) -> i32 {
-    match v {
-        Some(Val::Int(i)) => *i,
-        _ => d,
-    }
-}
-
-fn getr(v: &Option<Val>, d: f64) -> f64 {
-    match v {
-        Some(Val::Real(x)) => *x,
-        _ => d,
-    }
-}
 
 /// A listing label of 40 characters: " name ....... ".
 fn lab(name: &str) -> String {

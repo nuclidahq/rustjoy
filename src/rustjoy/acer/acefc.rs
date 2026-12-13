@@ -4,23 +4,20 @@
 //! `acefp.rs`.
 
 use super::acecm::{fix, ilines, len_trim, mtname, ptitle, rows, vlines};
-use super::acedo::{write_ints, write_izaw};
-use super::{rd_a, rd_f, rd_i, wr_chars, Acer};
+use super::acefile::{read_header, read_xss_bin, read_xss_text, write_bin, write_header_text, AceId, FirstLine, ALL_INTS};
+use super::{rd_a, rd_f, Acer};
 use crate::endf::Ctx;
 use crate::farr::RV;
 use crate::ffmt;
-use crate::fio::{fatal_runtime, RecW};
+use crate::fio::fatal_runtime;
 use crate::fmath::{nint, sqrt};
 use crate::util::sigfig;
 
 /// The module variables of `acefc` (they keep their values from one ACER
 /// run to the next).
 pub struct Fc {
-    pub hz: String,
-    pub hd: String,
-    pub hm: String,
-    pub aw0: f64,
-    pub tz: f64,
+    /// the identification of the table
+    pub id: AceId,
     // nxs block
     pub len2: i32,
     pub izaid: i32,
@@ -80,12 +77,7 @@ pub struct Fc {
 impl Fc {
     pub fn new() -> Fc {
         Fc {
-            // an unset module variable: gfortran gives zero bytes
-            hz: "\0".repeat(13),
-            hd: "\0".repeat(10),
-            hm: "\0".repeat(10),
-            aw0: 0.0,
-            tz: 0.0,
+            id: AceId::new('\0'),
             len2: 0,
             izaid: 0,
             nes: 0,
@@ -301,110 +293,35 @@ impl Acer {
         awn: &mut [f64; 16],
         mcnpx: i32,
     ) {
-        let mut izo = [0i32; 16];
-        let mut awo = [0f64; 16];
-        let mut hko = " ".repeat(70);
-        let n_hz = if mcnpx == 0 { 10 } else { 13 };
-
-        //--read type 1 ace format file
+        //--read type 1 or type 2 ace format file
         c.openz(nin, 0);
+        let mut ints = self.fc.ints();
+        let head = read_header(c, nin, itype, mcnpx, FirstLine::Standard, &mut self.fc.id, &mut ints, &ALL_INTS);
+        self.fc.set_ints(&ints);
         if itype == 1 {
-            let r = c.io.read_line(nin);
-            let f = &mut self.fc;
-            let mut hz = fix(&f.hz, 13).into_bytes();
-            hz[..n_hz].copy_from_slice(rd_a(&r, 0, n_hz).as_bytes());
-            f.hz = String::from_utf8_lossy(&hz).into_owned();
-            f.aw0 = rd_f(&r, n_hz, 12, 6);
-            f.tz = rd_f(&r, n_hz + 13, 11, 4);
-            f.hd = rd_a(&r, n_hz + 25, 10);
-            let r = c.io.read_line(nin);
-            hko = rd_a(&r, 0, 70);
-            self.fc.hm = rd_a(&r, 70, 10);
-            for k in 0..4 {
-                let r = c.io.read_line(nin);
-                for m in 0..4 {
-                    izo[4 * k + m] = rd_i(&r, 18 * m, 7);
-                    awo[4 * k + m] = rd_f(&r, 18 * m + 7, 11, 0);
-                }
-            }
-            let mut v = Vec::with_capacity(48);
-            for _ in 0..6 {
-                let r = c.io.read_line(nin);
-                for m in 0..8 {
-                    v.push(rd_i(&r, 9 * m, 9));
-                }
-            }
-            self.fc.set_ints(&v);
-            let n = (self.fc.len2 + 3) / 4;
-            let mut l = 0;
-            for _ in 1..=n {
-                let r = c.io.read_line(nin);
-                for j in 1..=4 {
-                    xss[l + j] = rd_f(&r, 20 * (j - 1) as usize, 20, 0);
-                }
-                l += 4;
-            }
+            read_xss_text(c, nin, self.fc.len2, false, xss);
             c.closz(nin);
-            let pos = if mcnpx > 0 { 10 } else { 9 };
-            let ch = self.fc.hz.as_bytes()[pos];
-            let (izai, awi) = particle(c, ch, mcnpx);
-            self.fc.izai = izai;
-            self.fc.awi = awi;
-
-        //--read type 2 ace format file
         } else if itype == 2 {
-            let rec = c.io.read_rec(nin);
-            let mut p = 0usize;
-            let mut take = |n: usize| -> &[u8] {
-                if p + n > rec.len() {
-                    fatal_runtime("Fortran runtime error: I/O past end of record on unformatted file");
-                }
-                let s = &rec[p..p + n];
-                p += n;
-                s
-            };
-            let f = &mut self.fc;
-            let mut hz = fix(&f.hz, 13).into_bytes();
-            hz[..n_hz].copy_from_slice(take(n_hz));
-            f.hz = String::from_utf8_lossy(&hz).into_owned();
-            f.aw0 = f64::from_le_bytes(take(8).try_into().unwrap());
-            f.tz = f64::from_le_bytes(take(8).try_into().unwrap());
-            f.hd = String::from_utf8_lossy(take(10)).into_owned();
-            hko = String::from_utf8_lossy(take(70)).into_owned();
-            f.hm = String::from_utf8_lossy(take(10)).into_owned();
-            for i in 0..16 {
-                izo[i] = i32::from_le_bytes(take(4).try_into().unwrap());
-                awo[i] = f64::from_le_bytes(take(8).try_into().unwrap());
-            }
-            let v: Vec<i32> = (0..48).map(|_| i32::from_le_bytes(take(4).try_into().unwrap())).collect();
-            f.set_ints(&v);
-            let (len2, ner) = (f.len2, f.ner);
+            let (len2, ner) = (self.fc.len2, self.fc.ner);
             if ner == 0 {
                 // (len2+ner-1)/ner: an integer division by zero
                 fatal_runtime(
                     "\nProgram received signal SIGFPE: Floating-point exception - erroneous arithmetic operation.",
                 );
             }
-            let n = (len2 + ner - 1) / ner;
-            let mut l = 0;
-            for _ in 1..=n {
-                let mut max = len2 - l;
-                if max > ner {
-                    max = ner;
-                }
-                let rec = c.io.read_rec(nin);
-                if rec.len() < 8 * max.max(0) as usize {
-                    fatal_runtime("Fortran runtime error: I/O past end of record on unformatted file");
-                }
-                for j in 1..=max {
-                    let o = 8 * (j - 1) as usize;
-                    xss[l + j] = f64::from_le_bytes(rec[o..o + 8].try_into().unwrap());
-                }
-                l += max;
-            }
+            read_xss_bin(c, nin, (len2 + ner - 1) / ner, len2, ner, xss);
             c.closz(-nin);
-            let pos = if mcnpx > 0 { 7 } else { 9 };
-            let ch = self.fc.hz.as_bytes()[pos];
+        }
+        // the particle character of the zaid (the Fortran reads it from
+        // a different place in a type 2 MCNPX file)
+        let pos = match (itype, mcnpx > 0) {
+            (1, true) => Some(10),
+            (2, true) => Some(7),
+            (1 | 2, false) => Some(9),
+            _ => None,
+        };
+        if let Some(pos) = pos {
+            let ch = self.fc.id.hz.as_bytes()[pos];
             let (izai, awi) = particle(c, ch, mcnpx);
             self.fc.izai = izai;
             self.fc.awi = awi;
@@ -412,7 +329,7 @@ impl Acer {
 
         //--adjust zaid
         let f = &mut self.fc;
-        let hz = fix(&f.hz, 13);
+        let hz = fix(&f.id.hz, 13);
         let (mut zaid, ht);
         if mcnpx > 0 {
             zaid = rd_f(hz.as_bytes(), 0, 10, 0);
@@ -430,7 +347,7 @@ impl Acer {
         if suff >= 0.0 && htb[0] != b't' {
             let iza = (zaid + 0.001) as i32;
             zaid = iza as f64 + suff;
-            f.hz = if mcnpx > 0 {
+            f.id.hz = if mcnpx > 0 {
                 fix(&format!("{}{}", ffmt::f(zaid, 10, 3), ht), 13)
             } else {
                 fix(&format!("{}{}", ffmt::f(zaid, 9, 2), &ht[..1]), 13)
@@ -438,15 +355,7 @@ impl Acer {
         }
 
         //--adjust comment and (iz,aw) list
-        if len_trim(&self.hk) == 0 {
-            self.hk = hko;
-        }
-        if nxtra != 0 {
-            for i in 1..=nxtra as usize {
-                izn[i - 1] = izo[i - 1];
-                awn[i - 1] = awo[i - 1];
-            }
-        }
+        head.adjust(&mut self.hk, nxtra.clamp(0, 16) as usize, izn, awn);
 
         //--print, plot, and/or write the file.
         //--check consistency for c files.
@@ -485,24 +394,13 @@ impl Acer {
         mcnpx: i32,
     ) {
         let nout = nace;
-        let n_hz = if mcnpx == 0 { 10 } else { 13 };
         let (mut lrec, mut nern, irec1) = (0, 0, 1);
 
         //--write type-1 header block
         if itype == 1 {
             c.openz(nout, 1);
             let f = &self.fc;
-            let l1 = format!(
-                "{}{} {} {}",
-                &fix(&f.hz, 13)[..n_hz],
-                ffmt::f(f.aw0, 12, 6),
-                ffmt::e1p(f.tz, 11, 4),
-                fix(&f.hd, 10)
-            );
-            c.io.write_line(nout, &l1);
-            c.io.write_line(nout, &format!("{}{}", fix(hk, 70), fix(&f.hm, 10)));
-            write_izaw(c, nout, izn, awn);
-            write_ints(c, nout, &f.ints());
+            write_header_text(c, nout, &f.id, mcnpx, hk, izn, awn, &f.ints());
 
             //--write data in memory
             self.change(c, xss, nout);
@@ -514,37 +412,9 @@ impl Acer {
         } else if itype == 2 {
             c.openz(-nout, 1);
             let f = &self.fc;
-            let mut r = RecW::new();
-            wr_chars(&mut r, &fix(&f.hz, 13)[..n_hz]);
-            r.r(f.aw0).r(f.tz);
-            wr_chars(&mut r, &fix(&f.hd, 10));
-            wr_chars(&mut r, &fix(hk, 70));
-            wr_chars(&mut r, &fix(&f.hm, 10));
-            for i in 0..16 {
-                r.i(izn[i]).r(awn[i]);
-            }
-            for v in f.ints() {
-                r.i(v);
-            }
-            c.io.write_rec(nout, r);
-            let ner = f.ner;
-            let mut ll = 0;
-            let mut nn = f.len2;
-            while nn > 0 {
-                let mut n = nn;
-                if n > ner {
-                    n = ner;
-                }
-                let mut r = RecW::new();
-                for i in 1..=n {
-                    r.r(xss[ll + i]);
-                }
-                c.io.write_rec(nout, r);
-                ll += n;
-                nn -= n;
-            }
-            lrec = ner * f.nbw;
-            nern = ner;
+            write_bin(c, nout, &f.id, mcnpx, hk, izn, awn, &f.ints(), f.len2, f.ner, xss);
+            lrec = f.ner * f.nbw;
+            nern = f.ner;
             c.closz(-nout);
         }
 
@@ -554,15 +424,15 @@ impl Acer {
         let route = if mcnpx == 0 { " filename route" } else { " file route" };
         let mut s = format!(
             "{}{}{}{}{} {}{}{}{}",
-            &fix(&f.hz, 13)[..n_hz],
-            ffmt::f(f.aw0, 12, 6),
+            f.id.hz_field(mcnpx),
+            ffmt::f(f.id.aw0, 12, 6),
             route,
             ffmt::i(itype, 2),
             ffmt::i(irec1, 4),
             ffmt::i(f.len2, 8),
             ffmt::i(lrec, 6),
             ffmt::i(nern, 6),
-            ffmt::e1p(f.tz, 10, 3)
+            ffmt::e1p(f.id.tz, 10, 3)
         );
         if f.iurpt > 0 {
             s.push_str(" ptable");
@@ -1129,6 +999,15 @@ impl Acer {
 
 /// `consis`: basic consistency checks on the ACE file in memory (it can
 /// also fix the energy distributions in `xss`).
+/// A photon production reaction in the sum check of `consis`.
+enum Prod {
+    /// MF13 (a cross section): the locator of its first energy index
+    Yield13(i32),
+    /// a multiplicity: its locators and the (locator, first energy
+    /// index, number of energies) of each reaction it multiplies
+    Multiplicity { loct: i32, loc1: i32, parts: Vec<(i32, i32, i32)> },
+}
+
 pub fn consis(c: &mut Ctx, f: &Fc, xss: &mut RV) {
     let elow = 1.0e-11f64;
     let oneup = 1.0001e0f64;
@@ -1137,7 +1016,7 @@ pub fn consis(c: &mut Ctx, f: &Fc, xss: &mut RV) {
     let one = 1.0f64;
     let iverf = c.iverf;
     let izai = f.izai;
-    let (aw0, awi) = (f.aw0, f.awi);
+    let (aw0, awi) = (f.id.aw0, f.awi);
     let (esz, nes, ntr, nr, mtr, lqr, tyr, lsig, sig, land, and, ldlw, dlw) =
         (f.esz, f.nes, f.ntr, f.nr, f.mtr, f.lqr, f.tyr, f.lsig, f.sig, f.land, f.and, f.ldlw, f.dlw);
     let x = |xss: &RV, k: i32| nint(xss[k]);
@@ -1664,28 +1543,44 @@ pub fn consis(c: &mut Ctx, f: &Fc, xss: &mut RV) {
     if ntrp != 0 {
         //--total photon production cross section
         c.io.so("\n check photon production sum");
+        // the reactions that each photon production reaction multiplies
+        // do not change with the energy: find them once
+        let prod: Vec<Prod> = (1..=ntrp)
+            .map(|i| {
+                let loct = nint(xss[i - 1 + lsigp] + sigp as f64 - 1.0);
+                let loc1 = nint(xss[i - 1 + ldlwp] + dlwp as f64 - 1.0);
+                if x(xss, loct) == 13 {
+                    return Prod::Yield13(loct + 1);
+                }
+                let loct = loct + 1;
+                let mtmult = x(xss, loct);
+                let parts = (1..=ntr)
+                    .filter(|&ii| {
+                        let mi = x(xss, mtr + ii - 1);
+                        mtmult == mi || (mtmult == 18 && (mi == 19 || mi == 20 || mi == 21 || mi == 38))
+                    })
+                    .map(|ii| {
+                        let k = nint(xss[lsig + ii - 1] + sig as f64 - 1.0);
+                        (k, x(xss, k), x(xss, k + 1))
+                    })
+                    .collect();
+                Prod::Multiplicity { loct, loc1, parts }
+            })
+            .collect();
         for ie in 1..=nes {
             let e = xss[esz + ie - 1];
             let mut gsum = 0.0;
-            for i in 1..=ntrp {
-                let mut loct = nint(xss[i - 1 + lsigp] + sigp as f64 - 1.0);
-                let loc1 = nint(xss[i - 1 + ldlwp] + dlwp as f64 - 1.0);
-                let mftype = x(xss, loct);
-                if mftype == 13 {
-                    loct += 1;
-                    let j = ie - x(xss, loct) + 1;
-                    if j >= 1 && j <= x(xss, loct + 1) {
-                        gsum += xss[loct + 1 + j];
+            for p in &prod {
+                match p {
+                    Prod::Yield13(loct) => {
+                        let loct = *loct;
+                        let j = ie - x(xss, loct) + 1;
+                        if j >= 1 && j <= x(xss, loct + 1) {
+                            gsum += xss[loct + 1 + j];
+                        }
                     }
-                } else {
-                    loct += 1;
-                    let mtmult = x(xss, loct);
-                    for ii in 1..=ntr {
-                        let mi = x(xss, mtr + ii - 1);
-                        if mtmult == mi || (mtmult == 18 && (mi == 19 || mi == 20 || mi == 21 || mi == 38)) {
-                            let k = nint(xss[lsig + ii - 1] + sig as f64 - 1.0);
-                            let iaa = x(xss, k);
-                            let naa = x(xss, k + 1);
+                    Prod::Multiplicity { loct, loc1, parts } => {
+                        for &(k, iaa, naa) in parts {
                             if ie >= iaa && ie < iaa + naa {
                                 let mut locv = loct + 1;
                                 let locc = locv;
@@ -2081,11 +1976,11 @@ impl Acer {
             let blank = "*                     *";
             let star = "***********************";
             let lines = vec![
-                format!("{}{}zaid {}", "\n".repeat(8), sp(38), fix(&f.hz, 13)),
-                format!("{}awr{}", sp(39), ffmt::f(f.aw0, 10, 3)),
-                format!("{}temp{}", sp(38), ffmt::e1p(f.tz, 10, 2)),
-                format!("{}date{}", sp(38), fix(&f.hd, 10)),
-                format!("{}mat{}", sp(39), fix(&f.hm, 10)),
+                format!("{}{}zaid {}", "\n".repeat(8), sp(38), fix(&f.id.hz, 13)),
+                format!("{}awr{}", sp(39), ffmt::f(f.id.aw0, 10, 3)),
+                format!("{}temp{}", sp(38), ffmt::e1p(f.id.tz, 10, 2)),
+                format!("{}date{}", sp(38), fix(&f.id.hd, 10)),
+                format!("{}mat{}", sp(39), fix(&f.id.hm, 10)),
                 format!("      {}", star),
                 bx(blank, 9, "len2", f.len2),
                 bx("*        fast         *", 10, "nes", f.nes),
@@ -3163,7 +3058,7 @@ fn aceppp(c: &mut Ctx, f: &Fc, xss: &RV) {
                         let mut loct = nint(xss[j - 1 + lsigp] + sigp as f64 - 1.0);
                         let je = x(loct + 1);
                         let nje = x(loct + 2);
-                        if je <= ie && je + nje - 1 >= ie {
+                        if je <= ie && je + nje > ie {
                             loct = loct + 3 + ie - je;
                             s.push_str(&ffmt::e1p(xss[loct], 15, 6));
                         } else {

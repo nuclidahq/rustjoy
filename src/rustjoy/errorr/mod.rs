@@ -16,7 +16,7 @@
 use crate::endf::{rd_i, Ctx};
 use crate::farr::{unpack_text, IV, R3, RM, RV};
 use crate::ffmt;
-use crate::fio::{Kind, Val};
+use crate::fio::{geti, getr, Kind};
 use crate::fmath::{nint, sqrt};
 use crate::samm::Samm;
 use crate::util::physics::{AMASSN, AMU, EV, HBAR};
@@ -41,22 +41,6 @@ mod mf3435;
 mod mf32;
 mod resfun;
 mod rpxsamm;
-
-fn geti(v: &Option<Val>, d: i32) -> i32 {
-    match v {
-        Some(Val::Int(i)) => *i,
-        Some(Val::Real(x)) => *x as i32,
-        _ => d,
-    }
-}
-
-fn getr(v: &Option<Val>, d: f64) -> f64 {
-    match v {
-        Some(Val::Real(x)) => *x,
-        Some(Val::Int(i)) => *i as f64,
-        _ => d,
-    }
-}
 
 /// Module variables of `errorm`.
 pub struct Errorr {

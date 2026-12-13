@@ -23,6 +23,7 @@
 pub mod acecm;
 mod acedo;
 mod acefc;
+mod acefile;
 mod acefe;
 mod acefp;
 mod acelo;
@@ -32,33 +33,8 @@ mod aceth;
 
 use crate::endf::Ctx;
 use crate::ffmt;
-use crate::fio::{fatal_runtime, Kind, RecW, Val};
+use crate::fio::{fatal_runtime, getc, geti, getr, Kind, RecW};
 use crate::fmath::nint;
-
-fn geti(v: &Option<Val>, d: i32) -> i32 {
-    match v {
-        Some(Val::Int(i)) => *i,
-        Some(Val::Real(x)) => *x as i32,
-        _ => d,
-    }
-}
-
-fn getr(v: &Option<Val>, d: f64) -> f64 {
-    match v {
-        Some(Val::Real(x)) => *x,
-        Some(Val::Int(i)) => *i as f64,
-        _ => d,
-    }
-}
-
-/// A list-directed character value (`n` characters) read into a variable
-/// that had the value `d`.
-fn getc(v: &Option<Val>, d: &str, n: usize) -> String {
-    match v {
-        Some(Val::Char(s)) => acecm::fix(s, n),
-        _ => acecm::fix(d, n),
-    }
-}
 
 /// `Aw` input of bytes [start, start+w) of a record.
 pub(crate) fn rd_a(rec: &[u8], start: usize, w: usize) -> String {
@@ -150,7 +126,7 @@ impl Acer {
             iopt = -iopt;
         }
         let v = c.io.input.read(&[Kind::Char(70)]);
-        self.hk = getc(&v[0], &self.hk, 70);
+        self.hk = getc(&v[0], 70, &self.hk);
         let mut izn = [0i32; 16];
         let mut awn = [0f64; 16];
         if nxtra > 0 {
@@ -259,7 +235,7 @@ impl Acer {
             let v = c.io.input.read(&[Kind::Int, Kind::Real, Kind::Char(6), Kind::Int]);
             matd = geti(&v[0], 0);
             tempd = getr(&v[1], 300.0);
-            let tscr = getc(&v[2], " ", 6);
+            let tscr = getc(&v[2], 6, "      ");
             let mut nza = geti(&v[3], 3);
             let nch = acecm::len_trim(&tscr);
             let mut tname = "      ".to_string();
@@ -346,7 +322,6 @@ impl Acer {
         } else if !(7..=8).contains(&iopt) {
             c.error("acer", "illegal iopt.", " ");
         }
-        let _ = (tempd, matd, nendf, ngend);
 
         //--allocate xss array
         let mut xss = acecm::new_xss();
@@ -361,7 +336,7 @@ impl Acer {
             2 => {
                 let t = &therm;
                 self.acesix(
-                    c, &mut xss, npend, nace, ndir, matd, tempd, &t.tname.clone(), suff, &izn, &awn, t.mti, t.nbint,
+                    c, &mut xss, npend, nace, ndir, matd, tempd, &t.tname, suff, &izn, &awn, t.mti, t.nbint,
                     t.mte, t.ielas, t.nmix, t.emax, t.iwt, iprint, mcnpx,
                 )
             }
@@ -421,7 +396,6 @@ impl Acer {
                 }
             }
         }
-        let _ = (&fast, &therm);
 
         //--acer is finished.
         let time = c.timer();
@@ -431,7 +405,6 @@ impl Acer {
 
 /// The fast data input (cards 6 and 7).
 #[derive(Default)]
-#[allow(dead_code)]
 struct FastIn {
     newfor: i32,
     iopp: i32,

@@ -19,7 +19,7 @@
 use crate::endf::Ctx;
 use crate::farr::{RV, F};
 use crate::ffmt;
-use crate::fio::{Kind, Val};
+use crate::fio::{geti, getr, Kind, Val};
 use crate::fmath::{exp, int, log, log10, nint, pow, powi};
 use crate::viewr::ascalv;
 
@@ -31,22 +31,6 @@ const SLACK: usize = 20000;
 const ZERO: f64 = 0.0;
 const TEN: f64 = 10.0;
 const BIG_Z: f64 = 1.0e10;
-
-fn geti(v: &Option<Val>, d: i32) -> i32 {
-    match v {
-        Some(Val::Int(i)) => *i,
-        Some(Val::Real(x)) => *x as i32,
-        _ => d,
-    }
-}
-
-fn getr(v: &Option<Val>, d: f64) -> f64 {
-    match v {
-        Some(Val::Real(x)) => *x,
-        Some(Val::Int(i)) => *i as f64,
-        _ => d,
-    }
-}
 
 /// A `character(60)` value read list-directed into `text=' '`. The
 /// Fortran then keeps `text(1:n)` up to the last non-blank character, so

@@ -16,7 +16,7 @@
 use crate::endf::Ctx;
 use crate::farr::{R3, RM, RV};
 use crate::ffmt;
-use crate::fio::{fatal_runtime, Kind, RecW, Val};
+use crate::fio::{fatal_runtime, geti, getr, Kind, RecW};
 use crate::fmath::{atan, cos, exp, int, log, nint, pow, powc, sin, sqrt};
 use crate::util::physics::{AMASSN, AMU, EV, HBAR, PI};
 use crate::util::sigfig;
@@ -30,22 +30,6 @@ const MAXSCR: i32 = 20000;
 const SLACK: usize = 20000;
 /// Room for more sections than the Fortran arrays (20) hold.
 const NSECT: usize = 200;
-
-fn geti(v: &Option<Val>, d: i32) -> i32 {
-    match v {
-        Some(Val::Int(i)) => *i,
-        Some(Val::Real(x)) => *x as i32,
-        _ => d,
-    }
-}
-
-fn getr(v: &Option<Val>, d: f64) -> f64 {
-    match v {
-        Some(Val::Real(x)) => *x,
-        Some(Val::Int(i)) => *i as f64,
-        _ => d,
-    }
-}
 
 /// Format `(head,1p,e11.3,10e11.3/(16x,10e11.3))` for a value and a list.
 fn list10(head: &str, t: f64, v: &[f64]) -> String {

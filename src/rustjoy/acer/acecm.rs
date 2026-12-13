@@ -245,7 +245,7 @@ pub fn newsuff(c: &mut Ctx, mcnpx: i32, suff: f64, hz: &mut String) {
     if lenhz < indx {
         let idiff = indx - lenhz;
         let mut i = indx;
-        while i >= indx - lenhz + 1 {
+        while i > indx - lenhz {
             b[(i - 1) as usize] = b[(i - idiff - 1) as usize];
             i -= 1;
         }
@@ -287,11 +287,7 @@ impl Acer {
     pub fn typen(&mut self, c: &mut Ctx, xss: &RV, l: i32, nout: i32, iflag: i32) {
         let t = &mut self.typen;
         if iflag == 3 && nout > 1 && t.i < 4 {
-            let mut s = String::new();
-            for j in 1..=t.i {
-                s.push_str(&t.hl[(j - 1) as usize]);
-            }
-            c.io.write_line(nout, &s);
+            c.io.write_line(nout, &t.hl[..t.i.max(0) as usize].concat());
         } else {
             // mod(l-1,4): the sign of l-1, as Rust %
             t.i = (l - 1) % 4 + 1;
@@ -309,8 +305,7 @@ impl Acer {
                 t.hl[k] = ffmt::e1p(xss[l], 20, 11);
             }
             if t.i == 4 {
-                let s = format!("{}{}{}{}", t.hl[0], t.hl[1], t.hl[2], t.hl[3]);
-                c.io.write_line(nout, &s);
+                c.io.write_line(nout, &t.hl.concat());
             }
         }
     }
@@ -540,9 +535,11 @@ pub fn ptleg2(c: &mut Ctx, a: &mut crate::farr::F) {
     let tol2 = 0.002e0f64;
     let pmin = 1.0e-10f64;
     let zero = 0.0f64;
-    let mut aco = vec![0.0f64; MAXANG + 1];
-    let mut cprob = vec![0.0f64; MAXANG + 1];
-    let mut cumm = vec![0.0f64; MAXANG + 1];
+    // the angles, probabilities and cumulative sums (from index 1): the
+    // first pass adds one point at a time; the thinning only rewrites them
+    let mut aco = vec![0.0f64];
+    let mut cprob = vec![0.0f64];
+    let mut cumm = vec![0.0f64];
     let mut x = [0.0f64; IMAX as usize + 1];
     let mut y = [0.0f64; IMAX as usize + 1];
     let mut p = [0.0f64; IPMAX as usize + 1];
@@ -576,7 +573,6 @@ pub fn ptleg2(c: &mut Ctx, a: &mut crate::farr::F) {
     //--use adaptive reconstruction of the angular distribution
     let mut negs = 0;
     let mut ii: usize = 0;
-    cumm[1] = 0.0;
     let mut i: i32 = 2;
     x[2] = -1.0;
     y[2] = eval(x[2], &mut p);
@@ -621,15 +617,13 @@ pub fn ptleg2(c: &mut Ctx, a: &mut crate::farr::F) {
             if ii > MAXANG {
                 c.error("ptleg2", "too many angles", " ");
             }
-            aco[ii] = x[iu];
+            aco.push(x[iu]);
             if y[iu] < pmin {
                 y[iu] = pmin;
                 negs += 1;
             }
-            cprob[ii] = y[iu];
-            if ii > 1 {
-                cumm[ii] = cumm[ii - 1] + half * (x[iu] - xl) * (y[iu] + yl);
-            }
+            cprob.push(y[iu]);
+            cumm.push(if ii > 1 { cumm[ii - 1] + half * (x[iu] - xl) * (y[iu] + yl) } else { 0.0 });
             xl = x[iu];
             yl = y[iu];
             i -= 1;
@@ -845,12 +839,7 @@ pub fn bachaa(c: &mut Ctx, iza1i: i32, iza2: i32, izat: i32, e: f64, ep: f64) ->
         if ep != 0.0 {
             fact = fact / sqrt(ep);
         }
-        if fact < 1.0 {
-            fact = 1.0;
-        }
-        if fact > 4.0 {
-            fact = 4.0;
-        }
+        fact = fact.clamp(1.0, 4.0);
         bb = bb * sqrt(e / (2.0 * emc2)) * fact;
     }
     bb

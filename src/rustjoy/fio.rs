@@ -425,6 +425,36 @@ impl Val {
     }
 }
 
+/// The value of a list-directed integer item: `d` (the value the
+/// variable had) when the input gives none.
+pub fn geti(v: &Option<Val>, d: i32) -> i32 {
+    match v {
+        Some(Val::Int(i)) => *i,
+        Some(Val::Real(x)) => *x as i32,
+        _ => d,
+    }
+}
+
+/// The value of a list-directed real item: `d` (the value the variable
+/// had) when the input gives none.
+pub fn getr(v: &Option<Val>, d: f64) -> f64 {
+    match v {
+        Some(Val::Real(x)) => *x,
+        Some(Val::Int(i)) => *i as f64,
+        _ => d,
+    }
+}
+
+/// The value of a list-directed character item: the first `n`
+/// characters, blank padded to `n`; `d` (the value the variable had)
+/// when the input gives none.
+pub fn getc(v: &Option<Val>, n: usize, d: &str) -> String {
+    match v {
+        Some(Val::Char(s)) => format!("{:<n$}", s.chars().take(n).collect::<String>()),
+        _ => d.to_string(),
+    }
+}
+
 /// gfortran list-directed (`read(nsysi,*)`) input.
 pub struct ListInput {
     lines: Vec<Vec<u8>>,

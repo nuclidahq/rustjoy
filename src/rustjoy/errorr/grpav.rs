@@ -7,7 +7,7 @@ use super::{Errorr, SLACK};
 use crate::endf::Ctx;
 use crate::farr::{RV};
 use crate::ffmt;
-use crate::fio::{Kind, Val};
+use crate::fio::{getr, Kind};
 use crate::fmath::{exp, pow, powc, sqrt};
 use crate::groupr_tables::{W_W1, W_W2, W_W8};
 use crate::util::physics::BK;
@@ -25,14 +25,6 @@ const W9: [f64; 102] = [
     1.23e-2, 1.35e7, 2.64e-2, 1.4e7, 1.14e-1, 1.41e7, 1.14e-1, 1.42e7, 1.01e-1, 1.43e7, 6.5e-2, 1.46e7, 1.49e-2,
     1.5e7, 4.0e-3, 1.6e7, 1.54e-3, 1.7e7, 0.85e-3,
 ];
-
-fn getr(v: &Option<Val>, d: f64) -> f64 {
-    match v {
-        Some(Val::Real(x)) => *x,
-        Some(Val::Int(i)) => *i as f64,
-        _ => d,
-    }
-}
 
 fn table(w: &[f64]) -> RV {
     let mut r = RV::new(w.len() + 8);

@@ -1492,7 +1492,7 @@ impl Acer {
             if mt == 38 {
                 iflag = 1;
             }
-            if mt >= 50 && mt < 91 && izai == 1 {
+            if (50..91).contains(&mt) && izai == 1 {
                 iflag = 1;
             }
             if mt > 207 && mt < 600 {
@@ -2414,7 +2414,7 @@ impl Acer {
         let f = &self.fc;
         let (ntrp, mtrp, ldlwp, dlwp, lsigp, sigp) = (f.ntrp, f.mtrp, f.ldlwp, f.dlwp, f.lsigp, f.sigp);
         let (izai, aw0, awi, nes, esz, ntr, mtr, lsig, sig) =
-            (f.izai, f.aw0, f.awi, f.nes, f.esz, f.ntr, f.mtr, f.lsig, f.sig);
+            (f.izai, f.id.aw0, f.awi, f.nes, f.esz, f.ntr, f.mtr, f.lsig, f.sig);
         let x = |k: i32| nint(xss[k]);
         let (mut major, mut minor) = (0, 0);
         let ht = hkt(hk);

@@ -332,6 +332,8 @@ notes record what each step found.
   record head and the count, then `(4z17)` of the values) and
   `acer_listing.txt` (the listing so far). The patched NJOY2016 for the
   check writes the same `acer_scratch.txt` after `atend(mscr)`.
+  (The `not_yet` stop went with step 7, and the `RUSTJOY_ACER_SCRATCH`
+  check hook was removed in the final review.)
 * Fortran reads out of bounds that are given a value here: `acum(0)`
   in `ptleg` is 0; `p(0)` in `pttab` is 0; `chekit` called from
   `pttab` gets `nw=0` and stops with its error. `tbmu` starts at 0.

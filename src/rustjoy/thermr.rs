@@ -14,7 +14,7 @@
 use crate::endf::Ctx;
 use crate::farr::RV;
 use crate::ffmt;
-use crate::fio::{Kind, Val};
+use crate::fio::{geti, getr, Kind};
 use crate::fmath::{cos, exp, int, log, nint, sin, sqrt};
 use crate::mathm::legndr;
 use crate::util::physics::{AMASSN, AMU, BK, EV, HBAR, PI};
@@ -25,22 +25,6 @@ const NWSCR: i32 = 500000;
 /// Extra words past the Fortran array sizes, so that writes the Fortran
 /// does past an array end (without checking) do not stop the port first.
 const SLACK: usize = 4096;
-
-fn geti(v: &Option<Val>, d: i32) -> i32 {
-    match v {
-        Some(Val::Int(i)) => *i,
-        Some(Val::Real(x)) => *x as i32,
-        _ => d,
-    }
-}
-
-fn getr(v: &Option<Val>, d: f64) -> f64 {
-    match v {
-        Some(Val::Real(x)) => *x,
-        Some(Val::Int(i)) => *i as f64,
-        _ => d,
-    }
-}
 
 /// THERMR module variables (and the `save`d locals of sigcoh and calcem).
 pub struct Thermr {

@@ -8,9 +8,6 @@
 //! fields of `Fe` (and of `Fc` for the ones that the other parts use
 //! too). They keep their values from one ACER run to the next.
 
-// the Fortran initial values are kept, also where they are not read
-#![allow(unused_assignments)]
-
 use super::acefc::Fc;
 use super::Acer;
 use crate::endf::Ctx;
@@ -185,15 +182,6 @@ impl Fe {
 }
 
 /// `write(nsyso,...)` of a message line of the ENDF stage.
-fn so(c: &mut Ctx, s: &str) {
-    c.io.so(s);
-}
-
-/// `(1p,e12.5)` and friends.
-fn e1p(x: f64, w: usize, d: usize) -> String {
-    ffmt::e1p(x, w, d)
-}
-
 impl Acer {
     /// `acetop`: the fast data.
     #[allow(clippy::too_many_arguments)]
@@ -278,7 +266,7 @@ impl Acer {
         } else {
             c.iverf = 6;
         }
-        so(c, &format!("\n using endf-{} format", ffmt::i(c.iverf, 1)));
+        c.io.so(&format!("\n using endf-{} format", ffmt::i(c.iverf, 1)));
         c.contio(nendf, 0, 0, &mut b.at(1), &mut nb, &mut nw);
         fe.lrel = c.l1h;
         fe.nver = c.n2h;
@@ -319,12 +307,6 @@ impl Acer {
         //--terminate the scratch file
         c.amend(mscr, 0);
         c.atend(mscr, 0);
-        if std::env::var_os("RUSTJOY_ACER_SCRATCH").is_some() {
-            dump_scratch(c, mscr);
-            // and the listing so far, to compare with the start of the
-            // Fortran listing
-            let _ = std::fs::write("acer_listing.txt", &c.io.out);
-        }
 
         //--load ace data into memory.
         self.acelod(c, xss, mscr, suff, matd, tempd, newfor, mcnpx, ismooth, izaoption);
@@ -348,62 +330,6 @@ impl Acer {
         c.closz(ngend);
         c.closz(mscr);
     }
-}
-
-/// Write the scratch tape `mscr` to `acer_scratch.txt` in the working
-/// directory, in the same form as the dump of the patched Fortran used
-/// for the checks (text: the lines; binary: `(6i8)` of the record head
-/// and the count, then `(4z17)` of the values).
-fn dump_scratch(c: &mut Ctx, mscr: i32) {
-    let nun = mscr.abs();
-    c.io.rewind(nun);
-    let mut out = String::new();
-    if mscr > 0 {
-        while !c.io.line_eof(nun) {
-            let r = c.io.read_line(nun);
-            let s = String::from_utf8_lossy(&r).into_owned();
-            out.push_str(s.trim_end());
-            out.push('\n');
-        }
-    } else {
-        while !c.io.rec_eof(nun) {
-            let r = c.io.read_rec(nun);
-            let gi = |k: usize| i32::from_le_bytes(r[4 * k..4 * k + 4].try_into().unwrap());
-            if r.len() < 20 {
-                out.push_str("bad record\n");
-                break;
-            }
-            let (m, f, t, nb, nw) = (gi(0), gi(1), gi(2), gi(3), gi(4));
-            let have = ((r.len() - 20) / 8) as i32;
-            let k = if have >= nw {
-                nw
-            } else if have >= 6 {
-                6
-            } else {
-                out.push_str("bad record\n");
-                break;
-            };
-            for v in [m, f, t, nb, nw, k] {
-                out.push_str(&ffmt::i(v, 8));
-            }
-            out.push('\n');
-            if f != 0 || t != 0 || k != 17 {
-                let vals: Vec<u64> =
-                    (0..k as usize).map(|i| u64::from_le_bytes(r[20 + 8 * i..28 + 8 * i].try_into().unwrap())).collect();
-                if vals.is_empty() {
-                    out.push('\n');
-                }
-                for ch in vals.chunks(4) {
-                    for v in ch {
-                        out.push_str(&format!("{:>17X}", v));
-                    }
-                    out.push('\n');
-                }
-            }
-        }
-    }
-    c.io.rewind(nun);
-    let _ = std::fs::write("acer_scratch.txt", out);
 }
 
 impl Fe {
@@ -433,7 +359,8 @@ impl Fe {
         let (mut nb, mut nw) = (0i32, 0i32);
         let (mut nbt, mut nwt) = (0i32, 0i32);
         let mut b = RV::new(350 + SLACK);
-        let (mut e, mut enext, mut y) = (0.0f64, 0.0f64, 0.0f64);
+        let (mut enext, mut y) = (0.0f64, 0.0f64);
+        let mut e: f64;
         let mut idis = 0i32;
 
         *nethr = 300;
@@ -487,7 +414,7 @@ impl Fe {
                 let nlib = nint(scr[17]);
                 fc.izai = nlib / 10;
                 if fc.izai != 1 {
-                    so(c, &format!("\n charged incident particle:{}", ffmt::i(fc.izai, 6)));
+                    c.io.so(&format!("\n charged incident particle:{}", ffmt::i(fc.izai, 6)));
                 }
             }
             c.hdatio(npend, 0, 0, &mut scr.at(jscr), &mut nb, &mut nw);
@@ -586,7 +513,7 @@ impl Fe {
                     if mfd == 12 && iopp != 0 {
                         self.mf1x[1] += 1;
                     }
-                    if mfd == 12 && (mtd < 5 || mtd > 600) {
+                    if mfd == 12 && !(5..=600).contains(&mtd) {
                         self.nf12s += 1;
                         if self.nf12s > MAXPP {
                             c.error("first", "storage exceeded.", " ");
@@ -1273,7 +1200,8 @@ impl Fe {
         const NYOLD: usize = 1000;
         let etop = 1.0e10f64;
         let zero = 0.0f64;
-        let (mut nb, mut nw) = (0i32, 0i32);
+        let mut nb = 0i32;
+        let mut nw: i32;
         let mut nbt = 0i32;
 
         *nout = nout.abs();
@@ -1336,9 +1264,11 @@ impl Fe {
         c.nsc = 0;
         let mut nnth = 0i32;
         let mut mf = 12;
-        let (mut e, mut e1, mut y, mut enext, mut enxt, mut x) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+        let (mut e1, mut y, mut enext, mut enxt, mut x) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+        let mut e: f64;
         let (mut idis, mut jdis) = (0i32, 0i32);
-        let (mut nk, mut mfd, mut mtd, mut np, mut l, mut ik) = (0i32, 0i32, 0i32, 0i32, 0i32, 0i32);
+        let (mut mfd, mut l) = (0i32, 0i32);
+        let (mut nk, mut mtd, mut np, mut ik): (i32, i32, i32, i32);
         let mut lbl = if self.mf1x[1] == 0 && self.mf1x[2] == 0 { 515 } else { 100 };
         loop {
             match lbl {
@@ -1528,18 +1458,17 @@ impl Fe {
                             if diff > test {
                                 kprnt += 1;
                                 if kprnt == 1 {
-                                    so(c, "\n");
+                                    c.io.so("\n");
                                 }
-                                so(
-                                    c,
+                                c.io.so(
                                     &format!(
                                         " ({}/{}) at energy{}, endf yield={}, correct yield={}, p.c. diff={}",
                                         ffmt::i(mfd, 2),
                                         ffmt::i(mtd, 3),
-                                        e1p(tot[l + 2 * i - 1], 13, 5),
-                                        e1p(yold[i], 13, 5),
-                                        e1p(tot[l + 2 * i], 13, 5),
-                                        e1p(diff, 13, 5)
+                                        ffmt::e1p(tot[l + 2 * i - 1], 13, 5),
+                                        ffmt::e1p(yold[i], 13, 5),
+                                        ffmt::e1p(tot[l + 2 * i], 13, 5),
+                                        ffmt::e1p(diff, 13, 5)
                                     ),
                                 );
                             }
@@ -1988,9 +1917,9 @@ impl Fe {
         if *nedis > 0 {
             let mut s = String::from("\n energy discontinuities found in gamma files");
             for iedis in 1..=*nedis {
-                s.push_str(&format!("\n{}{}", " ".repeat(10), e1p(self.disc[iedis], 13, 5)));
+                s.push_str(&format!("\n{}{}", " ".repeat(10), ffmt::e1p(self.disc[iedis], 13, 5)));
             }
-            so(c, &s);
+            c.io.so(&s);
         }
         let _ = (mfd, l, e1, enext, y, idis);
     }
@@ -2151,10 +2080,11 @@ impl Fe {
         }
         let mut edl = 0.0;
         let mut edh = 0.0;
-        let (mut e, mut enext, mut y) = (0.0f64, 0.0f64, 0.0f64);
+        let (mut enext, mut y) = (0.0f64, 0.0f64);
+        let mut e: f64;
         let mut idis = 0i32;
-        let mut lt = 0;
-        let mut lr = 0;
+        let lt: i32;
+        let lr: i32;
         let mut nc;
         let nen;
 
@@ -2285,7 +2215,7 @@ impl Fe {
                 }
                 std::mem::swap(&mut self.inew, &mut self.iold);
                 let mut rmin = rfact * rsum / npts as f64;
-                so(c, &format!("\n original grid={} with integrals {}{}", ffmt::i(ne, 6), e1p(rsum, 12, 4), e1p(csum, 12, 4)));
+                c.io.so(&format!("\n original grid={} with integrals {}{}", ffmt::i(ne, 6), ffmt::e1p(rsum, 12, 4), ffmt::e1p(csum, 12, 4)));
 
                 let mut iter = 1;
                 jethr = 1;
@@ -2378,9 +2308,11 @@ impl Fe {
                                 if jethr <= nethr {
                                     ee = self.ethr[jethr];
                                 }
-                            } else if rsum >= rmin || rlin >= rmin {
-                                ilast = 1;
-                            } else if (rsum - rlin).abs() >= rlin / 10.0 || (csum - clin).abs() >= clin / 10.0 {
+                            } else if rsum >= rmin
+                                || rlin >= rmin
+                                || (rsum - rlin).abs() >= rlin / 10.0
+                                || (csum - clin).abs() >= clin / 10.0
+                            {
                                 ilast = 1;
                             } else if i < ne && en < es + es / 20.0 {
                                 cl = cn;
@@ -2438,7 +2370,7 @@ impl Fe {
                             el = en;
                         }
                     }
-                    so(c, &format!("\n new grid={} with integrals {}{}", ffmt::i(j, 6), e1p(sum, 12, 4), e1p(cap, 12, 4)));
+                    c.io.so(&format!("\n new grid={} with integrals {}{}", ffmt::i(j, 6), ffmt::e1p(sum, 12, 4), ffmt::e1p(cap, 12, 4)));
                     if iter == 1 && j < 3 * npts / 4 {
                         rmin /= fac.powi(6);
                     }
@@ -2473,10 +2405,10 @@ impl Fe {
                     }
                 }
                 let line = |v0: f64, v: &[f64]| {
-                    let mut s = format!(" {}", e1p(v0, 12, 4));
+                    let mut s = format!(" {}", ffmt::e1p(v0, 12, 4));
                     for (k, x) in v.iter().enumerate() {
                         if k == 0 {
-                            s.push_str(&e1p(*x, 12, 4));
+                            s.push_str(&ffmt::e1p(*x, 12, 4));
                         } else {
                             s.push_str(&ffmt::f(*x, 6, 1));
                         }
@@ -2493,7 +2425,7 @@ impl Fe {
                     s.push('\n');
                     s.push_str(&line(esave[i], &rsave[i][1..=limit]));
                 }
-                so(c, &s);
+                c.io.so(&s);
                 let mut s = String::from("\n capture");
                 for i in 1..=ns {
                     for k in 2..=limit {
@@ -2504,7 +2436,7 @@ impl Fe {
                     s.push('\n');
                     s.push_str(&line(esave[i], &csave[i][1..=limit]));
                 }
-                so(c, &s);
+                c.io.so(&s);
                 let mut s = String::from("\n");
                 for (k, v) in jsave[1..=ns].iter().enumerate() {
                     if k > 0 && k % 10 == 0 {
@@ -2515,7 +2447,7 @@ impl Fe {
                     }
                     s.push_str(&ffmt::i(*v, 6));
                 }
-                so(c, &s);
+                c.io.so(&s);
             }
             nc = 4;
             nen = j;
@@ -2770,7 +2702,7 @@ impl Fe {
                 if thrx != zero {
                     test = thresh / thrx;
                 }
-                let messs = format!("{}{}{}{}", ffmt::i(mth, 6), e1p(thresh, 15, 7), e1p(thrx, 15, 7), e1p(test, 15, 7));
+                let messs = format!("{}{}{}{}", ffmt::i(mth, 6), ffmt::e1p(thresh, 15, 7), ffmt::e1p(thrx, 15, 7), ffmt::e1p(test, 15, 7));
                 if test < one && test != zero {
                     c.mess("unionx", "threshold error", &messs);
                 }
@@ -2948,7 +2880,7 @@ impl Fe {
         self.ptinit();
         let mut scr = RV::new(nwmaxn + SLACK);
         let mut b = RV::new(50 + SLACK);
-        so(c, "\n");
+        c.io.so("\n");
 
         //--read through sections of endf tape.
         c.repoz(nin);
@@ -3615,7 +3547,8 @@ impl Fe {
         let oh2 = 0.02f64;
         let tiny = 1.0e-50f64;
         let zero = 0.0f64;
-        let (mut nb, mut nw) = (0i32, 0i32);
+        let mut nb = 0i32;
+        let mut nw: i32;
         let mut mmfne = 100;
         let mfine = 1000;
 
@@ -3712,8 +3645,7 @@ impl Fe {
                 j += 1;
                 prob[j] = afnc[j + 1] - afnc[j];
                 if prob[j] <= zero {
-                    so(
-                        c,
+                    c.io.so(
                         &format!(
                             " ---message from ptleg---negative area between mu={} and {},  {},  e={}",
                             ep(amu[j], 12, 5),
@@ -3722,8 +3654,7 @@ impl Fe {
                             ep(e, 12, 5)
                         ),
                     );
-                    so(
-                        c,
+                    c.io.so(
                         &format!(
                             "    mat={}, mf={}, mt={}",
                             ffmt::i(c.math, 4),
@@ -3766,10 +3697,9 @@ impl Fe {
         let mut test = 1.0f64;
         test /= 100000.0;
         if (1.0 - sum).abs() > test {
-            so(c, " ---message from ptleg---integrated area of legendre dist");
-            so(c, &format!("{} using 1000 subintervals is {}", " ".repeat(20), ep(avar, 12, 5)));
-            so(
-                c,
+            c.io.so(" ---message from ptleg---integrated area of legendre dist");
+            c.io.so(&format!("{} using 1000 subintervals is {}", " ".repeat(20), ep(avar, 12, 5)));
+            c.io.so(
                 &format!(
                     "{}mat={} mf={} mt={} e={}",
                     " ".repeat(21),
@@ -3815,9 +3745,7 @@ impl Fe {
         acmu[k] = varmu;
         xxmu[1] = -1.0;
         let mcoars = self.mcoars as usize;
-        for l in 1..=mcoars {
-            xxmu[l + 1] = acmu[l];
-        }
+        xxmu[2..mcoars + 2].copy_from_slice(&acmu[1..=mcoars]);
 
         //--the p(mu) values for a histogram, and the table
         for j in 1..=mcoars {
@@ -3960,11 +3888,10 @@ fn cptab(c: &mut Ctx, nout: i32, a: &mut crate::farr::F) {
 
 /// The message lines of `pttab` for an area that is off.
 fn pttab_area_msg(c: &mut Ctx, area1: f64, e: f64) {
-    so(c, "");
-    so(c, " ---message from pttab---integrated area of distribution");
-    so(c, &format!("{}is off by {} at e={}", " ".repeat(20), ep(area1, 12, 5), ep(e, 12, 4)));
-    so(
-        c,
+    c.io.so("");
+    c.io.so(" ---message from pttab---integrated area of distribution");
+    c.io.so(&format!("{}is off by {} at e={}", " ".repeat(20), ep(area1, 12, 5), ep(e, 12, 4)));
+    c.io.so(
         &format!(
             "{}mat={} mf={} mt={}",
             " ".repeat(20),
@@ -4127,10 +4054,9 @@ impl Fe {
                             let cc = (slpe * amu[k] / 2.0 - p[k]) * amu[k] - aneed;
                             let w = b * b - 4.0 * aa * cc;
                             if w <= zero {
-                                so(c, "");
-                                so(c, " ---message from pttab---neg arg in sqrt for int=2");
-                                so(
-                                    c,
+                                c.io.so("");
+                                c.io.so(" ---message from pttab---neg arg in sqrt for int=2");
+                                c.io.so(
                                     &format!(
                                         "  mat={}  mf={}  mt={}  e={}",
                                         ffmt::i(c.math, 4),
@@ -4139,9 +4065,8 @@ impl Fe {
                                         ep(e, 12, 5)
                                     ),
                                 );
-                                so(c, "");
-                                so(
-                                    c,
+                                c.io.so("");
+                                c.io.so(
                                     &format!(
                                         "    values are as follows {}{}{}{}",
                                         ep(p[j], 12, 5),
@@ -4241,9 +4166,8 @@ impl Fe {
         }
         let test = 1.0f64;
         if tbmu[npt] != test && c.mfh == 4 {
-            so(c, "");
-            so(
-                c,
+            c.io.so("");
+            c.io.so(
                 &format!(
                     " ---message from pttab---last value of mu ne 1 at e={} for mt={}",
                     ep(e, 12, 4),
@@ -4324,14 +4248,13 @@ fn summer(c: &mut Ctx, x: &[f64], y: &[f64], nopts: i32, jnt: i32, itype: i32, a
         *area += c.gral(x[jj], y[jj], x[j], y[j], x[jj], x[j], jnt);
     }
     if (1.0 - *area).abs() > test {
-        so(c, "");
+        c.io.so("");
         if itype != 2 {
-            so(c, " ---message from summer---for distribution as per endf");
+            c.io.so(" ---message from summer---for distribution as per endf");
         } else {
-            so(c, " ---message from summer---for distr with equal prob bins, ");
+            c.io.so(" ---message from summer---for distr with equal prob bins, ");
         }
-        so(
-            c,
+        c.io.so(
             &format!(
                 "      area={}  mat={}  mf={}  mt={}  e={}",
                 ep(*area, 12, 5),
@@ -4370,10 +4293,10 @@ fn fix6(c: &mut Ctx, nin: i32, nout: i32, nk: i32) {
     // force laboratory coordinate system
     a[4] = 1.0;
     a[5] = nk as f64;
-    so(c, "");
-    so(c, &format!(" converting mf=6, mt={} to law 7 format", ffmt::i(c.mth, 3)));
+    c.io.so("");
+    c.io.so(&format!(" converting mf=6, mt={} to law 7 format", ffmt::i(c.mth, 3)));
     if nk > 1 {
-        so(c, &format!("{} neutron subsections found", ffmt::i(nk, 6)));
+        c.io.so(&format!("{} neutron subsections found", ffmt::i(nk, 6)));
     }
     c.contio(0, nout, ndebug, &mut a.at(1), &mut nb, &mut nw);
 
@@ -4612,11 +4535,12 @@ impl Fe {
         let mut ntemp = 0;
         let mut mtd = 0;
         let mut mtx = 0;
-        let (mut e, mut enxt, mut x, mut thresh, mut y, mut enext) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+        let (mut enxt, mut x, mut thresh, mut y, mut enext) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+        let mut e: f64;
         let (mut jdis, mut idis) = (0i32, 0i32);
         if self.mf1x[1] == 0 && iopp != 0 {
-            so(c, "");
-            so(c, " message from gamsum---file 12 not found.");
+            c.io.so("");
+            c.io.so(" message from gamsum---file 12 not found.");
         }
         let mut lab = 240;
         if self.mf1x[1] != 0 {

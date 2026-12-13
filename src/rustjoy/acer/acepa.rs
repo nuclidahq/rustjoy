@@ -1,12 +1,11 @@
 //! `acepa`: ACE photoatomic data (`iopt=4`) and the photoatomic fix path.
 
-use super::acecm::{fix, len_trim};
-use super::acedo::{write_ints, write_izaw};
-use super::{rd_a, rd_f, rd_i, wr_chars, Acer};
+use super::acecm::fix;
+use super::acefile::{read_header, read_xss_bin, read_xss_text, write_bin, write_dir, write_header_text, AceId, FirstLine, ALL_INTS};
+use super::{rd_a, rd_f, Acer};
 use crate::endf::Ctx;
 use crate::farr::RV;
 use crate::ffmt;
-use crate::fio::{fatal_runtime, RecW};
 use crate::fmath::nint;
 use crate::util::{dater, sigfig};
 
@@ -14,11 +13,8 @@ use crate::util::{dater, sigfig};
 /// run to the next).
 #[derive(Default)]
 pub struct Pho {
-    hz: String,
-    hd: String,
-    hm: String,
-    aw0: f64,
-    tz: f64,
+    /// the identification of the table
+    id: AceId,
     len2: i32,
     z: i32,
     nes: i32,
@@ -35,10 +31,7 @@ pub struct Pho {
 impl Pho {
     pub fn new() -> Pho {
         Pho {
-            // an unset module variable: gfortran gives zero bytes
-            hz: "\0".repeat(13),
-            hd: " ".repeat(10),
-            hm: " ".repeat(10),
+            id: AceId::new(' '),
             ..Default::default()
         }
     }
@@ -146,7 +139,7 @@ impl Acer {
         c.findf(matd, 23, 501, nin);
         c.contio(nin, 0, 0, &mut scr.at(1), &mut nb, &mut nw);
         let iza = nint(scr[1]);
-        self.pho.aw0 = scr[2];
+        self.pho.id.aw0 = scr[2];
         let mut e = 0.0;
         let (mut enext, mut idis, mut s) = (0.0, 0, 0.0);
         c.gety1(e, &mut enext, &mut idis, &mut s, nin, &mut scr.at(1));
@@ -320,14 +313,14 @@ impl Acer {
         p.jflo = jflo;
         p.lhnm = lhnm;
         let zaid = iza as f64 + suff;
-        p.hz = if mcnpx == 0 {
+        p.id.hz = if mcnpx == 0 {
             fix(&format!("{}p", ffmt::f(zaid, 9, 2)), 13)
         } else {
             fix(&format!("{}pp ", ffmt::f(zaid, 10, 3)), 13)
         };
-        p.tz = 0.0;
-        p.hd = format!("  {}", dater());
-        p.hm = format!("   mat{}", ffmt::i(matd, 4));
+        p.id.tz = 0.0;
+        p.id.hd = format!("  {}", dater());
+        p.id.hm = format!("   mat{}", ffmt::i(matd, 4));
         let hk = self.hk.clone();
         if iprint > 0 {
             self.phoprt(c, xss, &hk);
@@ -351,101 +344,23 @@ impl Acer {
         izn: &mut [i32; 16],
         awn: &mut [f64; 16],
     ) {
-        let ner = 1;
-        let mut izo = [0i32; 16];
-        let mut awo = [0f64; 16];
-        let mut hko = " ".repeat(70);
-        let n_hz = if mcnpx == 0 { 10 } else { 13 };
-
-        //--read type 1 ace format file
+        //--read type 1 or type 2 ace format file
         c.openz(nin, 0);
+        let mut ints = self.pho.ints();
+        let head = read_header(c, nin, itype, mcnpx, FirstLine::Standard, &mut self.pho.id, &mut ints, &ALL_INTS);
+        self.pho.set_ints(&ints);
         if itype == 1 {
-            let r = c.io.read_line(nin);
-            let p = &mut self.pho;
-            let mut hz = fix(&p.hz, 13).into_bytes();
-            hz[..n_hz].copy_from_slice(rd_a(&r, 0, n_hz).as_bytes());
-            p.hz = String::from_utf8_lossy(&hz).into_owned();
-            p.aw0 = rd_f(&r, n_hz, 12, 6);
-            p.tz = rd_f(&r, n_hz + 13, 11, 4);
-            p.hd = rd_a(&r, n_hz + 25, 10);
-            let r = c.io.read_line(nin);
-            hko = rd_a(&r, 0, 70);
-            self.pho.hm = rd_a(&r, 70, 10);
-            for k in 0..4 {
-                let r = c.io.read_line(nin);
-                for m in 0..4 {
-                    izo[4 * k + m] = rd_i(&r, 18 * m, 7);
-                    awo[4 * k + m] = rd_f(&r, 18 * m + 7, 11, 0);
-                }
-            }
-            let mut v = Vec::with_capacity(48);
-            for _ in 0..6 {
-                let r = c.io.read_line(nin);
-                for m in 0..8 {
-                    v.push(rd_i(&r, 9 * m, 9));
-                }
-            }
-            self.pho.set_ints(&v);
-            let n = (self.pho.len2 + 3) / 4;
-            let mut l = 0;
-            for _ in 1..=n {
-                let r = c.io.read_line(nin);
-                for j in 1..=4 {
-                    xss[l + j] = rd_f(&r, 20 * (j - 1) as usize, 20, 0);
-                }
-                l += 4;
-            }
-        //--read type 2 ace format file
+            read_xss_text(c, nin, self.pho.len2, false, xss);
         } else if itype == 2 {
-            let rec = c.io.read_rec(nin);
-            let mut p = 0usize;
-            let mut take = |n: usize| -> &[u8] {
-                if p + n > rec.len() {
-                    fatal_runtime("Fortran runtime error: I/O past end of record on unformatted file");
-                }
-                let s = &rec[p..p + n];
-                p += n;
-                s
-            };
-            let ph = &mut self.pho;
-            let mut hz = fix(&ph.hz, 13).into_bytes();
-            hz[..n_hz].copy_from_slice(take(n_hz));
-            ph.hz = String::from_utf8_lossy(&hz).into_owned();
-            ph.aw0 = f64::from_le_bytes(take(8).try_into().unwrap());
-            ph.tz = f64::from_le_bytes(take(8).try_into().unwrap());
-            ph.hd = String::from_utf8_lossy(take(10)).into_owned();
-            hko = String::from_utf8_lossy(take(70)).into_owned();
-            ph.hm = String::from_utf8_lossy(take(10)).into_owned();
-            for i in 0..16 {
-                izo[i] = i32::from_le_bytes(take(4).try_into().unwrap());
-                awo[i] = f64::from_le_bytes(take(8).try_into().unwrap());
-            }
-            let v: Vec<i32> = (0..48).map(|_| i32::from_le_bytes(take(4).try_into().unwrap())).collect();
-            ph.set_ints(&v);
-            let len2 = ph.len2;
-            let n = (len2 + ner - 1) / ner;
-            let mut l = 0;
-            for _ in 1..=n {
-                let mut max = len2 - l;
-                if max > ner {
-                    max = ner;
-                }
-                let rec = c.io.read_rec(nin);
-                if rec.len() < 8 * max.max(0) as usize {
-                    fatal_runtime("Fortran runtime error: I/O past end of record on unformatted file");
-                }
-                for j in 1..=max {
-                    let o = 8 * (j - 1) as usize;
-                    xss[l + j] = f64::from_le_bytes(rec[o..o + 8].try_into().unwrap());
-                }
-                l += max;
-            }
+            let ner = 1;
+            let nrec = (self.pho.len2 + ner - 1) / ner;
+            read_xss_bin(c, nin, nrec, self.pho.len2, ner, xss);
             c.closz(-nin);
         }
 
         //--adjust zaid
         let p = &mut self.pho;
-        let hz = fix(&p.hz, 13);
+        let hz = fix(&p.id.hz, 13);
         let (mut zaid, ht);
         if mcnpx > 0 {
             zaid = rd_f(hz.as_bytes(), 0, 10, 0);
@@ -463,7 +378,7 @@ impl Acer {
         if suff >= 0.0 && ht1 != 't' {
             let iza = nint(zaid);
             zaid = iza as f64 + suff;
-            p.hz = if mcnpx > 0 {
+            p.id.hz = if mcnpx > 0 {
                 fix(&format!("{}{}", ffmt::f(zaid, 10, 3), fix(&ht, 3)), 13)
             } else {
                 fix(&format!("{}{}", ffmt::f(zaid, 9, 2), ht1), 13)
@@ -471,15 +386,7 @@ impl Acer {
         }
 
         //--adjust comment and (iz,aw) list
-        if len_trim(&self.hk) == 0 {
-            self.hk = hko;
-        }
-        if nxtra != 0 {
-            for i in 1..=nxtra as usize {
-                izn[i - 1] = izo[i - 1];
-                awn[i - 1] = awo[i - 1];
-            }
-        }
+        head.adjust(&mut self.hk, nxtra.clamp(0, 16) as usize, izn, awn);
 
         //--print, plot, and/or write the file.
         let hk = self.hk.clone();
@@ -498,11 +405,11 @@ impl Acer {
         let star = "      ***********************";
         let bar = "      *                     *";
         o.so(&format!("1{}", "\n".repeat(7)));
-        o.so(&format!("{}zaid {}", " ".repeat(38), fix(&p.hz, 13)));
-        o.so(&format!("{}awr{}", " ".repeat(39), ffmt::f(p.aw0, 10, 3)));
-        o.so(&format!("{}{}temp{}", star, " ".repeat(9), ffmt::e1p(p.tz, 10, 2)));
-        o.so(&format!("{}{}date{}", bar, " ".repeat(9), fix(&p.hd, 10)));
-        o.so(&format!("      *     photo-atomic    *{}mat{}", " ".repeat(10), fix(&p.hm, 10)));
+        o.so(&format!("{}zaid {}", " ".repeat(38), fix(&p.id.hz, 13)));
+        o.so(&format!("{}awr{}", " ".repeat(39), ffmt::f(p.id.aw0, 10, 3)));
+        o.so(&format!("{}{}temp{}", star, " ".repeat(9), ffmt::e1p(p.id.tz, 10, 2)));
+        o.so(&format!("{}{}date{}", bar, " ".repeat(9), fix(&p.id.hd, 10)));
+        o.so(&format!("      *     photo-atomic    *{}mat{}", " ".repeat(10), fix(&p.id.hm, 10)));
         o.so(bar);
         o.so(&format!("      *   ace format file   *{}len2{}", " ".repeat(9), ffmt::i(p.len2, 10)));
         o.so(&format!("{}{}z{}", bar, " ".repeat(12), ffmt::i(p.z, 10)));
@@ -619,23 +526,12 @@ impl Acer {
         if itype == 2 {
             c.openz(-nout, 1);
         }
-        let n_hz = if mcnpx == 0 { 10 } else { 13 };
         let (lrec, nern);
 
         //--write type-1 header block
         if itype == 1 {
             let p = &self.pho;
-            let l1 = format!(
-                "{}{} {} {}",
-                &fix(&p.hz, 13)[..n_hz],
-                ffmt::f(p.aw0, 12, 6),
-                ffmt::e1p(p.tz, 11, 4),
-                fix(&p.hd, 10)
-            );
-            c.io.write_line(nout, &l1);
-            c.io.write_line(nout, &format!("{}{}", fix(hk, 70), fix(&p.hm, 10)));
-            write_izaw(c, nout, izn, awn);
-            write_ints(c, nout, &p.ints());
+            write_header_text(c, nout, &p.id, mcnpx, hk, izn, awn, &p.ints());
             let (eszg, nes, jinc, jflo, nflo, lhnm) = (p.eszg, p.nes, p.jinc, p.jflo, p.nflo, p.lhnm);
 
             //--eszg block.
@@ -680,53 +576,14 @@ impl Acer {
         //--write ace file in type 2 format
         } else {
             let p = &self.pho;
-            let mut r = RecW::new();
-            wr_chars(&mut r, &fix(&p.hz, 13)[..n_hz]);
-            r.r(p.aw0).r(p.tz);
-            wr_chars(&mut r, &fix(&p.hd, 10));
-            wr_chars(&mut r, &fix(hk, 70));
-            wr_chars(&mut r, &fix(&p.hm, 10));
-            for i in 0..16 {
-                r.i(izn[i]).r(awn[i]);
-            }
-            for v in p.ints() {
-                r.i(v);
-            }
-            c.io.write_rec(nout, r);
-            let mut ll = 0;
-            let mut nn = p.len2;
-            while nn > 0 {
-                let mut n = nn;
-                if n > ner {
-                    n = ner;
-                }
-                let mut r = RecW::new();
-                for i in 1..=n {
-                    r.r(xss[ll + i]);
-                }
-                c.io.write_rec(nout, r);
-                ll += n;
-                nn -= n;
-            }
+            write_bin(c, nout, &p.id, mcnpx, hk, izn, awn, &p.ints(), p.len2, ner, xss);
             nern = ner;
             lrec = ner * nbw;
         }
 
         //--output directory for mcnp
         let p = &self.pho;
-        c.openz(ndir, 1);
-        let s = format!(
-            "{}{} filename route{} 1 {}{}{}{}",
-            &fix(&p.hz, 13)[..n_hz],
-            ffmt::f(p.aw0, 12, 6),
-            ffmt::i(itype, 2),
-            ffmt::i(p.len2, 8),
-            ffmt::i(lrec, 6),
-            ffmt::i(nern, 6),
-            ffmt::e1p(p.tz, 10, 3)
-        );
-        c.io.write_line(ndir, &s);
-        c.closz(ndir);
+        write_dir(c, ndir, &p.id, mcnpx, itype, p.len2, lrec, nern, 8);
     }
 }
 
