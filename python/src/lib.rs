@@ -13,9 +13,9 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
 
 use njoy::api::{
-    self, BroadrOpts, DataKind, DtfrOpts, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts, LeaprOpts, LeaprSecondary,
-    LeaprTemp, MixrOpts, PowrFast, PowrLib, PowrOpts, PowrThermal, PurrOpts, ReconrOpts, ResxsrOpts, SelectOpts,
-    TapeOutput, ThermrOpts, UnresrOpts,
+    self, AcerFast, AcerOpts, AcerOutput, AcerThermal, BroadrOpts, CovrLibrary, CovrOpts, DataKind, DtfrOpts, ErrorrOpts, ErrorrTapes, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts,
+    LeaprOpts, LeaprSecondary, LeaprTemp, MixrOpts, PlotrAxes, PlotrCurve, PlotrData, PlotrOpts, PlotrPage, PlotrTapeData, PowrFast, PowrLib, PowrOpts, PowrThermal, PurrOpts, ReconrOpts,
+    ResxsrOpts, SelectOpts, TapeOutput, ThermrOpts, UnresrOpts,
 };
 use njoy::deck::{self, Options};
 use njoy::tape::{self, Mode};
@@ -1003,6 +1003,527 @@ fn powr(
 }
 
 // ---------------------------------------------------------------------------
+// errorr
+
+/// Multigroup covariances for one material. `pendf` (ERRORR computes the
+/// group cross sections) or `gendf` (ERRORR reads them) must be given;
+/// `gendf` is needed for mfcov 31, 35 and 40 and for iread 2.
+/// `covariances` is an earlier errorr output tape, with the mode of
+/// `output`. `ifissp`, `efmean` and `dap` of None use the NJOY defaults.
+/// iread 1 takes `mts`, `ek` (the nek+1 bounds; empty: no derived cross
+/// sections) and `akxy` (nmt rows of nmt values for each energy range);
+/// iread 2 takes `cross_material`, the (material, MT) pairs. Returns the
+/// covariance tape.
+#[pyfunction]
+#[pyo3(signature = (endf, pendf=None, gendf=None, covariances=None, *, mat, ign=1, iwt=6, iprint=1, irelco=1,
+                    mprint=0, tempin=300.0, iread=0, mfcov=33, irespr=1, legord=1, ifissp=None, efmean=None,
+                    dap=None, mts=Vec::new(), ek=Vec::new(), akxy=Vec::new(), cross_material=Vec::new(),
+                    neutron_groups=Vec::new(), weight=Vec::new(), output="binary", threads=None))]
+#[allow(clippy::too_many_arguments)]
+fn errorr(
+    py: Python<'_>,
+    endf: &Bound<'_, Tape>,
+    pendf: Option<Bound<'_, Tape>>,
+    gendf: Option<Bound<'_, Tape>>,
+    covariances: Option<Bound<'_, Tape>>,
+    mat: i32,
+    ign: i32,
+    iwt: i32,
+    iprint: i32,
+    irelco: i32,
+    mprint: i32,
+    tempin: f64,
+    iread: i32,
+    mfcov: i32,
+    irespr: i32,
+    legord: i32,
+    ifissp: Option<i32>,
+    efmean: Option<f64>,
+    dap: Option<f64>,
+    mts: Vec<i32>,
+    ek: Vec<f64>,
+    akxy: Vec<Vec<f64>>,
+    cross_material: Vec<(i32, i32)>,
+    neutron_groups: Vec<f64>,
+    weight: Vec<f64>,
+    output: &str,
+    threads: Option<usize>,
+) -> PyResult<Tape> {
+    let x = ErrorrOpts {
+        mat,
+        ign,
+        iwt,
+        iprint,
+        irelco,
+        mprint,
+        tempin,
+        iread,
+        mfcov,
+        irespr,
+        legord,
+        ifissp,
+        efmean,
+        dap,
+        mts,
+        ek,
+        akxy,
+        cross_material,
+        neutron_groups,
+        weight,
+        output: parse_mode(output)?,
+    };
+    let e = get(endf);
+    let [p, g, c] = [&pendf, &gendf, &covariances].map(|t| t.as_ref().map(get));
+    let t = ErrorrTapes { endf: &e, pendf: p.as_ref(), gendf: g.as_ref(), covariances: c.as_ref() };
+    x.check(&t).map_err(|m| PyValueError::new_err(format!("errorr: {}", m)))?;
+    let o = options(threads)?;
+    run(py, || api::errorr(&t, &x, &o)).map(Tape::from_output)
+}
+
+// ---------------------------------------------------------------------------
+// covr
+
+/// Plots of the covariances on an errorr output tape, or a covariance
+/// library. `cases` is a list of (mat, mt, mat1, mt1); values left out are
+/// 0 (all MTs of mat). With `library=True` (`matype`, `hlibid`, `hdescr`)
+/// returns the covariance library (text); else returns the plot tape for
+/// viewr (text), or None with `plot=False`. `levels` are the correlation
+/// bounds for `icolor=2`.
+#[pyfunction]
+#[pyo3(signature = (covariances, *, cases, library=false, matype=3, hlibid=String::new(),
+                    hdescr=String::new(), plot=true, icolor=0, levels=Vec::new(), epmin=0.0, irelco=1,
+                    noleg=0, nstart=1, ndiv=1, threads=None))]
+#[allow(clippy::too_many_arguments)]
+fn covr(
+    py: Python<'_>,
+    covariances: &Bound<'_, Tape>,
+    cases: Vec<Vec<i32>>,
+    library: bool,
+    matype: i32,
+    hlibid: String,
+    hdescr: String,
+    plot: bool,
+    icolor: i32,
+    levels: Vec<f64>,
+    epmin: f64,
+    irelco: i32,
+    noleg: i32,
+    nstart: i32,
+    ndiv: i32,
+    threads: Option<usize>,
+) -> PyResult<Option<Tape>> {
+    let mut cs = Vec::new();
+    for c in &cases {
+        if c.is_empty() || c.len() > 4 {
+            return Err(PyValueError::new_err("covr: a case has 1 to 4 values (mat, mt, mat1, mt1)"));
+        }
+        let v = |i: usize| c.get(i).copied().unwrap_or(0);
+        cs.push((v(0), v(1), v(2), v(3)));
+    }
+    let x = CovrOpts {
+        cases: cs,
+        library: library.then_some(CovrLibrary { matype, hlibid, hdescr }),
+        plot,
+        icolor,
+        levels,
+        epmin,
+        irelco,
+        noleg,
+        nstart,
+        ndiv,
+    };
+    x.check().map_err(|m| PyValueError::new_err(format!("covr: {}", m)))?;
+    let (t, o) = (get(covariances), options(threads)?);
+    let r = run(py, || api::covr(&t, &x, &o))?;
+    Ok(r.library.or(r.plot).map(|tape| Tape::from_run(tape, &r.listing, &r.terminal)))
+}
+
+// ---------------------------------------------------------------------------
+// plotr
+
+fn plotr_err(m: &str) -> PyErr {
+    PyValueError::new_err(format!("plotr: {}", m))
+}
+
+/// A dict, or an error that names `what`.
+fn plotr_dict<'py>(d: &Bound<'py, PyAny>, what: &str) -> PyResult<Bound<'py, PyDict>> {
+    d.cast::<PyDict>().map(|d| d.clone()).map_err(|_| plotr_err(&format!("{} must be a dict", what)))
+}
+
+/// The tape data of a curve from a dict (the keys are the `PlotrTapeData`
+/// fields).
+fn plotr_tape_data(d: &Bound<'_, PyAny>) -> PyResult<PlotrTapeData> {
+    let d = plotr_dict(d, "data")?;
+    let mut t = PlotrTapeData::new(0, 0, 0, 0, 0);
+    let mut found = [false; 5];
+    for (k, v) in d.iter() {
+        let k: String = k.extract()?;
+        match k.as_str() {
+            "iverf" => (t.iverf, found[0]) = (v.extract()?, true),
+            "tape" => (t.tape, found[1]) = (v.extract()?, true),
+            "mat" => (t.mat, found[2]) = (v.extract()?, true),
+            "mf" => (t.mf, found[3]) = (v.extract()?, true),
+            "mt" => (t.mt, found[4]) = (v.extract()?, true),
+            "temperature" => t.temperature = v.extract()?,
+            "nth" => t.nth = v.extract()?,
+            "ntp" => t.ntp = v.extract()?,
+            "nkh" => t.nkh = v.extract()?,
+            _ => return Err(plotr_err(&format!("unknown data key {:?}", k))),
+        }
+    }
+    if found.contains(&false) {
+        return Err(plotr_err("data needs the keys iverf, tape, mat, mf and mt"));
+    }
+    Ok(t)
+}
+
+/// New axes from a dict (the keys are the `PlotrAxes` fields).
+fn plotr_axes(d: &Bound<'_, PyAny>) -> PyResult<PlotrAxes> {
+    let d = plotr_dict(d, "axes")?;
+    let mut a = PlotrAxes::default();
+    for (k, v) in d.iter() {
+        let k: String = k.extract()?;
+        match k.as_str() {
+            "title1" => a.title1 = v.extract()?,
+            "title2" => a.title2 = v.extract()?,
+            "itype" => a.itype = v.extract()?,
+            "jtype" => a.jtype = v.extract()?,
+            "igrid" => a.igrid = v.extract()?,
+            "ileg" => a.ileg = v.extract()?,
+            "xtag" => a.xtag = v.extract()?,
+            "ytag" => a.ytag = v.extract()?,
+            "x" => a.x = v.extract()?,
+            "xlabel" => a.xlabel = v.extract()?,
+            "y" => a.y = v.extract()?,
+            "ylabel" => a.ylabel = v.extract()?,
+            "r" => a.r = v.extract()?,
+            "rlabel" => a.rlabel = v.extract()?,
+            _ => return Err(plotr_err(&format!("unknown axes key {:?}", k))),
+        }
+    }
+    Ok(a)
+}
+
+/// A curve from a dict: the `PlotrCurve` fields, with `data` (a tape data
+/// dict, and `second` for a percent difference or ratio plot) or `points`
+/// (a list of 2 to 6 values: x, y, y errors, x errors).
+fn plotr_curve(d: &Bound<'_, PyAny>) -> PyResult<PlotrCurve> {
+    let d = plotr_dict(d, "a curve")?;
+    let (mut data, mut second, mut points) = (None, None, None);
+    let mut c = PlotrCurve::new(0, PlotrData::Points(Vec::new()));
+    let mut has_iplot = false;
+    for (k, v) in d.iter() {
+        let k: String = k.extract()?;
+        match k.as_str() {
+            "iplot" => (c.iplot, has_iplot) = (v.extract()?, true),
+            "iwcol" => c.iwcol = v.extract()?,
+            "factx" => c.factx = v.extract()?,
+            "facty" => c.facty = v.extract()?,
+            "window" => c.window = v.extract()?,
+            "axes" => c.axes = if v.is_none() { None } else { Some(plotr_axes(&v)?) },
+            "data" => data = Some(plotr_tape_data(&v)?),
+            "second" => second = if v.is_none() { None } else { Some(plotr_tape_data(&v)?) },
+            "points" => {
+                let p: Vec<Vec<f64>> = v.extract()?;
+                let mut pts = Vec::new();
+                for q in p {
+                    if !(2..=6).contains(&q.len()) {
+                        return Err(plotr_err("a point has 2 to 6 values"));
+                    }
+                    let mut a = [0.0; 6];
+                    a[..q.len()].copy_from_slice(&q);
+                    pts.push(a);
+                }
+                points = Some(pts);
+            }
+            "icon" => c.icon = v.extract()?,
+            "isym" => c.isym = v.extract()?,
+            "idash" => c.idash = v.extract()?,
+            "iccol" => c.iccol = v.extract()?,
+            "ithick" => c.ithick = v.extract()?,
+            "ishade" => c.ishade = v.extract()?,
+            "legend" => c.legend = v.extract()?,
+            "tag" => c.tag = v.extract()?,
+            "view" => c.view = v.extract()?,
+            _ => return Err(plotr_err(&format!("unknown curve key {:?}", k))),
+        }
+    }
+    if !has_iplot {
+        return Err(plotr_err("a curve needs the key iplot"));
+    }
+    c.data = match (data, points) {
+        (Some(data), None) => PlotrData::Tape { data, second },
+        (None, Some(p)) if second.is_none() => PlotrData::Points(p),
+        _ => return Err(plotr_err("a curve needs data (and second) or points")),
+    };
+    Ok(c)
+}
+
+/// Plot ENDF, PENDF or GENDF data from `tapes` (text or binary), or points
+/// given here. `curves` is a list of dicts (see `rustjoy.pyi`); in a data
+/// dict, `tape` is an index into `tapes`. Returns the plot tape for viewr
+/// (text).
+#[pyfunction]
+#[pyo3(signature = (tapes, *, curves, lori=None, istyle=None, size=None, ipcol=None, threads=None))]
+#[allow(clippy::too_many_arguments)]
+fn plotr(
+    py: Python<'_>,
+    tapes: Vec<Bound<'_, Tape>>,
+    curves: &Bound<'_, PyAny>,
+    lori: Option<i32>,
+    istyle: Option<i32>,
+    size: Option<f64>,
+    ipcol: Option<i32>,
+    threads: Option<usize>,
+) -> PyResult<Tape> {
+    let curves: Vec<PlotrCurve> = curves.try_iter()?.map(|d| plotr_curve(&d?)).collect::<PyResult<_>>()?;
+    let x = PlotrOpts { page: PlotrPage { lori, istyle, size, ipcol }, curves };
+    x.check(tapes.len()).map_err(|m| plotr_err(&m))?;
+    let ts: Vec<tape::Tape> = tapes.iter().map(get).collect();
+    let o = options(threads)?;
+    run(py, || {
+        let refs: Vec<&tape::Tape> = ts.iter().collect();
+        api::plotr(&refs, &x, &o)
+    })
+    .map(Tape::from_output)
+}
+
+// ---------------------------------------------------------------------------
+// viewr
+
+/// Draw a plot tape (from covr or dtfr, or written by hand in the viewr
+/// plot-file format) as PostScript. The plot tape must be text. Returns the
+/// PostScript tape (text).
+#[pyfunction]
+#[pyo3(signature = (plot, *, threads=None))]
+fn viewr(py: Python<'_>, plot: &Bound<'_, Tape>, threads: Option<usize>) -> PyResult<Tape> {
+    let t = get(plot);
+    if t.mode != Mode::Text {
+        return Err(PyValueError::new_err("viewr: the plot tape must be text"));
+    }
+    let o = options(threads)?;
+    run(py, || api::viewr(&t, &o)).map(Tape::from_output)
+}
+
+// ---------------------------------------------------------------------------
+// acer
+
+/// The options that all ACER runs share.
+#[allow(clippy::too_many_arguments)]
+fn acer_opts(
+    hk: &str,
+    suff: Option<f64>,
+    iprint: Option<i32>,
+    mcnpx: bool,
+    izaopt: Option<i32>,
+    iz_aw: Vec<(i32, f64)>,
+    output: &str,
+) -> PyResult<AcerOpts> {
+    let a = AcerOpts { mcnpx, iprint, output: parse_mode(output)?, suff, izaopt, hk: hk.to_string(), iz_aw };
+    a.check().map_err(|m| PyValueError::new_err(format!("acer: {}", m)))?;
+    Ok(a)
+}
+
+/// The tuple (ACE file, directory), or (ACE file, directory, plot tape).
+fn acer_result<'py>(py: Python<'py>, r: AcerOutput) -> PyResult<Bound<'py, PyAny>> {
+    let t = |tape| Tape::from_run(tape, &r.listing, &r.terminal);
+    let (ace, dir) = (t(r.ace.clone()), t(r.directory.clone()));
+    match r.plot.clone() {
+        Some(p) => Ok((ace, dir, t(p)).into_pyobject(py)?.into_any()),
+        None => Ok((ace, dir).into_pyobject(py)?.into_any()),
+    }
+}
+
+/// Fast (continuous energy) neutron or charged-particle data. `gendf` is
+/// the GENDF tape with the photon production, or None. `thin` is the 3
+/// thinning values (None: no thinning). Returns (ACE file, directory).
+#[pyfunction]
+#[pyo3(signature = (endf, pendf, gendf=None, *, mat, temp=None, newfor=None, iopp=None, ismooth=None,
+                    thin=None, hk="", suff=None, iprint=None, mcnpx=false, izaopt=None,
+                    iz_aw=Vec::new(), output="text", threads=None))]
+#[allow(clippy::too_many_arguments)]
+fn acer_fast<'py>(
+    py: Python<'py>,
+    endf: &Bound<'py, Tape>,
+    pendf: &Bound<'py, Tape>,
+    gendf: Option<Bound<'py, Tape>>,
+    mat: i32,
+    temp: Option<f64>,
+    newfor: Option<i32>,
+    iopp: Option<i32>,
+    ismooth: Option<i32>,
+    thin: Option<Vec<Option<f64>>>,
+    hk: &str,
+    suff: Option<f64>,
+    iprint: Option<i32>,
+    mcnpx: bool,
+    izaopt: Option<i32>,
+    iz_aw: Vec<(i32, f64)>,
+    output: &str,
+    threads: Option<usize>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let a = acer_opts(hk, suff, iprint, mcnpx, izaopt, iz_aw, output)?;
+    let thin = match thin {
+        None => [None; 3],
+        Some(v) if v.len() <= 3 => [v.first().copied().flatten(), v.get(1).copied().flatten(), v.get(2).copied().flatten()],
+        Some(_) => return Err(PyValueError::new_err("acer: thin has up to 3 values")),
+    };
+    let f = AcerFast { mat, temp, newfor, iopp, ismooth, thin };
+    let (e, p, g, o) = (get(endf), get(pendf), gendf.as_ref().map(get), options(threads)?);
+    let r = run(py, || api::acer_fast(&e, &p, g.as_ref(), &f, &a, &o))?;
+    acer_result(py, r)
+}
+
+/// Thermal scattering data from a PENDF tape made by thermr. `iza` is the
+/// za values of the moderator components (1 to 16). Returns (ACE file,
+/// directory).
+#[pyfunction]
+#[pyo3(signature = (pendf, *, mat, iza, mti, temp=None, tname=None, nbint=0, mte=0, ielas=0, nmix=None,
+                    emax=None, iwt=None, hk="", suff=None, iprint=None, mcnpx=false, iz_aw=Vec::new(),
+                    output="text", threads=None))]
+#[allow(clippy::too_many_arguments)]
+fn acer_thermal<'py>(
+    py: Python<'py>,
+    pendf: &Bound<'py, Tape>,
+    mat: i32,
+    iza: Vec<i32>,
+    mti: i32,
+    temp: Option<f64>,
+    tname: Option<String>,
+    nbint: i32,
+    mte: i32,
+    ielas: i32,
+    nmix: Option<i32>,
+    emax: Option<f64>,
+    iwt: Option<i32>,
+    hk: &str,
+    suff: Option<f64>,
+    iprint: Option<i32>,
+    mcnpx: bool,
+    iz_aw: Vec<(i32, f64)>,
+    output: &str,
+    threads: Option<usize>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let a = acer_opts(hk, suff, iprint, mcnpx, None, iz_aw, output)?;
+    if !(1..=16).contains(&iza.len()) {
+        return Err(PyValueError::new_err("acer: 1 to 16 za values are needed"));
+    }
+    if let Some(n) = &tname {
+        if n.len() > 6 || n.contains('\'') || n.contains('\n') {
+            return Err(PyValueError::new_err("acer: tname is 1 to 6 characters"));
+        }
+    }
+    let t = AcerThermal { mat, temp, tname, iza, mti, nbint, mte, ielas, nmix, emax, iwt };
+    let (p, o) = (get(pendf), options(threads)?);
+    let r = run(py, || api::acer_thermal(&p, &t, &a, &o))?;
+    acer_result(py, r)
+}
+
+/// Dosimetry data from an ENDF (or PENDF) tape. Returns (ACE file,
+/// directory).
+#[pyfunction]
+#[pyo3(signature = (endf, *, mat, temp=None, hk="", suff=None, iprint=None, mcnpx=false, iz_aw=Vec::new(),
+                    output="text", threads=None))]
+#[allow(clippy::too_many_arguments)]
+fn acer_dosimetry<'py>(
+    py: Python<'py>,
+    endf: &Bound<'py, Tape>,
+    mat: i32,
+    temp: Option<f64>,
+    hk: &str,
+    suff: Option<f64>,
+    iprint: Option<i32>,
+    mcnpx: bool,
+    iz_aw: Vec<(i32, f64)>,
+    output: &str,
+    threads: Option<usize>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let a = acer_opts(hk, suff, iprint, mcnpx, None, iz_aw, output)?;
+    let (e, o) = (get(endf), options(threads)?);
+    let r = run(py, || api::acer_dosimetry(&e, mat, temp, &a, &o))?;
+    acer_result(py, r)
+}
+
+/// Photoatomic data. `relaxation` is the atomic relaxation tape (for
+/// fluorescence data), or None. Returns (ACE file, directory).
+#[pyfunction]
+#[pyo3(signature = (photoatomic, relaxation=None, *, mat, hk="", suff=None, iprint=None, mcnpx=false,
+                    iz_aw=Vec::new(), output="text", threads=None))]
+#[allow(clippy::too_many_arguments)]
+fn acer_photoatomic<'py>(
+    py: Python<'py>,
+    photoatomic: &Bound<'py, Tape>,
+    relaxation: Option<Bound<'py, Tape>>,
+    mat: i32,
+    hk: &str,
+    suff: Option<f64>,
+    iprint: Option<i32>,
+    mcnpx: bool,
+    iz_aw: Vec<(i32, f64)>,
+    output: &str,
+    threads: Option<usize>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let a = acer_opts(hk, suff, iprint, mcnpx, None, iz_aw, output)?;
+    let (p, l, o) = (get(photoatomic), relaxation.as_ref().map(get), options(threads)?);
+    let r = run(py, || api::acer_photoatomic(&p, l.as_ref(), mat, &a, &o))?;
+    acer_result(py, r)
+}
+
+/// Photonuclear data from the ENDF tape and its PENDF tape. Returns (ACE
+/// file, directory).
+#[pyfunction]
+#[pyo3(signature = (endf, pendf, *, mat, hk="", suff=None, iprint=None, mcnpx=false, izaopt=None,
+                    iz_aw=Vec::new(), output="text", threads=None))]
+#[allow(clippy::too_many_arguments)]
+fn acer_photonuclear<'py>(
+    py: Python<'py>,
+    endf: &Bound<'py, Tape>,
+    pendf: &Bound<'py, Tape>,
+    mat: i32,
+    hk: &str,
+    suff: Option<f64>,
+    iprint: Option<i32>,
+    mcnpx: bool,
+    izaopt: Option<i32>,
+    iz_aw: Vec<(i32, f64)>,
+    output: &str,
+    threads: Option<usize>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let a = acer_opts(hk, suff, iprint, mcnpx, izaopt, iz_aw, output)?;
+    let (e, p, o) = (get(endf), get(pendf), options(threads)?);
+    let r = run(py, || api::acer_photonuclear(&e, &p, mat, &a, &o))?;
+    acer_result(py, r)
+}
+
+/// Check, print and edit a text ACE file. Returns (ACE file, directory),
+/// or with plot=True (ACE file, directory, plot tape for viewr). suff < 0,
+/// hk="" and no iz_aw keep the old values.
+#[pyfunction]
+#[pyo3(signature = (ace, *, plot=false, hk="", suff=None, iprint=None, mcnpx=false, iz_aw=Vec::new(),
+                    threads=None))]
+#[allow(clippy::too_many_arguments)]
+fn acer_edit<'py>(
+    py: Python<'py>,
+    ace: &Bound<'py, Tape>,
+    plot: bool,
+    hk: &str,
+    suff: Option<f64>,
+    iprint: Option<i32>,
+    mcnpx: bool,
+    iz_aw: Vec<(i32, f64)>,
+    threads: Option<usize>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let a = acer_opts(hk, suff, iprint, mcnpx, None, iz_aw, "text")?;
+    let t = get(ace);
+    if t.mode != Mode::Text {
+        return Err(PyValueError::new_err("acer: the ACE file must be text"));
+    }
+    let o = options(threads)?;
+    let r = run(py, || api::acer_edit(&t, plot, &a, &o))?;
+    acer_result(py, r)
+}
+
+// ---------------------------------------------------------------------------
 
 #[pymodule]
 fn rustjoy(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -1025,6 +1546,16 @@ fn rustjoy(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(groupr, m)?)?;
     m.add_function(wrap_pyfunction!(dtfr, m)?)?;
     m.add_function(wrap_pyfunction!(powr, m)?)?;
+    m.add_function(wrap_pyfunction!(errorr, m)?)?;
+    m.add_function(wrap_pyfunction!(covr, m)?)?;
+    m.add_function(wrap_pyfunction!(plotr, m)?)?;
+    m.add_function(wrap_pyfunction!(viewr, m)?)?;
+    m.add_function(wrap_pyfunction!(acer_fast, m)?)?;
+    m.add_function(wrap_pyfunction!(acer_thermal, m)?)?;
+    m.add_function(wrap_pyfunction!(acer_dosimetry, m)?)?;
+    m.add_function(wrap_pyfunction!(acer_photoatomic, m)?)?;
+    m.add_function(wrap_pyfunction!(acer_photonuclear, m)?)?;
+    m.add_function(wrap_pyfunction!(acer_edit, m)?)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     Ok(())
 }

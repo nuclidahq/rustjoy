@@ -5,7 +5,7 @@
 use crate::endf::Ctx;
 use crate::farr::RV;
 use crate::ffmt;
-use crate::fio::{Kind, Val};
+use crate::fio::{geti, Kind, Val};
 use crate::fmath::nint;
 
 /// Size of the record buffer `a` (nbuf in the Fortran).
@@ -16,14 +16,6 @@ const NBUF: usize = 1000000;
 pub struct Moder {
     ntw: i32,
     ng: i32,
-}
-
-fn geti(v: &Option<Val>, d: i32) -> i32 {
-    match v {
-        Some(Val::Int(i)) => *i,
-        Some(Val::Real(x)) => *x as i32,
-        _ => d,
-    }
 }
 
 /// `read(nsysi,*) nin,nout`-style integer card.

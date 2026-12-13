@@ -27,9 +27,11 @@
 //!
 //! Before the comparison, only bytes that differ between two runs of
 //! NJOY2016 itself are masked (the same rules as `tools/compare.py`):
-//! CPU times and the date and time in text files, and bytes 68..135 of the
+//! CPU times and the date and time in text files, the date in the header
+//! of a text ACE file, and bytes 68..135 of the
 //! tape label and of the MF1/MT451 Hollerith cards in binary tapes (the
-//! Fortran fills them from uninitialised memory).
+//! Fortran fills them from uninitialised memory), and the `nw` word of the
+//! tape label when it is not 17 (ERRORR can write it from an unset local).
 //!
 //! Build with `--release` (`cargo test --release`): the debug build is many
 //! times slower.
@@ -59,6 +61,11 @@ macro_rules! examples {
 examples! {
     b10_gaspr => "b10-gaspr",
     fe_groupr => "fe-groupr",
+    h2_errorr => "h2-errorr",
+    h2_covr => "h2-covr",
+    h2_viewr => "h2-viewr",
+    b10_plotr => "b10-plotr",
+    h2_acer => "h2-acer",
     h2_reconr => "h2-reconr",
     mixr_h2_b10 => "mixr-h2-b10",
     parah_leapr => "parah-leapr",
@@ -305,4 +312,9 @@ fn masks_match_compare_py() {
     assert!(s.contains("##/##/## ##:##:##"), "{}", s);
     // a line that ends in 's' but not with an f8.1 time is not changed
     assert_eq!(mask_text(b"   1234 cards"), b"   1234 cards".to_vec());
+    // the date in the header line of a text ACE file (also MCNPX format)
+    let ace = b"  1002.10c    1.996800  2.5300E-08   12/12/26\nh-2 12/12/26\n";
+    assert_eq!(mask_tape(ace), b"  1002.10c    1.996800  2.5300E-08   ##/##/##\nh-2 12/12/26\n".to_vec());
+    let mcnpx = b"   1002.711nc    1.996800  2.5300E-08   12/12/26\n";
+    assert_eq!(mask_tape(mcnpx), b"   1002.711nc    1.996800  2.5300E-08   ##/##/##\n".to_vec());
 }

@@ -13,7 +13,7 @@
 use crate::endf::Ctx;
 use crate::farr::RV;
 use crate::ffmt;
-use crate::fio::{fatal_runtime, Kind, RecW, Val};
+use crate::fio::{fatal_runtime, geti, getr, Kind, RecW, Val};
 
 /// Extra words past the Fortran array sizes.
 const SLACK: usize = 20000;
@@ -75,22 +75,6 @@ fn chars(v: &Option<Val>, n: usize) -> Vec<u8> {
         }
     }
     out
-}
-
-fn geti(v: &Option<Val>, d: i32) -> i32 {
-    match v {
-        Some(Val::Int(i)) => *i,
-        Some(Val::Real(x)) => *x as i32,
-        _ => d,
-    }
-}
-
-fn getr(v: &Option<Val>, d: f64) -> f64 {
-    match v {
-        Some(Val::Real(x)) => *x,
-        Some(Val::Int(i)) => *i as f64,
-        _ => d,
-    }
 }
 
 /// The saved variable of `resxsr` (`integer::nx=31` has the save

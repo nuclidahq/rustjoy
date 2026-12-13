@@ -31,7 +31,7 @@ pub use weight::{gengpg, gengpn};
 use crate::endf::Ctx;
 use crate::farr::{pack_text, unpack_text, F, R3, RM, RV};
 use crate::ffmt;
-use crate::fio::{Kind, RecW, Val};
+use crate::fio::{getc, geti, getr, Kind, RecW};
 use crate::fmath::{exp, log, nint, pow, powc, sqrt};
 use crate::groupr_tables::*;
 use crate::util::physics::*;
@@ -42,30 +42,6 @@ const MAXR1: usize = 1000;
 const MAXR2: usize = 10000;
 /// Extra words past the Fortran array sizes.
 const SLACK: usize = 4096;
-
-fn geti(v: &Option<Val>, d: i32) -> i32 {
-    match v {
-        Some(Val::Int(i)) => *i,
-        Some(Val::Real(x)) => *x as i32,
-        _ => d,
-    }
-}
-
-fn getr(v: &Option<Val>, d: f64) -> f64 {
-    match v {
-        Some(Val::Real(x)) => *x,
-        Some(Val::Int(i)) => *i as f64,
-        _ => d,
-    }
-}
-
-/// The first n characters of a list-directed character value, blank padded.
-fn getc(v: &Option<Val>, n: usize, d: &str) -> String {
-    match v {
-        Some(Val::Char(s)) => pad(s, n),
-        _ => d.to_string(),
-    }
-}
 
 /// `s` blank-padded to n characters and cut there.
 fn pad(s: &str, n: usize) -> String {

@@ -1,6 +1,8 @@
 //! The parts of NJOY2016 `mathm.f90` that the ported modules use: `erfc`
-//! (SLATEC derfc) with its helpers `csevl` and `initds`.
+//! (SLATEC derfc) with its helpers `csevl` and `initds`, `legndr`, and
+//! `e1` and `gami` (with their SLATEC helpers) for the Madland-Nix spectrum.
 
+use crate::endf::Ctx;
 use crate::fmath::{exp, log, sqrt};
 use std::sync::OnceLock;
 
@@ -126,4 +128,479 @@ pub fn legndr(x: f64, p: &mut [f64], np: i32) {
         let h = g - p[iu - 1];
         p[iu + 1] = h + g - h / ((i + 1) as f64);
     }
+}
+
+/// The SLATEC machine constants used by mathm.f90.
+const D1MACH3: f64 = 1.1102230246251565e-16; // two**(-digits(one)) = 2**-53
+const D1MACH4: f64 = 2.220446049250313e-16; // two**(1-digits(one)) = 2**-52
+
+struct E1Init {
+    ntae10: i32,
+    ntae11: i32,
+    ntae12: i32,
+    nte11: i32,
+    nte12: i32,
+    ntae13: i32,
+    ntae14: i32,
+    xmax: f64,
+}
+
+fn e1_init() -> &'static E1Init {
+    static I: OnceLock<E1Init> = OnceLock::new();
+    I.get_or_init(|| {
+        let eta = D1MACH3 / 10.0;
+        let xmaxt = -log(f64::MIN_POSITIVE);
+        E1Init {
+            ntae10: initds(&AE10CS, 50, eta),
+            ntae11: initds(&AE11CS, 60, eta),
+            ntae12: initds(&AE12CS, 41, eta),
+            nte11: initds(&E11CS, 29, eta),
+            nte12: initds(&E12CS, 25, eta),
+            ntae13: initds(&AE13CS, 50, eta),
+            ntae14: initds(&AE14CS, 64, eta),
+            xmax: xmaxt - log(xmaxt),
+        }
+    })
+}
+
+/// `e1`: the exponential integral E1(x) (SLATEC de1), as in mathm.f90.
+pub fn e1(c: &mut Ctx, x: f64) -> f64 {
+    let t = e1_init();
+    let one = 1.0f64;
+    let zero = 0.0f64;
+    let c1 = 0.6875e0f64;
+    if x <= -32.0 * one {
+        let xx = 64.0 / x + 1.0;
+        exp(-x) / x * (1.0 + csevl(xx, &AE10CS, t.ntae10))
+    } else if x <= -8.0 * one {
+        let xx = (64.0 / x + 5.0) / 3.0;
+        exp(-x) / x * (1.0 + csevl(xx, &AE11CS, t.ntae11))
+    } else if x <= -4.0 * one {
+        let xx = 16.0 / x + 3.0;
+        exp(-x) / x * (1.0 + csevl(xx, &AE12CS, t.ntae12))
+    } else if x <= -one {
+        let xx = (2.0 * x + 5.0) / 3.0;
+        -log(-x) + csevl(xx, &E11CS, t.nte11)
+    } else if x <= one {
+        if x == zero {
+            c.error("e1", "x is 0", " ");
+        }
+        (-log(x.abs()) - c1 + x) + csevl(x, &E12CS, t.nte12)
+    } else if x <= 4.0 * one {
+        let xx = (8.0 / x - 5.0) / 3.0;
+        exp(-x) / x * (1.0 + csevl(xx, &AE13CS, t.ntae13))
+    } else if x <= t.xmax {
+        let xx = 8.0 / x - 1.0;
+        exp(-x) / x * (1.0 + csevl(xx, &AE14CS, t.ntae14))
+    } else {
+        0.0
+    }
+}
+
+/// `gami`: the incomplete gamma function (SLATEC dgami).
+pub fn gami(c: &mut Ctx, a: f64, x: f64) -> f64 {
+    let zero = 0.0f64;
+    if a <= zero {
+        c.error("gami", "a must be gt zero", " ");
+    }
+    if x < zero {
+        c.error("gami", "x must be ge zero", " ");
+    }
+    let mut gami = 0.0;
+    if x != zero {
+        let factor = exp(dlngam(c, a) + a * log(x));
+        gami = factor * dgamit(c, a, x);
+    }
+    gami
+}
+
+/// Fortran `aint`.
+fn aint(x: f64) -> f64 {
+    x.trunc()
+}
+
+/// Fortran `sign(a,b)`.
+fn fsign(a: f64, b: f64) -> f64 {
+    if b >= 0.0 && !(b == 0.0 && b.is_sign_negative()) {
+        a.abs()
+    } else {
+        -a.abs()
+    }
+}
+
+/// SLATEC `dlgams`.
+fn dlgams(c: &mut Ctx, x: f64, dlgam: &mut f64, sgngam: &mut f64) {
+    let zero = 0.0f64;
+    let two = 2.0f64;
+    let tenth = 0.1e0f64;
+    *dlgam = dlngam(c, x);
+    *sgngam = 1.0;
+    if x > zero {
+        return;
+    }
+    let intx = ((-aint(x)) % two + tenth) as i32;
+    if intx == 0 {
+        *sgngam = -1.0;
+    }
+}
+
+/// SLATEC `dlngam`.
+fn dlngam(c: &mut Ctx, x: f64) -> f64 {
+    let sq2pil = 0.91893853320467274178032973640562e0f64;
+    let sqpi2l = 0.225791352644727432363097614947441e0f64;
+    let pi = 3.14159265358979323846264338327950e0f64;
+    let zero = 0.0f64;
+    let one = 1.0f64;
+    let temp = 1.0 / log(f64::MAX);
+    let xmax = temp * f64::MAX;
+    let dxrel = sqrt(D1MACH4);
+    let y = x.abs();
+    let z = (2.0 * x - 1.0) / 2.0;
+    if y <= 10.0 * one {
+        log(dgamma(c, x).abs())
+    } else {
+        if y > xmax {
+            c.error("dlngam", "abs(x) so big dlngam overflows", " ");
+        }
+        if x > zero {
+            sq2pil + z * log(x) - x + d9lgmc(c, y)
+        } else {
+            let sinpiy = crate::fmath::sin(pi * y).abs();
+            if sinpiy == zero {
+                c.error("dlngam", "x is a negative integer", " ");
+            }
+            if ((x - aint(z)) / x).abs() < dxrel {
+                c.mess("dlngam", "answer lt half precision because x too near", "negative integer");
+            }
+            sqpi2l + z * log(y) - x - log(sinpiy) - d9lgmc(c, y)
+        }
+    }
+}
+
+/// SLATEC `d9lgit`.
+fn d9lgit(c: &mut Ctx, a: f64, x: f64, algap1: f64) -> f64 {
+    let zero = 0.0f64;
+    let eps = D1MACH3 / 2.0;
+    let sqeps = sqrt(D1MACH4);
+    if x <= zero || a < x {
+        c.error("d9lgit", "x should be gt 0.0 and le a", " ");
+    }
+    let ax = a + x;
+    let a1x = ax + 1.0;
+    let mut r = 0.0f64;
+    let mut p = 1.0f64;
+    let mut s = p;
+    let mut k = 0;
+    while p.abs() >= eps * s {
+        k += 1;
+        if k > 200 {
+            c.error("d9lgit", "no convergence in 200 terms of continued fraction", " ");
+        }
+        let fk = k as f64;
+        let t = (a + fk) * x * (1.0 + r);
+        r = t / ((ax + fk) * (a1x + fk) - t);
+        p = r * p;
+        s = s + p;
+    }
+    let hstar = 1.0 - x * s / a1x;
+    if hstar < sqeps {
+        c.mess("d9lgit", "result less than half precision", " ");
+    }
+    -x - algap1 - log(hstar)
+}
+
+/// SLATEC `d9lgmc`.
+fn d9lgmc(c: &mut Ctx, x: f64) -> f64 {
+    let one = 1.0f64;
+    let eta = D1MACH3;
+    let nalgm = initds(&ALGMCS, 15, eta);
+    let xbig = 1.0 / sqrt(D1MACH4);
+    let xmax = exp((log(f64::MAX / 12.0)).min(-log(12.0 * f64::MIN_POSITIVE)));
+    if x < 10.0 * one {
+        c.error("d9lgmc", "x must be ge 10", " ");
+    }
+    if x < xmax {
+        let mut d = 1.0 / (12.0 * x);
+        if x < xbig {
+            let q = 10.0 / x;
+            let xx = 2.0 * (q * q) - 1.0;
+            d = csevl(xx, &ALGMCS, nalgm) / x;
+        }
+        d
+    } else {
+        0.0
+    }
+}
+
+/// SLATEC `dgamit`: Tricomi's form of the incomplete gamma function.
+#[allow(unused_assignments)]
+fn dgamit(c: &mut Ctx, a: f64, x: f64) -> f64 {
+    let zero = 0.0f64;
+    let one = 1.0f64;
+    let alneps = -log(D1MACH3);
+    let sqeps = sqrt(D1MACH4);
+    if x < zero {
+        c.error("dgamit", "x is negative", " ");
+    }
+    let mut alx = 0.0f64;
+    if x != zero {
+        alx = log(x);
+    }
+    let mut sga = 1.0f64;
+    if a != zero {
+        sga = fsign(one, a);
+    }
+    let ainta = aint(a + sga / 2.0);
+    let aeps = a - ainta;
+    let (mut algap1, mut sgngam) = (0.0f64, 0.0f64);
+    if x <= zero {
+        let mut d = 0.0;
+        if ainta > zero || aeps != zero {
+            d = dgamr(c, a + 1.0);
+        }
+        d
+    } else if x <= one {
+        if a >= -one / 2.0 || aeps != zero {
+            dlgams(c, a + 1.0, &mut algap1, &mut sgngam);
+        }
+        d9gmit(c, a, x, algap1, sgngam, alx)
+    } else if a >= x {
+        let y = dlngam(c, a + 1.0);
+        let t = d9lgit(c, a, x, y);
+        exp(t)
+    } else {
+        let alng = d9lgic(c, a, x, alx);
+        // evaluate dgamit in terms of log (dgamic (a, x))
+        let mut h = 1.0f64;
+        if aeps == zero && ainta <= zero {
+            let t = -a * alx + log(h.abs());
+            fsign(exp(t), h)
+        } else {
+            dlgams(c, a + 1.0, &mut algap1, &mut sgngam);
+            let mut t = log(a.abs()) + alng - algap1;
+            if t > alneps {
+                t = t - a * alx;
+                -sga * sgngam * exp(t)
+            } else {
+                if t > -alneps {
+                    h = 1.0 - sga * sgngam * exp(t);
+                }
+                if h.abs() <= sqeps {
+                    c.mess("dgamit", "result lt half precision", " ");
+                }
+                t = -a * alx + log(h.abs());
+                fsign(exp(t), h)
+            }
+        }
+    }
+}
+
+/// SLATEC `dgamlm`.
+fn dgamlm(c: &mut Ctx, xmin: &mut f64, xmax: &mut f64) {
+    let one = 1.0f64;
+    let c1 = 0.2258e0f64;
+    let c2 = 0.9189e0f64;
+    let mut xold = 0.0f64;
+    let alnsml = log(f64::MIN_POSITIVE);
+    *xmin = -alnsml;
+    let mut i = 0;
+    while (*xmin - xold).abs() >= one / 200.0 {
+        i += 1;
+        if i > 10 {
+            c.error("dgamlm", "unable to find xmin", " ");
+        }
+        xold = *xmin;
+        let xln = log(*xmin);
+        *xmin = *xmin - *xmin * ((*xmin + one / 2.0) * xln - *xmin - c1 + alnsml) / (*xmin * xln + one / 2.0);
+    }
+    *xmin = -*xmin + one / 100.0;
+    let alnbig = log(f64::MAX);
+    *xmax = alnbig;
+    i = 0;
+    while (*xmax - xold).abs() >= one / 200.0 {
+        i += 1;
+        if i > 10 {
+            c.error("dgamlm", "unable to find xmax", " ");
+        }
+        xold = *xmax;
+        let xln = log(*xmax);
+        *xmax = *xmax - *xmax * ((*xmax - one / 2.0) * xln - *xmax + c2 - alnbig) / (*xmax * xln - one / 2.0);
+    }
+    *xmax = *xmax - one / 100.0;
+    *xmin = xmin.max(-*xmax + 1.0);
+}
+
+/// SLATEC `dgamma`: the complete gamma function.
+fn dgamma(c: &mut Ctx, x: f64) -> f64 {
+    let pi = 3.14159265358979323846264338327950e0f64;
+    let sq2pil = 0.91893853320467274178032973640562e0f64;
+    let zero = 0.0f64;
+    let one = 1.0f64;
+    let c1 = 0.9375e0f64;
+    let eta = D1MACH3 / 10.0;
+    let ngam = initds(&GAMCS, 42, eta);
+    let (mut xmin, mut xmax) = (0.0f64, 0.0f64);
+    dgamlm(c, &mut xmin, &mut xmax);
+    let dxrel = sqrt(D1MACH4);
+
+    let mut y = x.abs();
+    let mut dgamma;
+    if y <= 10.0 * one {
+        // compute gamma(x) for -xbnd .le. x .le. xbnd.  reduce interval
+        //  and find gamma(1+y) for 0.0 .le. y .lt. 1.0 first of all.
+        let mut n = x as i32;
+        if x < zero {
+            n -= 1;
+        }
+        y = x - n as f64;
+        n -= 1;
+        let xx = 2.0 * y - 1.0;
+        dgamma = c1 + csevl(xx, &GAMCS, ngam);
+        if n < 0 {
+            n = -n;
+            if x == zero {
+                c.error("dgamma", "x is 0", " ");
+            }
+            if x < zero && x + n as f64 - 2.0 == zero {
+                c.error("dgamma", "x is a negative integer", " ");
+            }
+            if x < -one / 2.0 && ((x - aint(x - one / 2.0)) / x).abs() < dxrel {
+                c.mess("dgamma", "answer lt half precision because x too near", " negative integer");
+            }
+            for i in 1..=n {
+                dgamma = dgamma / (x + i as f64 - 1.0);
+            }
+        } else if n > 0 {
+            for i in 1..=n {
+                dgamma = (y + i as f64) * dgamma;
+            }
+        }
+    } else {
+        // gamma(x) for abs(x) .gt. 10.0.  recall y = abs(x).
+        if x > xmax {
+            c.error("dgamma", "x so big gamma overflows", " ");
+        }
+        dgamma = 0.0;
+        if x >= xmin {
+            dgamma = exp((y - one / 2.0) * log(y) - y + sq2pil + d9lgmc(c, y));
+            if x <= zero {
+                if ((x - aint(x - one / 2.0)) / x).abs() < dxrel {
+                    c.mess("dgamma", "answer lt half precision, x too near", " negative integer");
+                }
+                let sinpiy = crate::fmath::sin(pi * y);
+                if sinpiy == zero {
+                    c.error("dgamma", "x is a negative integer", " ");
+                }
+                dgamma = -pi / (y * sinpiy * dgamma);
+            }
+        }
+    }
+    dgamma
+}
+
+/// SLATEC `dgamr`: the reciprocal of the gamma function.
+fn dgamr(c: &mut Ctx, x: f64) -> f64 {
+    let zero = 0.0f64;
+    let one = 1.0f64;
+    if x <= zero && aint(x) == x {
+        return 0.0;
+    }
+    if x.abs() <= 10.0 * one {
+        1.0 / dgamma(c, x)
+    } else {
+        let (mut alngx, mut sgngx) = (0.0f64, 0.0f64);
+        dlgams(c, x, &mut alngx, &mut sgngx);
+        sgngx * exp(-alngx)
+    }
+}
+
+/// SLATEC `d9gmit`: Tricomi's incomplete gamma function for small x.
+fn d9gmit(c: &mut Ctx, a: f64, x: f64, algap1: f64, sgngam: f64, alx: f64) -> f64 {
+    let _ = alx;
+    let zero = 0.0f64;
+    let one = 1.0f64;
+    let eps = D1MACH3 / 2.0;
+    let bot = log(f64::MIN_POSITIVE);
+    if x <= zero {
+        c.error("d9gmit", "x should be gt 0", " ");
+    }
+    let mut ma = (a + one / 2.0) as i32;
+    if a < zero {
+        ma = (a - one / 2.0) as i32;
+    }
+    let aeps = a - ma as f64;
+    let mut ae = a;
+    if a < -one / 2.0 {
+        ae = aeps;
+    }
+    let mut t = 1.0f64;
+    let mut te = ae;
+    let mut s = t;
+    let mut k = 0;
+    while t.abs() >= eps * s.abs() {
+        k += 1;
+        if k > 200 {
+            c.error("d9gmit", "no convergence in 200 terms of taylor-s series", " ");
+        }
+        let fk = k as f64;
+        te = -x * te / fk;
+        t = te / (ae + fk);
+        s = s + t;
+    }
+    if a >= -one / 2.0 {
+        let algs = -algap1 + log(s);
+        exp(algs)
+    } else {
+        let mut algs = -dlngam(c, 1.0 + aeps) + log(s);
+        s = 1.0;
+        let m = -ma - 1;
+        if m != 0 {
+            t = 1.0;
+            k = 0;
+            while t.abs() >= eps * s.abs() && k < m {
+                k += 1;
+                t = x * t / (aeps - (m + 1 - k) as f64);
+                s = s + t;
+            }
+        }
+        let mut d = 0.0;
+        algs = -(ma as f64) * log(x) + algs;
+        if s == zero || aeps == zero {
+            d = exp(algs);
+        } else {
+            let sgng2 = sgngam * fsign(one, s);
+            let alg2 = -x - algap1 + log(s.abs());
+            if alg2 > bot {
+                d = sgng2 * exp(alg2);
+            }
+            if algs > bot {
+                d = d + exp(algs);
+            }
+        }
+        d
+    }
+}
+
+/// SLATEC `d9lgic`: the log complementary incomplete gamma function
+/// for large x and a .le. x.
+fn d9lgic(c: &mut Ctx, a: f64, x: f64, alx: f64) -> f64 {
+    let eps = D1MACH3 / 2.0;
+    let xpa = x + 1.0 - a;
+    let xma = x - 1.0 - a;
+    let mut r = 0.0f64;
+    let mut p = 1.0f64;
+    let mut s = p;
+    let mut k = 0;
+    while p.abs() >= eps * s {
+        k += 1;
+        if k > 300 {
+            c.error("d9lgic", "no convergence in 300 terms of continued fraction", " ");
+        }
+        let fk = k as f64;
+        let t = fk * (a - fk) * (1.0 + r);
+        r = -t / ((xma + 2.0 * fk) * (xpa + 2.0 * fk) + t);
+        p = r * p;
+        s = s + p;
+    }
+    a * alx - x + log(s / xpa)
 }

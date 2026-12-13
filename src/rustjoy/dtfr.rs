@@ -14,7 +14,7 @@
 use crate::endf::Ctx;
 use crate::farr::RV;
 use crate::ffmt;
-use crate::fio::{Kind, Val};
+use crate::fio::{getc, geti, getr, Kind};
 use crate::fmath::{int, log, log10, nint, pow, powi};
 use crate::util::dater;
 
@@ -26,36 +26,6 @@ const NWSMAX: i32 = 500000;
 const SLACK: usize = 20000;
 const ZERO: f64 = 0.0;
 const TEN: f64 = 10.0;
-
-fn geti(v: &Option<Val>, d: i32) -> i32 {
-    match v {
-        Some(Val::Int(i)) => *i,
-        Some(Val::Real(x)) => *x as i32,
-        _ => d,
-    }
-}
-
-fn getr(v: &Option<Val>, d: f64) -> f64 {
-    match v {
-        Some(Val::Real(x)) => *x,
-        Some(Val::Int(i)) => *i as f64,
-        _ => d,
-    }
-}
-
-/// A list-directed character value of length n (blank padded), or `d`.
-fn getc(v: &Option<Val>, n: usize, d: &str) -> String {
-    match v {
-        Some(Val::Char(s)) => {
-            let mut t: String = s.chars().take(n).collect();
-            while t.len() < n {
-                t.push(' ');
-            }
-            t
-        }
-        _ => d.to_string(),
-    }
-}
 
 /// `n` values per line in `1p,ew.d`, after `lead` on each line.
 fn lines(vals: &[f64], n: usize, w: usize, d: usize, lead: &str) -> String {

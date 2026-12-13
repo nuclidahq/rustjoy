@@ -1,10 +1,10 @@
 //! POWR lib=2: the EPRI-CELL thermal library (LIBRAR input).
 
-use super::{a4s, geti, getr, getc, pe, rows, rowsi, rowsj, Powr, SLACK};
+use super::{a4s, pe, rows, rowsi, rowsj, Powr, SLACK};
 use crate::endf::Ctx;
 use crate::farr::RV;
 use crate::ffmt;
-use crate::fio::Kind;
+use crate::fio::{getc, geti, getr, Kind};
 use crate::fmath::nint;
 
 const ZERO: f64 = 0.0;

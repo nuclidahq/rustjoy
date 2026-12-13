@@ -1,14 +1,17 @@
 //! Rust port of NJOY2016 modules (RECONR, BROADR).
 pub mod api;
 pub mod broadr;
+pub mod covr;
 pub mod deck;
 pub mod dtfr;
+pub mod errorr;
 pub mod gaminr;
 pub mod endf;
 pub mod farr;
 #[path = "../common/ffmt.rs"]
 pub mod ffmt;
 pub mod gaspr;
+pub mod graph;
 pub mod groupr;
 pub mod powr;
 pub mod groupr_tables;
@@ -30,3 +33,6 @@ pub mod resxsr;
 pub mod samm;
 pub mod tape;
 pub mod util;
+pub mod acer;
+pub mod plotr;
+pub mod viewr;
