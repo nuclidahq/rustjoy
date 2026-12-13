@@ -11,7 +11,9 @@ Two test suites compare with these checksums:
 * `tests/examples.rs` runs each deck with the `rustjoy` command. Every
   file is the same as the NJOY2016 file, with the listing and the standard
   output.
-* `python/tests/test_examples.py` does the work of each deck with the
+* `python/tests/examples/` has one Python file for each deck
+  (`test_NAME.py` for `examples/NAME/input`). Each file does the work of
+  its deck with the
   Python steps (`Evaluation | Reconstruct() | ...`) and compares the
   files. The modules that do not have a step yet (ERRORR, COVR, PLOTR,
   VIEWR, ACER) run with the functions of {mod}`rustjoy.njoy`. So does

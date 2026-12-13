@@ -813,13 +813,14 @@ only: `RUSTJOY_LIVE_ONLY=1` skips the stored Linux checksums.
 NJOY=/path/to/njoy RUSTJOY_LIVE_ONLY=1 cargo test --release --test examples
 ```
 
-`python/tests/test_examples.py` does the work of the same 16 decks with
-the Python steps and compares the files with the same checksums. The docs
+`python/tests/examples/` has one Python file for each of the same 16
+decks (`test_NAME.py` for `examples/NAME/input`). Each file does the work
+of its deck with the Python steps and compares the files with the same checksums. The docs
 page "Validation against NJOY2016" tells where a step is not byte for byte
 the same as an NJOY deck, and why.
 
 ```bash
-python -m pytest python/tests/test_examples.py
+python -m pytest python/tests/examples
 ```
 
 ### Continuous integration
