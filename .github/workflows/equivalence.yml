@@ -31,7 +31,7 @@ jobs:
         env:
           WANT: ${{ github.event.inputs.modules }}
         run: |
-          ALL="reconr broadr heatr moder thermr unresr gaspr purr leapr mixr resxsr dtfr gaminr groupr powr"
+          ALL="reconr broadr heatr moder thermr unresr gaspr purr leapr mixr resxsr dtfr gaminr groupr powr errorr covr viewr plotr acer"
           SEL=${WANT:-$ALL}
           for m in $SEL; do
             case " $ALL " in *" $m "*) ;; *) echo "unknown module: $m"; exit 1;; esac
