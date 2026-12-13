@@ -701,6 +701,7 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
             max_tolerance: s.opt("max_tolerance")?,
             integral_tolerance: s.opt("integral_tolerance")?,
             bootstrap: s.get("bootstrap", false)?,
+            start_temperature: s.opt("start_temperature")?,
         }),
         "Unresolved" => {
             let d = Unresolved::default();
@@ -976,6 +977,7 @@ pub(crate) fn default_settings(py: Python<'_>, name: &str) -> PyResult<Py<PyDict
             d.set_item("max_tolerance", s.max_tolerance)?;
             d.set_item("integral_tolerance", s.integral_tolerance)?;
             d.set_item("bootstrap", s.bootstrap)?;
+            d.set_item("start_temperature", s.start_temperature)?;
         }
         "Unresolved" => {
             let s = Unresolved::default();

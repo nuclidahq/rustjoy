@@ -61,6 +61,7 @@ guide/errors
 rust
 cli
 migration
+validation
 ```
 
 ```{toctree}

@@ -440,7 +440,13 @@ fn mix_and_resxs() {
     )
     .unwrap()
     .tape;
-    assert!(same(m.tape(), &t));
+    // The same records, but a blank tape label in place of the FEND record
+    // that MIXR writes there, so that the result can be written as text.
+    assert_eq!(m.tape().records[1..], t.records[1..]);
+    assert_eq!(t.records[0].len(), 20 + 48);
+    assert_eq!(m.tape().records[0].len(), 20 + 136);
+    let text = m.to_bytes(None).unwrap();
+    assert!(text.starts_with(&[b' '; 66]) && text[66..].starts_with(b"   1 0  0    0"));
     // No such temperature.
     assert!(matches!(mix(&[(h2_296(), 1.0), (&b, 1.0)], &Mix::default()), Err(FlowError::Data(_))));
     assert!(matches!(mix(&[], &Mix::default()), Err(FlowError::Setting { .. })));
@@ -603,6 +609,12 @@ fn photon_data() {
     let g = run(&(Reconstruct::default() | gamma), &h);
     assert_eq!(g.kind(), MaterialKind::Photon);
     assert_eq!(g.name(), "H");
+    // The group bounds of MF1/MT451 in text: a binary GAMINR tape has no
+    // title word, and MODER then reads the bounds one word off (1.0E+12 in
+    // place of the first bound).
+    let text = String::from_utf8(g.to_bytes(None).unwrap()).unwrap();
+    let line = text.lines().nth(3).unwrap();
+    assert!(line.starts_with(" 0.000000+0 1.00000+12 1.000000+4 1.000000+5"), "{}", line);
     let layout = DtfLayout::Table {
         tables: 5,
         groups: 12,

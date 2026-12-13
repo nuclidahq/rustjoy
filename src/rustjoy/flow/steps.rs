@@ -256,8 +256,8 @@ impl Process for Reconstruct {
                 "Reconstruct needs evaluated cross sections; a thermal scattering law is used by Thermal(law=...)".into()
             );
         }
-        if !state.sections.iter().any(|&(mf, _)| mf == 3 || mf == 23) {
-            return Err("the evaluation has no cross sections (MF3 or MF23)".into());
+        if !state.sections.iter().any(|&(mf, _)| matches!(mf, 3 | 10 | 13 | 23)) {
+            return Err("the evaluation has no cross sections (MF3, MF10, MF13 or MF23)".into());
         }
         let mut w = Vec::new();
         if self.tolerance > 0.01 {
@@ -305,6 +305,10 @@ pub struct Broaden {
     pub integral_tolerance: Option<f64>,
     /// Broaden each temperature from the one before it (NJOY `istrap`).
     pub bootstrap: bool,
+    /// The temperature of the input data in K (NJOY `temp1`; `None`: the
+    /// temperature on the data). Give it only when the data is at another
+    /// temperature than the one written on it.
+    pub start_temperature: Option<f64>,
 }
 
 impl Broaden {
@@ -317,6 +321,7 @@ impl Broaden {
             max_tolerance: None,
             integral_tolerance: None,
             bootstrap: false,
+            start_temperature: None,
         }
     }
 }
@@ -342,7 +347,13 @@ impl Process for Broaden {
         tolerance_ok(self.tolerance, "tolerance")?;
         opt_positive(self.max_energy, "maximum energy")?;
         opt_positive(self.max_tolerance, "maximum tolerance")?;
-        opt_positive(self.integral_tolerance, "integral tolerance")
+        opt_positive(self.integral_tolerance, "integral tolerance")?;
+        if let Some(t) = self.start_temperature {
+            if !t.is_finite() || t < 0.0 {
+                return Err(format!("the start temperature must be 0 K or more, not {} K", t));
+            }
+        }
+        Ok(())
     }
     fn check_state(&self, state: &mut State) -> Check {
         need_neutron(state, "Broaden")?;
@@ -358,7 +369,7 @@ impl Process for Broaden {
                 kelvin(&state.temperatures)
             ));
         }
-        let start = state.temperatures[0];
+        let start = self.start_temperature.unwrap_or(state.temperatures[0]);
         if let Some(t) = self.temperatures.iter().find(|&&t| t < start && !same_temperature(t, start)) {
             return Err(format!("Broaden cannot go down from {} K to {} K", start, t));
         }
@@ -366,7 +377,7 @@ impl Process for Broaden {
         Ok(Vec::new())
     }
     fn apply(&self, input: &Pointwise, options: &Options) -> Applied<Pointwise> {
-        let start = input.temperatures().first().copied().unwrap_or(0.0);
+        let start = self.start_temperature.unwrap_or_else(|| input.temperatures().first().copied().unwrap_or(0.0));
         let o = api::BroadrOpts {
             mat: input.material().mat,
             temperatures: self.temperatures.clone(),
@@ -1381,7 +1392,10 @@ impl Process for PhotonGroupAverage {
             weight,
             reactions: self.reactions.iter().map(|&(mf, mt)| (mf, mt, String::new())).collect(),
             auto: self.all_reactions,
-            output: Mode::Binary,
+            // NJOY writes no title word (NTW=0) in a binary GAMINR tape, and
+            // MODER then reads the group bounds one word off when it writes
+            // text. The text output has the title word: convert that.
+            output: Mode::Text,
         };
         let endf = match &self.form_factors {
             Some(f) => {
@@ -1408,7 +1422,8 @@ impl Process for PhotonGroupAverage {
             }
         };
         let r = api::gaminr(&endf, input.tape(), &o, options)?;
-        next_groupwise(input, r.tape, record(self.describe(), &r.listing, &r.terminal))
+        let tape = super::format::in_mode(&r.tape, Mode::Binary)?;
+        next_groupwise(input, tape, record(self.describe(), &r.listing, &r.terminal))
     }
 }
 

@@ -140,6 +140,10 @@ class Broaden(Step[Pointwise, Pointwise]):
     integral_tolerance: Optional[float] = None
     bootstrap: bool = False
     """Broaden each temperature from the one before it."""
+    start_temperature: Optional[float] = None
+    """The temperature of the input data in K (NJOY ``temp1``; None: the
+    temperature on the data). Give it only when the data is at another
+    temperature than the one written on it."""
 
 
 @dataclass(frozen=True, kw_only=True)

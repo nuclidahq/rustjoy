@@ -309,10 +309,37 @@ pub fn mix_with(parts: &[(&Pointwise, f64)], settings: &Mix, options: &Options) 
     };
     let tapes: Vec<&crate::tape::Tape> = parts.iter().map(|(p, _)| p.tape()).collect();
     let r = api::mixr(&tapes, &o, options).map_err(|e| njoy(S, e))?;
+    let tape = with_tape_label(&r.tape);
     let names: Vec<String> = parts.iter().map(|(p, w)| format!("{} {}", p.name(), w)).collect();
     let step = format!("Mix({})", names.join(", "));
-    let p = Processed::first(r.tape, record(&step, &r.listing, &r.terminal), Vec::new(), "mixture")?;
+    let p = Processed::first(tape, record(&step, &r.listing, &r.terminal), Vec::new(), "mixture")?;
     Ok(Pointwise { p, evaluation: None })
+}
+
+/// MIXR writes an FEND record (MAT 1, 6 words) in place of the tape label.
+/// In text this is the same line as a blank label, but MODER (and so the
+/// change to ENDF text) cannot read it in a binary tape. Put a blank tape
+/// label there: the record that a blank label gives in a binary tape.
+fn with_tape_label(tape: &crate::tape::Tape) -> crate::tape::Tape {
+    let first = tape.records.first();
+    let is_fend = first.is_some_and(|r| {
+        r.len() == 20 + 48
+            && i32::from_le_bytes(r[0..4].try_into().unwrap()) == 1
+            && r[4..16].iter().all(|&b| b == 0)
+            && i32::from_le_bytes(r[16..20].try_into().unwrap()) == 6
+    });
+    if tape.mode != Mode::Binary || !is_fend {
+        return tape.clone();
+    }
+    let mut label = Vec::with_capacity(20 + 136);
+    for v in [1i32, 0, 0, 0, 17] {
+        label.extend_from_slice(&v.to_le_bytes());
+    }
+    label.extend_from_slice(&[b' '; 66]);
+    label.resize(20 + 136, 0);
+    let mut records = (*tape.records).clone();
+    records[0] = label;
+    crate::tape::Tape::from_records(Mode::Binary, records)
 }
 
 // ---------------------------------------------------------------------------

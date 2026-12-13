@@ -65,7 +65,7 @@ jobs:
           python -m pip install pytest mypy python/dist/*.whl
           python -m pytest -q python/tests
       - name: Check the types (the package and the typed tests)
-        run: python -m mypy --strict --warn-unused-ignores python/tests/test_flow.py
+        run: python -m mypy --strict --warn-unused-ignores python/tests/test_flow.py python/tests/test_examples.py
       - uses: actions/upload-artifact@v4
         with:
           name: wheel-${{ matrix.os }}-${{ matrix.target }}

@@ -258,7 +258,14 @@ def test_mix_and_resxs(h2_0k: Pointwise, h2_296: Pointwise, sn119: Evaluation) -
     assert m.evaluation is None
     t = njoy.mixr([h2_0k.tape, b.tape], materials=[(128, 0.99), (525, 0.01)], mts=[1, 2, 102], temperature=0.0,
                   mat=9999, za=0.0, awr=1.0, description="99% h-2 and 1% b-10")
-    assert same(m.tape, t)
+    # NJOY MIXR writes a tape end record (6 words) in place of the tape
+    # label, which MODER cannot read; mix writes a tape label (17 words).
+    # The records after the label are the same. (A record has a 4-byte
+    # length before and after it.)
+    a, c = m.tape.to_bytes(), t.to_bytes()
+    assert a[:4] == (156).to_bytes(4, "little") and c[:4] == (68).to_bytes(4, "little")
+    assert a[4 + 156 + 4:] == c[4 + 68 + 4:]
+    assert m.to_bytes().startswith(b" " * 66 + b"   1 0  0    0")
     with pytest.raises(DataError):
         rj.mix([(h2_296, 1.0), (b, 1.0)])
     with pytest.raises(SettingError):
