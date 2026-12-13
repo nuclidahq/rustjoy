@@ -15,7 +15,7 @@
 use crate::endf::Ctx;
 use crate::farr::{RM, RV};
 use crate::ffmt;
-use crate::fio::{Kind, Val};
+use crate::fio::{geti, getr, Kind};
 use crate::fmath::{atan, cos, exp, int, log, nint, pow, powc, sin, sqrt};
 use crate::util::physics::{AMASSN, AMU, BK, EV, HBAR, PI};
 use crate::util::sigfig;
@@ -29,22 +29,6 @@ const MAXARRY: i32 = 10000;
 const SLACK: usize = 20000;
 /// Room for more sections than the Fortran arrays (20) hold.
 const NSECT: usize = 200;
-
-fn geti(v: &Option<Val>, d: i32) -> i32 {
-    match v {
-        Some(Val::Int(i)) => *i,
-        Some(Val::Real(x)) => *x as i32,
-        _ => d,
-    }
-}
-
-fn getr(v: &Option<Val>, d: f64) -> f64 {
-    match v {
-        Some(Val::Real(x)) => *x,
-        Some(Val::Int(i)) => *i as f64,
-        _ => d,
-    }
-}
 
 /// Format `(..., 1p, e10.3 / (40x, e10.3))` for a list of values. A list
 /// of one value leaves an empty record (the slash is done before the list

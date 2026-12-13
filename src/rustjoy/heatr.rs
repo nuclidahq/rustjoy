@@ -13,7 +13,7 @@
 use crate::endf::Ctx;
 use crate::farr::{F, RV};
 use crate::ffmt;
-use crate::fio::{Kind, Val};
+use crate::fio::{geti, getr, Kind};
 use crate::fmath::{cosh, exp, int, log, log10, nint, pow, powi, sinh, sqrt};
 use crate::mathm::legndr;
 use crate::util::physics::{AMASSN, AMU, ANRATIO, CLIGHT, DNRATIO, EV, HNRATIO, PI, PNRATIO, TNRATIO};
@@ -358,22 +358,6 @@ pub struct Heatr {
 impl Default for Heatr {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-fn geti(v: &Option<Val>, d: i32) -> i32 {
-    match v {
-        Some(Val::Int(i)) => *i,
-        Some(Val::Real(x)) => *x as i32,
-        _ => d,
-    }
-}
-
-fn getr(v: &Option<Val>, d: f64) -> f64 {
-    match v {
-        Some(Val::Real(x)) => *x,
-        Some(Val::Int(i)) => *i as f64,
-        _ => d,
     }
 }
 

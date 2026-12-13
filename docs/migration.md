@@ -43,3 +43,7 @@ from rustjoy import njoy as rustjoy
 
 The steps give the same tapes as the functions (the tests check this).
 `data.tape` gives the NJOY tape for the functions of {mod}`rustjoy.njoy`.
+
+ERRORR, COVR, PLOTR, VIEWR and ACER do not have steps yet. Use their
+functions in {mod}`rustjoy.njoy` (`errorr`, `covr`, `plotr`, `viewr` and
+the `acer_*` functions) on `data.tape`.

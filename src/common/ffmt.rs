@@ -347,6 +347,9 @@ fn fp_core(x: f64, w: usize, d: usize, k: i32) -> Option<Buf> {
 }
 
 pub fn fp(x: f64, w: usize, d: usize, k: i32) -> String {
+    if !x.is_finite() {
+        return fp_ref(x, w, d, k);
+    }
     match fp_core(x, w, d, k) {
         Some(s) => rjust_bytes(s.bytes(), w),
         None => fp_ref(x, w, d, k),
@@ -368,6 +371,11 @@ fn rjust_into(s: &[u8], dst: &mut [u8]) {
 /// `fp` written into dst (w = dst.len()) without a heap string.
 pub fn fp_into(x: f64, d: usize, k: i32, dst: &mut [u8]) {
     let w = dst.len();
+    if !x.is_finite() {
+        let r = fp_ref(x, w, d, k);
+        dst.copy_from_slice(r.as_bytes());
+        return;
+    }
     match fp_core(x, w, d, k) {
         Some(s) => rjust_into(s.bytes(), dst),
         None => {
@@ -610,25 +618,31 @@ fn shift_point_ref(s: &str, k: i32) -> String {
     }
 }
 
-/// NaN and infinity as gfortran writes them in a field of width `w`
-/// ("NaN", "Infinity" or "Inf", asterisks if the field is too small).
-fn nonfinite_ref(x: f64, w: usize) -> String {
-    let s = if x.is_nan() {
-        "NaN"
-    } else if x > 0.0 {
-        if w >= 8 { "Infinity" } else { "Inf" }
-    } else if w >= 9 {
-        "-Infinity"
-    } else {
-        "-Inf"
-    };
-    if s.len() > w { "*".repeat(w) } else { rjust_ref(s, w) }
+/// gfortran output of Inf and NaN in an F or E field of width `w`
+/// (libgfortran `build_infnan_string`). None for a finite value.
+fn infnan(x: f64, w: usize) -> Option<String> {
+    if x.is_finite() {
+        return None;
+    }
+    if w < 3 {
+        return Some("*".repeat(w));
+    }
+    if x.is_nan() {
+        return Some(format!("{:>w$}", "NaN", w = w));
+    }
+    let neg = x < 0.0;
+    if neg && w == 3 {
+        return Some("*".repeat(w));
+    }
+    let word = if w >= 8 + neg as usize { "Infinity" } else { "Inf" };
+    let t = if neg { format!("-{}", word) } else { word.to_string() };
+    Some(format!("{:>w$}", t, w = w))
 }
 
 /// `kP,Fw.d`.
 pub fn fp_ref(x: f64, w: usize, d: usize, k: i32) -> String {
-    if !x.is_finite() {
-        return nonfinite_ref(x, w);
+    if let Some(s) = infnan(x, w) {
+        return s;
     }
     let neg = x.is_sign_negative();
     let ax = x.abs();
@@ -659,8 +673,8 @@ pub fn f_ref(x: f64, w: usize, d: usize) -> String {
 
 /// `kP,Ew.d` with the default exponent field (gfortran).
 pub fn ep_ref(x: f64, w: usize, d: usize, k: i32) -> String {
-    if !x.is_finite() {
-        return nonfinite_ref(x, w);
+    if let Some(s) = infnan(x, w) {
+        return s;
     }
     let neg = x.is_sign_negative();
     let ax = x.abs();
@@ -1027,15 +1041,21 @@ pub fn read_f_ref(fld: &[u8], d: usize) -> Result<f64, ReadError> {
 }
 
 #[cfg(test)]
-mod tests {
+mod infnan_tests {
     use super::*;
 
+    /// Values checked against gfortran 13 (-O0).
     #[test]
-    fn nan_and_infinity_as_gfortran_writes_them() {
-        assert_eq!(e_ref(f64::NAN, 11, 4), "        NaN");
-        assert_eq!(f_ref(f64::INFINITY, 10, 3), "  Infinity");
-        assert_eq!(e_ref(f64::NEG_INFINITY, 6, 1), "  -Inf");
-        assert_eq!(f_ref(f64::INFINITY, 2, 1), "**");
-        assert_eq!(e1p_ref(f64::NAN, 3, 1), "NaN");
+    fn inf_and_nan() {
+        let inf = f64::INFINITY;
+        assert_eq!(e1p(inf, 14, 4), "      Infinity");
+        assert_eq!(e1p(inf, 8, 1), "Infinity");
+        assert_eq!(e1p(-inf, 8, 1), "    -Inf");
+        assert_eq!(e1p(-inf, 9, 1), "-Infinity");
+        assert_eq!(e1p(-inf, 10, 1), " -Infinity");
+        assert_eq!(f(inf, 9, 2), " Infinity");
+        assert_eq!(f(-inf, 4, 1), "-Inf");
+        assert_eq!(f(-inf, 3, 1), "***");
+        assert_eq!(f(f64::NAN, 6, 1), "   NaN");
     }
 }

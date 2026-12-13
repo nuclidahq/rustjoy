@@ -14,7 +14,7 @@
 use crate::endf::Ctx;
 use crate::farr::{RM, RV};
 use crate::ffmt;
-use crate::fio::{Kind, Val};
+use crate::fio::{geti, Kind};
 use crate::fmath::nint;
 use crate::util::sigfig;
 
@@ -24,14 +24,6 @@ const HUND: f64 = 100.0;
 /// Extra words past the Fortran array sizes, so that writes the Fortran
 /// does past an array end (without checking) do not stop the port first.
 const SLACK: usize = 20000;
-
-fn geti(v: &Option<Val>, d: i32) -> i32 {
-    match v {
-        Some(Val::Int(i)) => *i,
-        Some(Val::Real(x)) => *x as i32,
-        _ => d,
-    }
-}
 
 /// Add gas production reactions (MT203-207) to the PENDF tape.
 pub fn gaspr(c: &mut Ctx) {

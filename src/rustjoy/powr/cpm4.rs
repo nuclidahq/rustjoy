@@ -2,11 +2,11 @@
 //! data), subfile 6 (P1 matrices) and the CLIB input on nout.
 
 use super::cpm::EFLAG;
-use super::{alloc_rv, dealloc, getr, pe, rows, rowsj, Powr, SLACK};
+use super::{alloc_rv, dealloc, pe, rows, rowsj, Powr, SLACK};
 use crate::endf::Ctx;
 use crate::farr::{IV, RV};
 use crate::ffmt;
-use crate::fio::{fatal_runtime, Kind, RecW};
+use crate::fio::{fatal_runtime, getr, Kind, RecW};
 use crate::fmath::nint;
 use crate::util::physics::AMASSN;
 

@@ -9,7 +9,8 @@ rustjoy < input
 ```
 
 The modules are MODER, RECONR, BROADR, HEATR, THERMR, UNRESR, GASPR, PURR,
-LEAPR, MIXR, RESXSR, DTFR, GAMINR, GROUPR and POWR. Another module name
+LEAPR, MIXR, RESXSR, DTFR, GAMINR, GROUPR, POWR, ERRORR, COVR, PLOTR,
+VIEWR and ACER. Another module name
 stops the run with `illegal module name`; run those modules with the
 Fortran `njoy` on the same tapes.
 

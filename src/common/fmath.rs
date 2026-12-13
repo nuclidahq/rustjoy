@@ -186,10 +186,18 @@ pub fn nint_ref(x: f64) -> i32 {
     x.round() as i64 as i32
 }
 
-/// Fortran `int` (truncation toward zero).
+/// Fortran `int` (truncation toward zero). As gfortran on x86-64
+/// (`cvttsd2si`), NaN and values out of the i32 range give `i32::MIN`:
+/// `sigfig(NaN)` then gives NaN, as in the Fortran (ACER law 67 with a
+/// zero distribution).
 #[inline]
 pub fn int(x: f64) -> i32 {
-    x.trunc() as i64 as i32
+    let t = x.trunc();
+    if (-2_147_483_648.0..=2_147_483_647.0).contains(&t) {
+        t as i32
+    } else {
+        i32::MIN
+    }
 }
 
 /// Integer `i**j` (gfortran `_gfortran_pow_i4_i4`).

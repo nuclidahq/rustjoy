@@ -18,7 +18,7 @@ extensions = [
 ]
 
 source_suffix = {".md": "markdown", ".rst": "restructuredtext"}
-exclude_patterns = ["_build", "API_PLAN.md", "requirements.txt", "reference/_names.md"]
+exclude_patterns = ["_build", "*_PLAN.md", "requirements.txt", "reference/_names.md"]
 
 myst_enable_extensions = ["colon_fence", "deflist"]
 myst_heading_anchors = 3

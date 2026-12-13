@@ -2,11 +2,11 @@
 //! pinit, subfile 2 (resonance data) and subfile 3 (resonance
 //! integrals).
 
-use super::{alloc_iv, alloc_rv, dealloc, geti, getr, pe, rowsj, Powr, SLACK};
+use super::{alloc_iv, alloc_rv, dealloc, pe, rowsj, Powr, SLACK};
 use crate::endf::Ctx;
 use crate::farr::{IV, RV};
 use crate::ffmt;
-use crate::fio::{fatal_runtime, Kind, RecW};
+use crate::fio::{fatal_runtime, geti, getr, Kind, RecW};
 use crate::fmath::{log, nint, powc};
 
 const ZERO: f64 = 0.0;
