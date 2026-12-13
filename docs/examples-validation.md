@@ -1,4 +1,4 @@
-# Validation against NJOY2016
+# Validation of the examples
 
 Each input deck in `examples/` has the SHA-256 checksum of each file that
 NJOY2016 writes for it (`examples/NAME/reference.txt`). There are 16 decks.

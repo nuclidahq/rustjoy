@@ -1,691 +1,85 @@
-# rustjoy
-
-A Rust port of the **MODER**, **RECONR**, **BROADR**, **HEATR**, **THERMR**,
-**UNRESR**, **GASPR**, **PURR**, **LEAPR**, **MIXR**, **RESXSR**, **DTFR**,
-**GAMINR**, **GROUPR**, **POWR**, **ERRORR**, **COVR**, **PLOTR**, **VIEWR** and **ACER** modules of [NJOY2016](https://github.com/njoy/NJOY2016) (commit `ab27c64`,
-version 2016.80), with a harness that checks them against the Fortran
-program byte for byte.
-
-* MODER converts ENDF-type tapes between text and blocked-binary form, and
-  selects materials from one or more tapes onto a new tape.
-* RECONR reconstructs pointwise cross sections from ENDF resonance
-  parameters and writes a PENDF tape.
-* BROADR Doppler-broadens and thins those pointwise cross sections to one or
-  more temperatures.
-* HEATR computes heating (kerma) and radiation damage energy production
-  from the PENDF and ENDF data and adds them to the PENDF tape (MT301 and
-  the requested partial kermas).
-* THERMR computes thermal neutron scattering cross sections and
-  energy-angle distributions (free gas, S(α,β) tables, coherent and
-  incoherent elastic) and adds them to the PENDF tape.
-* UNRESR computes self-shielded effective cross sections in the unresolved
-  resonance range (Bondarenko method) and adds them to the PENDF tape as
-  MF2/MT152.
-* GASPR adds gas production cross sections (MT203-207: protons,
-  deuterons, tritons, helium-3 and alphas) to the PENDF tape.
-* PURR samples resonance ladders in the unresolved range (Monte Carlo) to
-  make probability tables (MF2/MT153) and Bondarenko cross sections
-  (MF2/MT152) and adds them to the PENDF tape.
-* LEAPR computes the thermal scattering law S(α,β) from a phonon frequency
-  spectrum (phonon expansion, with free-gas or diffusive translation,
-  discrete oscillators, cold hydrogen and deuterium, and Skold
-  coherence), with incoherent or coherent (Bragg edge) elastic data, and
-  writes it as an ENDF-6 File 7 tape. It needs no input tape.
-* MIXR makes a PENDF tape of mixed cross sections: each output MT is a
-  weighted sum of that MT from several materials, on the union energy
-  grid (for example, elemental cross sections).
-* RESXSR writes a RESXS file (binary, CCCC-like): the elastic, fission
-  and capture cross sections of several materials and temperatures on
-  one thinned energy grid, for hyper-fine flux calculations.
-* DTFR converts multigroup data from a GENDF tape (GROUPR or GAMINR
-  output) into DTF-format transport tables (text or CLAW format), and can
-  write plot commands for PLOTR (group values and PENDF curves, and
-  isometric plots of the scattering and photon production tables).
-* GAMINR makes multigroup photon interaction cross sections, scattering
-  matrices and heating kerma factors from ENDF photon data (MF23 cross
-  sections and MF27 form factors) and a PENDF tape, and writes them on a
-  GENDF tape.
-* GROUPR makes multigroup cross sections from a PENDF tape: self-shielded
-  (Bondarenko) cross sections and ratios, neutron scattering matrices
-  (Files 4, 5 and 6, thermal MF6 data), fission and delayed-neutron
-  spectra, photon and charged-particle production matrices, and nuclide
-  production, with 36 neutron and 10 photon group structures, 12 weight
-  functions and a flux calculator. It writes a GENDF tape.
-* POWR formats multigroup data from a GENDF tape as input for the
-  EPRI-CELL codes GAMTAP (fast library, 68 groups, lib=1) and LIBRAR
-  (thermal library, 35 groups, lib=2), and for the EPRI-CPM code CLIB
-  (69 groups, lib=3). A 185-group GENDF tape is collapsed to these
-  structures.
-* ERRORR makes multigroup covariance matrices from the ENDF covariance
-  files (MF31 to MF35 and MF40, and the resonance parameter covariances
-  of MF32, also LRF=7 with the SAMMY derivatives) and writes them on a
-  covariance tape for COVR.
-* COVR reads an ERRORR covariance tape and makes plots of the
-  correlation matrices and standard deviations (for VIEWR), or a
-  condensed covariance library in the BOXER format.
-* PLOTR reads ENDF, PENDF and GENDF tapes (or data given in the input)
-  and writes plot commands for VIEWR: 2D curves of cross sections (MF3),
-  Legendre coefficients (MF4), spectra (MF5, MF6 and MF15) and thermal
-  scattering laws (MF7), percent difference and ratio plots of two
-  tapes, an automatic loop over all sections of a file, GENDF group
-  values, flux and self-shielding factors, and 3D plots of angular and
-  energy distributions.
-* ACER makes ACE files for Monte Carlo codes (MCNP) from ENDF and PENDF
-  tapes: fast neutron data (with particle production and photon
-  production), thermal scattering data, dosimetry data, photoatomic
-  and photonuclear data, in text or binary form; and it prints, checks,
-  edits and plots ACE files that exist.
-* VIEWR draws the plot files of ACER, PLOTR, COVR and DTFR (or plot
-  files written by hand) as PostScript: 2D plots (linear and log axes,
-  symbols, dash patterns, colours, shading, legends, tags, error bars,
-  alternate y axes) and 3D families of curves.
-
-## Speed
-
-The port gives the same bytes as before, and is faster:
-
-Wall-clock seconds, best of 2 runs (Fortran: 1 run), on one 4-CPU Linux
-machine. "Before" is the previous commit of this port.
-
-| Case | Fortran (gfortran -O0) | Port before | Port now, 1 thread | Port now, 4 threads |
-| --- | ---: | ---: | ---: | ---: |
-| RECONR U-235 ENDF/B-VIII.0 (test 65), binary tapes | 68.0 | 40.0 | 14.5 | **5.8** |
-| RECONR same, ASCII tapes | 101.2 | 53.3 | 22.4 | **15.1** |
-| RECONR U-235 JENDL-3.3 (test 17) | 81.7 | 45.7 | 14.3 | **6.1** |
-| RECONR Pu-239 (test 27), ASCII | 16.3 | 8.9 | 4.4 | **2.2** |
-| BROADR U-235 (test 65), binary tapes | 26.4 | 13.5 | 13.4 | **5.6** |
-| BROADR same, ASCII tapes | 50.0 | 28.4 | 21.7 | **13.3** |
-| BROADR U-235 JENDL-3.3 (test 17) | 19.1 | 7.8 | 7.1 | **3.2** |
-| BROADR test 15, ASCII | 15.4 | 6.9 | 6.1 | **2.6** |
-
-Whole corpus (sum over all cases, from `run_all.sh`; 4 threads):
-
-| Corpus | Fortran | Port before | Port now |
-| --- | ---: | ---: | ---: |
-| RECONR, 177 cases | 576 s | 363 s | **86 s** |
-| BROADR, 108 cases | 355 s | 186 s | **75 s** |
-| BROADR variants, 58 cases | 34 s | 17 s | **11 s** |
-
-The ASCII cases gain less: reading and writing the text tapes runs on the
-main thread.
-
-What changed (none of it changes a floating-point operation or its order):
-
-* **Reich-Moore resonances (`csrmat`).** For each energy, the Fortran scans
-  the full resonance list once per J value and channel sign and skips the
-  resonances that do not match. The port now builds, once per section, the
-  list of resonances that each scan keeps (in the same order) and loops over
-  only those. The sums are the same additions in the same order.
-* **Fewer allocations:** `sigma` reuses its work arrays (zeroed each call,
-  as a new allocation would be); Fortran `I`, `F`, `E` editing and the
-  ENDF number reading build their text on the stack. The old routines are
-  kept, and `tools/checks/ffmt_check.rs` checks the new ones against them on
-  130,997,261 random and edge-case inputs (all identical); `numcheck`
-  (against gfortran) is unchanged.
-* **Parallel prefetch** (`src/rustjoy/prefetch.rs`). RECONR `resxs` and BROADR
-  `broadn` refine an energy grid panel by panel. Worker threads now refine
-  the panels ahead of the main program, each with its own copy of the
-  data, and keep every cross section they compute. The main program then
-  runs the original sequential code unchanged; when it needs a cross
-  section, it takes the worker's value if one exists for exactly that
-  energy, else it computes it itself. A worker's value is used only if the
-  call had no side effect: it wrote nothing, did not stop, and did not use
-  state from an earlier call (for example the `csrmat` singular-matrix
-  case). State that a call leaves behind is rebuilt before the next real
-  call. BROADR's "broadening truncated" message is repeated from the stored
-  value. So the output cannot depend on the thread count or timing; the
-  check in `run_all.sh` compares 1 thread with the default, byte for byte,
-  for every case. The prefetch is used for SLBW, MLBW (0 K), Reich-Moore and
-  materials without resolved resonances; the other formats (MLBW with
-  temperature, which keeps state between calls; Adler-Adler; hybrid;
-  R-matrix limited through SAMMY) run as before.
-
-### Second round: PURR, THERMR, LEAPR and ENDF output
-
-Wall-clock seconds, best of 2 runs, on the same 4-CPU machine. "Before" is
-commit `68b70b1` (POWR port); "now" is this version, with 4 threads. The
-tapes are identical, byte for byte; only the times in the listing change.
-
-| Case | Before | Now | Speed-up |
-| --- | ---: | ---: | ---: |
-| `examples/pu241-unresr` (UNRESR, HEATR, PURR) | 15.9 | **4.3** | 3.7x |
-| `examples/zrh-thermr` (THERMR, ZrH) | 6.9 | **1.9** | 3.6x |
-| THERMR test 25 (3 temperatures) | 73.8 | **7.1** | 10.4x |
-| LEAPR test 80 | 43.0 | **16.7** | 2.6x |
-| `examples/sn119-purr` | 0.6 | **0.4** | 1.5x |
-
-What changed (again, no floating-point operation or its order changes):
-
-* **PURR.** The ladders of resonances are still drawn one after the other,
-  so the random numbers come in the same order. Then the energy points are
-  divided into blocks, one block per thread. Each energy point gets the same
-  additions in the same order as before (ladder, then temperature, then
-  resonance). The cross-section table is now calculated when it is needed,
-  and the search in it is the same as in the Fortran.
-* **THERMR.** The search in the alpha and beta grids is a binary search when
-  the grid increases (else the original loop). In `calcem`, worker threads
-  calculate the energies ahead of the main program, for both the
-  incoherent (`iform` 0) and the equi-probable angle (`iform` 1) forms. The
-  only value that goes from one energy to the next (`jnz`) is returned by
-  each worker and checked by the main program. The main program uses a
-  worker's result only if the worker wrote nothing and did not stop; else
-  it calculates the energy itself.
-* **LEAPR (`trans`).** The Fortran can read values that an earlier beta or
-  alpha left in the `sb` work array, when `sbfill` fills fewer points than
-  the convolution reads. The port now finds first, for each beta, the step
-  and the number of points that `sbfill` uses. Then worker threads
-  calculate the betas, and each one rebuilds exactly the values that the
-  Fortran reads, old values included. At the end of each alpha, the main
-  `sb` array is rebuilt to its Fortran state. Small cases (fewer than
-  200,000 points) use the original serial code.
-* **ENDF output.** The 11-column numbers are now made from exact integer
-  arithmetic, with no text on the heap, and each 80-column line is built in
-  one buffer. `ffmt_check` compares the new code with the old one on 20
-  million extra cases.
-
-### Third round: THERMR, LEAPR and number routines
-
-Best of 2 runs, same machine, 4 threads. "Before" is commit `5c2457b` (the
-second round). The tapes are identical, byte for byte.
-
-| Case | Before | Now | Speed-up |
-| --- | ---: | ---: | ---: |
-| `examples/pu241-unresr` | 4.4 | **4.1** | 1.1x |
-| `examples/zrh-thermr` | 2.1 | **1.5** | 1.4x |
-| THERMR test 25 (3 temperatures) | 7.2 | **3.4** | 2.1x |
-| LEAPR test 80 | 16.9 | **15.3** | 1.1x |
-| `examples/sn119-purr` | 0.4 | **0.4** | 1.0x |
-
-What changed (no floating-point operation or its order changes):
-
-* **THERMR `sigl`.** The second pass visits the same midpoints, in the
-  same order, as the first pass. The port records the first pass's points
-  and uses them again; each one is checked bit for bit, else it is
-  calculated again. The alpha interpolation coefficients (`terpq`) are
-  calculated once for each S(α,β) cell, and the beta grid index is kept
-  while beta does not change.
-* **LEAPR `contin`.** The interpolated value for each beta is calculated
-  once and used again, not calculated again for each use.
-* **`exp` on Linux.** glibc's `exp` only calls `__exp_finite` and returns
-  its value unchanged (it only sets `errno`). The port calls
-  `__exp_finite` directly, and checks at start-up on 20,000 values that it
-  gives the same bits; else it uses `exp`. Other systems use `exp`.
-* **Number routines.** `sigfig` finds the power of ten from a table of
-  correctly rounded values (it uses the old `log10` method near a power of
-  ten), and `nint` rounds with exact integer steps. `ffmt_check` now
-  compares the new and old routines on 238,076,439 cases, including
-  ±3000 ulps around each power of ten (all identical).
-
-The check in `run_all.sh` compares 1 thread with 4 threads, byte for byte,
-for every THERMR, PURR and LEAPR case, and for their variants.
-
-The number of threads is the number of CPUs; set `NJOY_THREADS=1` to turn
-the prefetch off, or another number to choose it. The machine used for the
-times above has 4 virtual CPUs that give about 2.7 CPUs of real throughput,
-so a machine with more cores gains more.
-
-## Results: THERMR
-
-| Check | Cases | Identical |
-| --- | --- | --- |
-| Every THERMR run in the NJOY2016 test suite, binary and ASCII forms | 30 | **30** |
-| Variants: S(α,β) data from 5 thermal files (H in H2O, Al, D in LiD, H and Zr in ZrH), each in E-μ-E' and E-E'-μ form and with the full listing; free gas at several temperatures, bin counts and print levels; a temperature above 3000 K; built-in coherent elastic (graphite, Be, BeO) and incoherent elastic (icoh 11, 12, 13); 4 error exits | 33 | **33** |
-
-Fortran line coverage of the 63 cases: `thermr.f90` 1,912 of 2,076
-executable lines run (**92.1%**). What is not run: most error exits, the
-continuation records of long thermal-file records, the second effective
-temperature of mixed-moderator data (`gatef2`), and some limit branches of
-`calcem` and `sig`.
-
-THERMR also needed `acos` from libm, added to `src/rustjoy/fmath.rs`.
-
-## Results: UNRESR
-
-| Check | Cases | Identical |
-| --- | --- | --- |
-| Every UNRESR run in the NJOY2016 test suite, binary and ASCII forms | 10 | **10** |
-| Variants: 15 materials (Pu-240, Fe-58, U-235, Zr-90, Mn-55, Ag-109, Sr-88, Am-242, Co-58, Ni-63, Kr-83, Ar-37, JENDL-3.3 U-238, and Al-27 and H-1 with no unresolved range), each with one temperature and two sigma-zero values, and with three temperatures, seven sigma-zero values and the full listing | 30 | **30** |
-
-Fortran line coverage of the 40 cases: `unresr.f90` 985 of 1,044
-executable lines run (**94.3%**). What is not run: error exits, the
-continuation records of long lists, an energy-dependent scattering radius
-inside the unresolved range (`nro=1`), and some branches of the `uw`
-complex probability function.
-
-## Results: GASPR
-
-| Check | Cases | Identical |
-| --- | --- | --- |
-| Every GASPR run in the NJOY2016 test suite, binary and ASCII forms | 9 | **9** |
-| Variants: every neutron ENDF file of the test resources and 6 more evaluations (JENDL-3.3, ENDF/B-IV and ENDF/B-V tapes), 28 of them with MF6/MT5 yields; for 6 materials also three temperatures, blocked-binary tapes, and a second GASPR on a tape that has gas data; 1 error exit | 60 | **60** |
-
-Fortran line coverage of the 69 cases: `gaspr.f90` 790 of 955 executable
-lines run (**82.7%**). Most lines not run are entries of the reaction
-tables (MT152-200 and rare LR values) that no test file has; a script
-wrote those Rust lines directly from the Fortran. Also not run: MF6 laws 6
-and 7, and the gas production listing (`iprint` is fixed at 0).
-
-## Results: LEAPR
-
-| Check | Cases | Identical |
-| --- | --- | --- |
-| Every LEAPR run in the NJOY2016 test suite (tests 09, 22, 23, 33 twice, 80), and the ASCII form of test 09 | 7 | **7** |
-| Variants: H in H2O with free gas, diffusion and oscillators, the three print levels, several temperatures (with reuse of the parameters), `lat=1`, `isabt=1`, `ilog=1`, a pure solid (incoherent elastic), phonon order 260, free, diffusive and mixed secondary scatterers, 320 α values, large α values; coherent elastic for every lattice (`iel` 1 to 6), with one, two and three temperatures; ortho and para hydrogen and deuterium (`ncold` 1 to 4) with each `isabt`/`ilog` pair, for one and two temperatures; both s(κ) options (Vineyard, Skold); 2 error exits | 66 | **66** |
-
-Fortran line coverage of the 73 cases: `leapr.f90` 1,990 of 2,038
-executable lines run (**97.6%**). What is not run: error exits, code that
-fixed values make unreachable (the moment check in `stable` has
-`icheck=0`, the free-gas branch in `coldh` has `ifree=0`, and the extra
-temperature points in `endout` need `ntf > ntempr`), a zero S(α,β) in
-`terps`, large arguments in `sjbes`, and one branch of the hexagonal
-Bragg-edge search.
-
-Test 80 (200 α by 1,325 β values with diffusion) takes 154 s with the
-Fortran and 58 s with the port.
-
-## Results: MIXR
-
-| Check | Cases | Identical |
-| --- | --- | --- |
-| No NJOY2016 test calls MIXR. Variants: two to ten materials and up to twenty MTs on PENDF tapes; an MT missing from one tape or from all tapes; 100,000-point sections (many pages); raw ENDF tapes (ENDF/B-IV, -V and -VI formats, incident protons, deuterons, helium-3 and alphas); the second and third temperature of BROADR tapes; blocked-binary tapes; a negative weight; 2 error exits | 28 | **28** |
-
-Fortran line coverage of the 28 cases: `mixr.f90` 307 of 309 executable
-lines run (**99.4%**). The two lines not run are error exits that the
-code cannot reach (the array limit and an uninitialised `gety`).
-
-## Results: RESXSR
-
-| Check | Cases | Identical |
-| --- | --- | --- |
-| No NJOY2016 test calls RESXSR. Variants: U-235 with 6 energy ranges, thinning tolerances (0 to 0.1) and 0 to 10 text cards; Fe-56 (no fission); U-238; one to three temperatures of a BROADR tape (`maxt` 1, 2, 3 and 9); two materials on two tapes; a blocked-binary PENDF tape; 1e-5 eV to 20 MeV (many records); two RESXSR runs in one deck; 2 error exits | 18 | **18** |
-
-Fortran line coverage of the 18 cases: `resxsr.f90` 211 of 212
-executable lines run (**99.5%**). The line not run sets the ENDF-5 format
-flag; no test file gives an ENDF-5 PENDF tape.
-
-## Results: DTFR
-
-| Check | Cases | Identical |
-| --- | --- | --- |
-| The DTFR run of the NJOY2016 test suite (test 03, on GAMINR output) | 1 | **1** |
-| Variants on GROUPR output of tests 01, 02, 07, 08 and 30 and of U-235 with delayed neutrons (MT455, MF5): edits, thermal tables (MT229/230), upscatter, Legendre orders, photon production tables, CLAW format, plot commands (none, 1 and 4 plots per frame, plots in the listing with `nplot=0`), up to 11 MTs in one edit position, temperature and sigma-zero choice, a material that is not on the tape, binary tapes, two materials in one run; U photoatomic data (ENDF-6) through GAMINR; 5 error exits | 32 | **32** |
-
-Fortran line coverage of the 33 cases: `dtfr.f90` 902 of 912 executable
-lines run (**98.9%**). What is not run: the three storage-limit errors,
-the MT19-after-MT18 and delayed-nubar errors, a GENDF header longer than
-one page, and the zero padding of a CLAW photon table (the number of
-neutron by photon groups is always a multiple of 6 here).
-
-## Results: GAMINR
-
-| Check | Cases | Identical |
-| --- | --- | --- |
-| Every GAMINR run in the NJOY2016 test suite (tests 03 and 30), binary and ASCII forms | 3 | **3** |
-| Variants: all 10 group structures (one read-in structure with 320 groups, so that records are longer than one page, and one that ends below the pair threshold), the three weight options, Legendre orders 0 to 8, both print options, explicit reaction lists, no output tape, binary output, two GAMINR runs in one deck, an input GAMINR tape (material lower, equal and higher), H, Fe and U together (the incoherent matrix of the lowest Z is used again for higher Z), H and U photoatomic data (ENDF-6, MT522/525); 5 error exits and one end-of-file stop | 33 | **33** |
-
-Fortran line coverage of the 36 cases: `gaminr.f90` 806 of 814 executable
-lines run (**99.0%**). What is not run: the ENDF-5 format flag (no ENDF-5
-photon file), the form-factor storage error, one exit of the incoherent
-panel loop, and code that is not reachable (6-point quadrature in
-`gpanel`, more than one page of total heating values for one group).
-
-## Results: GROUPR
-
-| Check | Cases | Identical |
-| --- | --- | --- |
-| Every GROUPR run that `build_corpus.py` finds in the NJOY2016 test suite (20 tests), binary and ASCII forms | 48 | **48** |
-| Variants: all 35 built-in neutron group structures and all 10 gamma structures (two read in), all 12 weight functions, the flux calculator (iwt<0, with admixed and external moderators) and a flux read back from `ninwt` (iwt=0), Legendre orders 0 to 8, both print and smoothing options, two temperatures, sigma zeroes with and without unresolved data, the automatic lists (`3/`, `6/`, `10/`, `13/`, `16/`, `21/` to `26/`, `31/`, `35/`), extended nuclide production cards (`-1/`), MT251-253 and MT257-259, fission spectra, nubar and delayed neutrons (U-235 ENDF/B-V and the test 76 deck), File 6 laws 1, 2, 3, 6 and 7 and the discrete capture gamma of H-1, particle and nuclide production (Be, H-2, B-10, Al, Ca, Fe, Co, Ni, Pu-241), thermal MF6 data from THERMR (H in ZrH, Al), incident protons, deuterons and alphas, incident photons, gout tapes (replace a material, add MTs, a material below the first one on the tape, two materials); 12 error exits, and 8 runs that stop part way with the same error in both programs (data that GROUPR cannot handle, a wrong MT range, and the gout-tape options of Known limits) | 115 | **115** |
-
-Fortran line coverage of the 163 cases: `groupr.f90` 5,571 of 6,236 executable
-lines run (**89.3%**). What is not run: most error exits; the Madland-Nix
-spectrum (not ported, see above); discrete lines in centre-of-mass File 6
-data (`f6dis`) and tabulated angular distributions in File 6 law 1
-(LANG=11-15); the Coulomb amplitude expansion of charged-particle elastic
-data in `getco`; ENDF-5 charged-particle MT numbers; the temperature
-search of `getfwt` for a second temperature; the recoil branch of
-`gam102`; and the unresolved sigma-zero warnings.
-
-## Results: POWR
-
-| Check | Cases | Identical |
-| --- | --- | --- |
-| No NJOY2016 test uses POWR. Variants: lib=1 (carbon, U-235 with fission and delayed neutrons, Be-9, Pu-238 with unresolved self-shielding; one and two temperatures, up to three sigma zeroes, f-factors on and off, a reference temperature that is not the first, the reference sigma zero and sigma-zero limit, two materials, two POWR runs in one deck, 185-group collapse, ASCII GENDF, negative `nout`), lib=2 (carbon, U-235, H-1 free gas from THERMR; transport correction, two temperatures and two materials, 185-group collapse, two runs), lib=3 (burnup data, modes 1 and 2, 185-group collapse, two materials, a negative mat, a lib=3 run after a lib=1 run); 15 error exits | 44 | **44** |
-| lib=3 against NJOY2016 with `tools/njoy-powr-cards.patch`, the port built with `--features powr-cards` (see below): subfiles 2 to 5 and the CLIB output, with materials from the tape (nina 0 and 1) and from the input (nina 2 and 3), modes 0, 1 and 2, burnup data, one and two temperatures, a reference sigma zero, no resonance fission; one of the 13 stops with the same runtime error in both programs | 13 | **13** |
-
-Fortran line coverage: the 44 cases run 1,568 of 3,021 executable lines of
-`powr.f90` (51.9%); the unpatched program cannot get past subfile 2 of
-lib=3 (see below). Counting also the lines that the 13 patched cases run
-(`tools/gcov_union.py` maps them back through the patch), 2,658 of the
-3,021 lines (**88.0%**) are run by a compared case. What is not run:
-`sfile6` and `sf6out` after their first records and subfile 6 of the CLIB
-output (`sfile6` never finds a P1 matrix, see Known limits), the
-absorption-only input of lib=1 (unreachable, see Known limits), and
-storage and input errors.
-
-### Why POWR lib=3 is also checked against a patched NJOY2016
-
-In stock NJOY2016, lib=3 reads card 5 of each material into local
-variables but then takes the values from the scratch array `scr` (zero in
-the first POWR run), and it never stores the resonance lambdas. Every
-material is then treated as `nina=0` with sigma zero 0, and `sfile2` stops
-("reference sigma zero not found"), so subfiles 2 to 6 cannot be compared
-with real input. `tools/njoy-powr-cards.patch` makes three changes for the
-comparison only: it stores the card-5 values and the lambdas where the
-code reads them back; it allocates `tempt` in `sfile4` also when there are
-resonance materials (otherwise an unallocated array is written); and it
-changes the continuation format of the P0 matrix print in `sf4out` from
-`(9x,i4,2x,1p,5e12.4)` to `(14x,1p,5e12.4)` (the `i4` gets a real number,
-which stops the program for every matrix row longer than 5 groups). The
-Rust feature `powr-cards` makes the same three changes; the default build
-has none of them and matches stock NJOY2016.
-
-## Results: ERRORR
-
-| Check | Cases | Identical |
-| --- | --- | --- |
-| Every ERRORR run that `build_corpus.py` finds in the NJOY2016 test suite (12 tests: MF31, MF33 with MF32 LRF=3 and LRF=7, MF34, MF35, the `999` option, `iread=2`), binary and ASCII forms | 35 | **35** |
-| Variants: the built-in group structures, read-in structures (`ign=1` and `-1`), all weight functions, the print options, absolute covariances, `mfcov=-33` and 333, `iread=1` with and without derived cross sections, binary and ASCII tapes, two runs in one deck, a GENDF input tape, all defaults; MF32 MLBW LCOMP=2, Reich-Moore LCOMP=1, the area method, `dap`, SAMMY LRF=7 LCOMP=2 and (made with `tools/make_lcomp1.py`) LCOMP=1; MF31, MF34, MF35 (the `ifissp` and `efmean` options), MF40; 8 error exits, and 5 runs that stop part way with the same error in both programs (data that ERRORR cannot process, or no MF33 for the MT list) | 86 | **86** |
-
-Fortran line coverage of the 121 cases: `errorr.f90` 5,178 of 6,709
-executable lines run (**77.2%**); `samm.f90` 1,955 of 3,979 (49.1%, with
-the RECONR runs that make the PENDF tapes). What is not run: most error
-exits; `resprp`, the area method (`irespr=0`), after its first records
-(for ENDF-6 data it reads the number of energy ranges from the wrong word,
-which is 0, so the range loop never runs) with `ssslbw` and `ssmlbw`;
-`rpxlc0` (MF32 LCOMP=0); the ratio-to-standard tape (`stand`, `grist`);
-most of the unresolved fluctuation integrals (`egnrl`); lumped MTs (851 to 870);
-the ENDF-IV cards; `derext` in `samm.f90` (no data has R-external
-parameters). ERRORR uses no worker threads.
-
-## Results: COVR
-
-| Check | Cases | Identical |
-| --- | --- | --- |
-| Every COVR run that `build_corpus.py` finds in the NJOY2016 test suite (9 tests: MF33 with all MTs or a list of pairs, MF31, MF34, MF35, `epmin`, `irelco`), binary and ASCII forms | 27 | **27** |
-| Variants: `icolor` 0, 1 and 2 (card 2' with 3 to 9 levels, the `tlev` reset message), `epmin`, `irelco=0`, `noleg`, `nstart`, `ndiv`, negative `mt`/`mat1`/`mt1`, `mat1` not equal to `mat`, no plot unit, a binary input tape, two runs in one deck, 30 to 187 groups; MF31, MF34 and MF35 tapes; the library option (`matype` 3 and 4, a list of pairs, a first matrix that is null, all defaults, `nout` < 0); 6 error exits, and 3 runs that stop part way with the same error in both programs (`epmin` above all groups, a `mat1` not on the tape, and `nout` < 0, which reads the library cards as plot cards) | 46 | **46** |
-
-Fortran line coverage of the 73 cases: `covr.f90` 1,208 of 1,284
-executable lines run (**94.1%**). What is not run: most error exits; a
-library matrix that needs more than one page (880 values or 900 counts:
-the H-2 matrices with 187 groups still fit); the `-mt` option for MTs 62
-to 90; records that go on over more than one `moreio` read; the
-"matrix not symmetric" messages; more plots than fit (`nfigmx`); the
-labels of some MF34 and MF35 reactions. COVR uses no worker threads.
-
-## Results: VIEWR
-
-| Check | Cases | Identical |
-| --- | --- | --- |
-| Every VIEWR run that `build_corpus.py` finds in the NJOY2016 test suite (45 tests: the plot files of ACER, PLOTR, COVR and DTFR, 2D and 3D) | 113 | **113** |
-| Variants: plot files written by hand (`tools/make_variants_viewr.py`): the four axis types with each grid option, given and automatic scales (fractions, scale factors, equal values, a large ratio, very small steps, short and wide log axes), all 25 symbols, the dash patterns and colours, gray shading, hatching and colour shading, legend blocks and tags, x and y error bars, alternate y axes, four windows on a page, rotation, page and window colours, portrait pages, the roman font, the text instructions (shifts, Greek, `E`, `L`, `H`, `O`, `F`, `M`), titles only, 12 pages; 3D plots with linear and log axes, a flipped box, grids, view points, a truncated curve; one error exit | 83 | **83** |
-
-Fortran line coverage of the 196 cases: `viewr.f90` 670 of 674 executable lines run (**99.4%**) and
-`graph.f90` 1,660 of 1,714 (**96.8%**). What is not run: the "data truncated" message (more
-than 500,000 values in one 3D plot), the 2D `ascalv` step of exactly 2,
-and in `graph.f90` the paths that VIEWR does not call (the border of
-`window`, `vect2`, `poly3`, some argument cases of `axis3` and `grid3`).
-VIEWR uses no worker threads. A VIEWR run keeps some state of the VIEWR
-run before it in the same deck (the dash pattern and line width), as in
-NJOY2016.
-
-## Results: PLOTR
-
-| Check | Cases | Identical |
-| --- | --- | --- |
-| Every PLOTR run that `build_corpus.py` finds in the NJOY2016 test suite (tests 06 and 12: MF3 curves, input data with error bars, 3D MF4 and MF5 plots, MF5 spectra) | 2 | **2** |
-| Variants (`tools/make_variants_plotr.py`, the tapes made by RECONR, BROADR, GROUPR and THERMR of the Fortran): MF3 curves on the four axis types with each grid option, given and automatic scales, factors, windows, rotation, page and window colours, portrait pages, the roman font, legends and tags, alternate axes (linear and log); PENDF tapes at two temperatures; input data with error bars; MF4 Legendre coefficients, MF5 and MF15 spectra, MF6 laws 1 and 7 and thermal MT221 data, MF7 S against alpha and beta (three `nkh` options, a LASYM tape); percent difference and ratio plots of two tapes; the automatic loop on ENDF/B-IV, V and VI tapes, on a PENDF tape and as ratios of two tapes; GENDF cross sections at each sigma zero, flux, self-shielding factors, percent difference and ratio, MF6 spectra; 3D plots of MF4 (LTT 1, 2 and 3), MF5, MF6 (laws 1, 2, 3 and 7, MT221) and GENDF matrices, the automatic 3D loop; 17 error exits | 44 | **44** |
-
-Fortran line coverage of the 46 cases: `plotr.f90` 1,647 of 1,782
-executable lines run (**92.4%**). What is not run: records that go on
-over more than one `moreio` read in some paths, the "storage exceeded"
-and "too many groups" exits, the "energy range truncated" messages, a
-second GENDF tape with another material first, some cases of `ascale`,
-and two paths that can not run (see `docs/PLOTR_PLAN.md`). The variants
-keep away from inputs where NJOY2016 uses memory that is not set or
-stops with a runtime error: a 3D plot of an isotropic MF4 section, input
-data as the first curve or after an automatic curve, a percent or ratio
-plot with both curves on one tape, a 3D GENDF plot of a matrix that is
-not on the tape. PLOTR uses no worker threads.
-
-## Results: ACER
-
-| Check | Cases | Identical |
-| --- | --- | --- |
-| Every ACER run that `build_corpus.py` finds in the NJOY2016 test suite (fast neutron and charged-particle data, thermal, dosimetry, photoatomic and photonuclear data, check and plot runs; one run stops with the same error in both programs) | 182 | **182** |
-| Variants (`tools/make_variants_acer.py`, the modules before ACER by the Fortran): dosimetry (also a binary fix); input options and 9 error exits; photoatomic data of other materials, an old format tape, fix runs of thermal files; thermal options; photonuclear options with fix runs; fast data with `newfor=0`, MCNPX format with a fix, binary ACE files with a binary fix (`iopt=8`), text fixes of the charged-particle files, triton and He-3 projectiles, thinning, `iopp=0`, a Madland-Nix fission spectrum (MF5 LF=12), nu-bar that is not linear, He-3 and H-1 data, proton and deuteron projectiles with recoils (MF6 law 4) | 198 | **198** |
-
-Fortran line coverage of the 380 cases: `acer.f90` 155 of 156
-executable lines run (99.4%), `acecm.f90` 280 of 324 (86.4%),
-`acedo.f90` 272 of 334 (81.4%), `acepa.f90` 559 of 590 (94.7%),
-`aceth.f90` 1,522 of 1,631 (93.3%), `acepn.f90` 2,163 of 2,564 (84.4%)
-and `acefc.f90` 11,633 of 13,654 (85.2%); in total 16,584 of 19,253
-(**86.1%**). What is not run:
-
-* code that NJOY2016 cannot reach: the type 2 branch of each fix
-  routine (a binary fix stops with a runtime error before it) and the
-  type 2 output of thermal data (ACER always writes type 1 there);
-* data forms that no file we tried has: law 7 recoils of
-  charged-particle projectiles, tabulated two-body angles, anisotropic
-  photons in MF6, law 67 in `acepcp` and `change`, histogram and
-  log-log angle tables in `pttab`, secondary energy tables that are not
-  linear in `cptab`, Legendre angles that are not isotropic with
-  `newfor=0` (`fndar1`), some photonuclear laws in `acephn`;
-* some checks in `consis`, some plots in `aplots` and `aplopf`, error
-  exits and "storage exceeded" messages.
-
-The `newfor=0` variants found one difference that is now fixed:
-gfortran `int()` gives -2147483648 for NaN (see `docs/ACER_PLAN.md`).
-ACER uses no worker threads.
-
-## Results: PURR
-
-| Check | Cases | Identical |
-| --- | --- | --- |
-| Every PURR run in the NJOY2016 test suite, binary and ASCII forms | 27 | **27** |
-| Variants: 15 materials (as for UNRESR), each with six option sets: one or three temperatures, two or seven sigma-zero values, 15 to 20 bins, both print options, partial or total heating from HEATR, an old MT152 from UNRESR, and blocked-binary tapes; 3 error exits (too few bins, a second material, text input with binary output) | 93 | **93** |
-
-Fortran line coverage of the 120 cases: `purr.f90` 1,729 of 1,823
-executable lines run (**94.8%**). What is not run: error exits, an
-energy-dependent scattering radius (`nro=1`), the fluctuation integral
-with three widths, and code that fixed values make unreachable (`nmode`
-is 0 and `nsamp` is 10000 in the Fortran). The random-number sequence
-(`rann`) and the quicksort are ported as they are, so the sampled ladders
-are the same.
-
-## Results: MODER
-
-| Check | Cases | Identical |
-| --- | --- | --- |
-| Every MODER run in the NJOY2016 test suite, binary and ASCII forms | 286 | **286** |
-| Variants: every ENDF file of the test resources text→binary and binary→text (neutron, photonuclear, charged-particle, thermal scattering, photo-atomic, atomic relaxation, decay and covariance data, ENDF/B-III to VIII), and material selection from several text or binary tapes, a blank tape id, and the wrong-order error | 142 | **142** |
-
-One more case of the test suite cannot be compared: in the all-ASCII form of
-test 10 (`10_2_a`) a later Fortran module of the chain stops, so there is no
-input tape for the MODER call (the binary form `10_2` is compared).
-
-Fortran line coverage of the 428 cases: `moder.f90` 753 of 968 executable
-lines run (**77.8%**). What is not run: error exits, the continuation
-records of record types that no test file has longer than one page, and a
-few rare formats (File 7 MT451, File 15 LF=2, tabulated File 14, some
-File 32 forms). These use the same record routines as the rest.
-
-MODER also needed `intgio` (INTG records of File 32), added to
-`src/rustjoy/endf.rs`.
-
-## Results: HEATR
-
-| Check | Cases | Identical |
-| --- | --- | --- |
-| Every HEATR run in the NJOY2016 test suite, binary and ASCII forms | 27 | **27** |
-| Variants: 46 materials from the test resources (H to Pu, light-ion incident data, ENDF/B-III to VIII, JEFF, JENDL, TENDL), each with 2 of 5 option sets: 14 partial kermas, the kinematic check with plot file, user and energy-dependent Q values, local photon deposition with a given damage energy, defaults | 92 | **92** |
-
-Of the 92 variants, 10 stop with an NJOY error (for example data that HEATR
-does not support); the error message, the tapes written up to that point and
-the exit status are identical as well.
-
-Fortran line coverage of the 119 cases: `heatr.f90` 3,614 of 3,994
-executable lines run (**90.5%**); the test suite alone runs 81.9%. What is
-not run: error exits, File 6 discrete lines (`h6dis` and the delta-function
-part of `h6cm`), tabulated cm angular distributions in File 6, polynomial
-ν̄ and MT455 data, recoil from lab-system File 6 data, and ENDF-5 charged
-particle levels without angular data.
-
-Found during the comparison:
-
-* `nsyso` is unit 0 (`ERROR_UNIT`, connected to `output`), so the
-  `tab1io(0,nsyso,...)` that should list the user's energy-dependent Q
-  table writes nothing: only the line ` input q ----` appears.
-* An `X` skip at the end of a record writes nothing in libgfortran (the
-  `low`/`high` marker lines of the kinematic check).
-
-## Results: BROADR
-
-| Check | Cases | Identical |
-| --- | --- | --- |
-| Every BROADR run in the NJOY2016 test suite, binary and ASCII forms | 108 | **108** |
-| Variants: 3 temperatures, bootstrap, thinning only, negative `thnmax`, > 9999 K, 293.6 K thermal quantities, restart, two materials in one call, skipping a material | 51 | **51** |
-| Numeric kernels `erfc` and `hnabb` (n = 0..4) | 1,000,152 inputs, 6 values each | **all** |
-| Port with 1 thread against 4 threads (all BROADR cases and variants) | 166 | **166** |
-
-Fortran line coverage of the 159 cases: `broadr.f90` 1,073 of 1,135
-executable lines run (**94.5%**); `erfc` 28 of its 30 lines. What is not run:
-error exits, MT152 data with several σ₀ values or with resolved/unresolved
-overlap (RECONR does not write either), MF1 sections longer than one page,
-and the branches that need more than one page of points (about 10⁶ per
-reaction set), among them the `bsigma` truncation warning.
-
-Found during the comparison: the listing line with the broadened MT numbers
-(`16i4,(/11x,16i4)`) has an empty line before each group of 16 after the
-second, because format reversion ends a record and the `/` ends another.
-The port now writes the same.
-
-## Results: RECONR
-
-| Check | Cases | Identical |
-| --- | --- | --- |
-| Every RECONR run in the NJOY2016 test suite, binary and ASCII forms | 144 | **144** |
-| Variants with other options (tolerances, 293.6 K, user grid, cards) | 27 | **27** |
-| Synthetic Adler-Adler / hybrid R-function data, against stock NJOY2016 | 6 | 1 (see below) |
-| The same 6, against NJOY2016 with the one-line fix `tools/njoy-sigp5-init.patch` | 6 | **6** |
-| Numeric kernels (`a11`, `a10`, `sigfig`, `x**n`, `e11.0` read, `E`/`F` output) | 2,009,128 values | **2,009,128** |
-| Port with 1 thread against 4 threads (every RECONR case) | 177 | **177** |
-| New allocation-free `I`/`F`/`E` editing and number reading against the previous code | 110,998,901 cases | **all** |
-
-"Identical" means: every tape that the run writes, the listing file
-`output`, standard output and the exit status are equal byte for byte
-(masking only the bytes listed under "How equivalence is checked").
-
-Fortran line coverage of all 177 cases (gcov):
-
-* `reconr.f90`: 3,304 of 3,655 executable lines run (**90.4%**);
-* `samm.f90`: 1,809 of 3,979 (45.5%). Of the routines that RECONR can
-  reach and that are ported, 57.9% of lines run. The routines that are not
-  ported (angular distributions and derivatives, see below) are most of the
-  rest.
-
-### Why 5 synthetic cases differ from stock NJOY2016
-
-`csaa` (Adler-Adler) and `cshybr` (hybrid R-function) set only `sigp(1:4)`,
-but `sigma` uses `sigp(1:nsig)` with `nsig=5`. In the Fortran, `sigp(5)` is an
-uninitialised local array element, so it holds whatever an earlier call left
-on the stack (in these runs: 0 for the first 757 calls, then 1.4e7). That
-value goes into the convergence test in `resxs`, so the energy grid depends
-on stack contents. This is undefined behaviour in NJOY2016 and cannot be
-copied; the Rust port uses 0.
-
-`tools/njoy-sigp5-init.patch` changes `do i=1,4` to `do i=1,nsig` in those
-two routines. With it, all 6 synthetic cases are identical. No evaluation in
-the NJOY2016 test suite uses these two formats (they are from old ENDF/B
-versions), which is why synthetic data was needed to test them at all.
-
-### Differences found and fixed during the comparison
-
-* Fe-58 (`NLS=4`, unresolved case A): `unfac` sets nothing for l ≥ 3, so the
-  Fortran reuses `vl`/`ps` from the previous (l, J) step, and `vl` is
-  multiplied by √E again. That gives a non-physical MT152 table (14,222 b
-  elastic at 350 keV), but it is what NJOY2016 writes, so the port now does
-  the same. The same reuse is copied for `facts` (unset for l > 4).
-* Earlier, before the first commit: CR-LF line ends in one ENDF file, the
-  `nrtot` value that `resxs` returns by reference, and `x**n` with a constant
-  `n` (gfortran -O0 calls `__powidf2`, it does not expand the product).
-
-## What was ported
-
-| Fortran source | Rust | Notes |
-| --- | --- | --- |
-| `reconr.f90` (5,747 lines) | `src/rustjoy/reconr.rs` | all routines |
-| `samm.f90` (7,169 lines) | `src/rustjoy/samm.rs` | every routine RECONR and ERRORR can reach (LRF=7 R-matrix limited, incl. Coulomb functions and the complex symmetric solver, and the partial derivatives that ERRORR uses) |
-| `endf.f90` | `src/rustjoy/endf.rs` | ENDF tape I/O, `a11`, interpolation |
-| `util.f90`, `phys.f90` | `src/rustjoy/util.rs` | `sigfig`, `a10`, scratch buffers, constants |
-| `broadr.f90` (1,947 lines) | `src/rustjoy/broadr.rs` | all routines |
-| `moder.f90` (1,714 lines) | `src/rustjoy/moder.rs` | all routines |
-| `heatr.f90` (6,322 lines) | `src/rustjoy/heatr.rs` | all routines |
-| `thermr.f90` (3,387 lines) | `src/rustjoy/thermr.rs` | all routines |
-| `unresr.f90` (1,665 lines) | `src/rustjoy/unresr.rs` | all routines |
-| `gaspr.f90` (1,153 lines) | `src/rustjoy/gaspr.rs` | all routines |
-| `purr.f90` (2,919 lines) | `src/rustjoy/purr.rs` | all routines |
-| `leapr.f90` (3,625 lines) | `src/rustjoy/leapr.rs` | all routines |
-| `mixr.f90` (533 lines) | `src/rustjoy/mixr.rs` | all routines |
-| `resxsr.f90` (505 lines) | `src/rustjoy/resxsr.rs` | all routines |
-| `dtfr.f90` (1,510 lines) | `src/rustjoy/dtfr.rs` | all routines |
-| `gaminr.f90` (1,517 lines) | `src/rustjoy/gaminr.rs` | all routines |
-| `groupr.f90` (12,690 lines) | `src/rustjoy/groupr/` (`mod.rs`, `weight.rs`, `core.rs`, `mf6.rs`, `dist.rs`, `conver.rs`) and `src/rustjoy/groupr_tables.rs` (group structures and weight functions, made from the Fortran by a script) | all routines; the Madland-Nix spectrum (MF5 LF=12 in `anased`, which needs `e1` and `gami`) stops with a message |
-| `errorr.f90` (11,152 lines) | `src/rustjoy/errorr/` (`mod.rs`: main routine and input; `grid.rs`, `grpav.rs`, `gendf.rs`: groups, weights and cross sections; `covcal.rs`, `covout.rs`: MF31/MF33 and the output tape; `mf3435.rs`: MF34 and MF35; `mf32.rs`, `resfun.rs`, `rpxsamm.rs`: MF32) | all routines |
-| `covr.f90` (2,250 lines) | `src/rustjoy/covr.rs` | all routines |
-| `plotr.f90` (3,149 lines) | `src/rustjoy/plotr.rs` | all routines (`gg3d` writes only the frame of the plot, as in the Fortran) |
-| `viewr.f90` (1,669 lines), `graph.f90` (2,899 lines) | `src/rustjoy/viewr.rs`, `src/rustjoy/graph.rs` (PostScript output, made from `graph.f90` with its font and colour tables) | all routines |
-| `acer.f90` (546 lines), `acecm.f90` (797), `acedo.f90` (600), `acepa.f90` (1,034), `aceth.f90` (2,433), `acepn.f90` (3,786), `acefc.f90` (19,729) | `src/rustjoy/acer/` (`mod.rs`: main routine and input; `acecm.rs`, `acedo.rs`, `acepa.rs`, `aceth.rs`, `acepn.rs`; `acefc.rs`, `acefe.rs`, `acelo.rs`, `acefp.rs`: fast data) | all routines |
-| `powr.f90` (4,902 lines) | `src/rustjoy/powr/` (`mod.rs`: main routine and the fast library; `therm.rs`; `cpm.rs` and `cpm4.rs`: the CPM library) | all routines |
-| `mathm.f90` | `src/rustjoy/mathm.rs` | `erfc` with `csevl` and `initds` (SLATEC), `legndr` |
-| `endf.f90` (`skip6`, `intgio`) | `src/rustjoy/endf.rs` | added for HEATR and MODER |
-| `main.f90` | `src/rustjoy/main.rs`, `src/rustjoy/deck.rs` | banner and module loop (`moder`, `reconr`, `broadr`, `heatr`, `thermr`, `unresr`, `gaspr`, `purr`, `leapr`, `mixr`, `resxsr`, `dtfr`, `gaminr`, `groupr`, `powr`, `errorr`, `covr`, `plotr`, `viewr`, `acer`) |
-| — | `src/rustjoy/prefetch.rs` | worker threads for the parallel prefetch (no Fortran equivalent) |
-| gfortran runtime | `src/rustjoy/fio.rs`, `src/common/ffmt.rs`, `src/rustjoy/fmath.rs` | sequential units, formatted I/O, `__powidf2`, libm calls |
-| — | `src/rustjoy/tape.rs` | tapes in memory (`Tape`, `TapeStore`); `main.rs` reads and writes the `tapeNN` files |
-| — | `src/rustjoy/deck.rs` | library API: `run_module` (one module on tapes in memory, new state for each call) and `DeckState` (the state of a deck, used by `main.rs`) |
-| — | `src/rustjoy/api.rs`, `python/` | typed module functions (`reconr`, `broadr`, ...) in Rust and Python |
-| — | `src/rustjoy/flow/`, `python/` | the library API: data types, steps joined with `\|`, checks, hooks and file formats, in Rust and Python |
-
-Not ported (unreachable from RECONR and ERRORR):
-
-* code in `samm.f90` guarded by `Want_Angular_Dist` (false in both
-  modules), and the angle-dependent part of `setqri` and `settri`;
-* the SAMMY Reich-Moore (`rdsammy` mode 3) resonance loop: it needs
-  `Want_SAMRML_RM`, which is false in RECONR and ERRORR. It stops with an
-  error message if it is ever reached.
-
-## Build and run
+<p align="center">
+  <img src="docs/assets/logo.svg" alt="rustjoy" width="460">
+</p>
+
+<p align="center">
+  <b>The NJOY2016 nuclear data processing code, rewritten in Rust.</b><br>
+  Same input decks. Same output, byte for byte. Up to 13× faster.
+</p>
+
+<p align="center">
+  <a href="https://pypi.org/project/rustjoy/"><img src="https://img.shields.io/pypi/v/rustjoy?color=e05d1f&label=pypi" alt="PyPI"></a>
+  <a href="https://github.com/nuclidahq/rustjoy/actions/workflows/ci.yml"><img src="https://github.com/nuclidahq/rustjoy/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/nuclidahq/rustjoy/releases"><img src="https://img.shields.io/github/v/release/nuclidahq/rustjoy?label=binaries" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT%20%2B%20NJOY2016-blue" alt="License"></a>
+</p>
+
+---
+
+## What is rustjoy?
+
+**rustjoy** is a Rust port of [NJOY2016](https://github.com/njoy/NJOY2016)
+(version 2016.80, commit `ab27c64`), the standard code that turns evaluated
+nuclear data (ENDF files) into data for reactor physics, shielding and Monte
+Carlo transport codes: pointwise and Doppler-broadened cross sections,
+heating and damage, thermal scattering, unresolved-resonance probability
+tables, multigroup libraries, covariances, plots and **ACE files for MCNP**.
+
+It is a **drop-in replacement for NJOY**: give it your existing NJOY input
+deck and tapes, and it writes the same tapes and the same listing, byte for
+byte.
+
+**20 modules are ported**, each in full:
+
+`MODER` · `RECONR` · `BROADR` · `HEATR` · `THERMR` · `UNRESR` · `GASPR` ·
+`PURR` · `LEAPR` · `MIXR` · `RESXSR` · `DTFR` · `GAMINR` · `GROUPR` · `POWR` ·
+`ERRORR` · `COVR` · `PLOTR` · `VIEWR` · `ACER`
+
+### Why rewrite NJOY in Rust?
+
+NJOY2016 is trusted and well tested, and we wanted to keep exactly that. But
+it is a large Fortran program that is hard to build, embed and speed up.
+rustjoy keeps the results and changes the rest:
+
+* ⚡ **Faster.** 5× to 13× faster on large cases, with safe multithreading
+  that never changes a single output byte.
+* 📦 **Easy to install.** `pip install rustjoy` gives ready-made wheels for
+  Linux, macOS and Windows. You do not need a Fortran compiler.
+* 🐍 **A library, not only a program.** Join steps with `|` in Python or
+  Rust: data in, data out, no files, no input decks, no MAT numbers. The
+  order of the steps is checked before a module runs. Modules run without
+  the Python GIL, so you can run many at the same time.
+* 🛡️ **Safer.** The comparison with NJOY2016 found places where the
+  Fortran reads memory that is not set or writes past an array. In rustjoy,
+  every array access is checked, and these places are listed under
+  [Known limits](#known-limits).
+* ✅ **Proven equal.** More than 2,300 cases give the same bytes as
+  NJOY2016 (see [below](#a-drop-in-replacement-for-njoy)).
+
+---
+
+## Quick start
+
+### Python
 
 ```bash
-cargo build --release
+pip install rustjoy
 ```
 
-The program is used like `njoy`: the input deck comes from standard input,
-the listing goes to `output`, tapes are `tapeNN` files:
+```python
+from rustjoy import Evaluation, Reconstruct, Broaden, Heating, GroupAverage
 
-```bash
-./target/release/rustjoy < input
+sn119 = Evaluation.from_file("n-050_Sn_119-ENDF8.0.endf")
+pendf = sn119 | Reconstruct() | Broaden(temperatures=[293.6]) | Heating(kerma=["elastic", "capture"])
+pendf.to_file("sn119.pendf")
+
+# A pipeline is a value: check it first, then run it.
+steps = Reconstruct(tolerance=0.001) | Broaden(temperatures=[293.6]) | GroupAverage(groups="vitamin-j-175")
+print(steps.check(sn119))   # the warnings; no module runs
+gendf = steps(sn119)
 ```
 
-Decks may contain `moder`, `reconr`, `broadr`, `heatr`, `thermr`, `unresr`,
-`gaspr`, `purr`, `leapr`, `mixr`, `resxsr`, `dtfr`, `gaminr`, `groupr`, `powr`, `errorr`, `covr`,
-`plotr`, `viewr`, `acer` and `--` cards; any other module name
-stops with `illegal module name`. For other modules in a chain, run them
-with the Fortran `njoy` on the same tapes.
-
-`NJOY_THREADS=n` sets the number of worker threads (default: the number of
-CPUs; 1 turns them off). The output is the same for any value.
-
-[`examples/`](examples) has 16 input decks with their ENDF files, which
-use 19 of the 20 ported modules (all but POWR), and tells how to run them.
-
-## Library: Rust and Python
-
-The same API is in Rust (`rustjoy::flow`) and in Python (`rustjoy`). You
-give data to steps; you do not give MAT numbers or NJOY card values. Each
-step is one module with descriptive names and defaults. `|` joins steps.
-All data stays in memory: no file is written unless you ask for one, and
-no data is copied between steps.
+Each step is one NJOY module, with names that tell what it does:
 
 | Step | NJOY | Input | Output |
 | --- | --- | --- | --- |
@@ -701,86 +95,161 @@ no data is copied between steps.
 | `DtfTables` | DTFR | Groupwise | Product |
 | `PowrLibrary` | POWR | Groupwise | Product |
 
-The functions `mix` (MIXR), `resxs` (RESXSR) and `scattering_law` (LEAPR)
-take more than one input, or none.
+`mix` (MIXR), `resxs` (RESXSR) and `scattering_law` (LEAPR) are functions,
+because they take more than one input, or none. A bad setting is a
+`SettingError` when you make the step; a step in the wrong order is a
+`PipelineError` before the first module runs; an error in a module raises
+`NjoyError`, with the step, the listing and the terminal output. Hooks
+(`hooks.progress`, `hooks.log`, `hooks.write_each`) and `Tap` let you see
+the data between steps.
 
-Python:
+The NJOY functions of rustjoy 0.x (`reconr`, `broadr`, ...: tapes in, tapes
+out, NJOY card values) are still in `rustjoy.njoy`. To keep 0.x code, change
+`import rustjoy` to `from rustjoy import njoy as rustjoy`.
+
+### Command line: use it like `njoy`
+
+Download a binary for Linux, macOS or Windows from the
+[releases page](https://github.com/nuclidahq/rustjoy/releases), or build it
+with Cargo:
 
 ```bash
-pip install rustjoy
+cargo install --git https://github.com/nuclidahq/rustjoy rustjoy
 ```
 
-```python
-from rustjoy import Evaluation, Reconstruct, Broaden, Heating, GroupAverage, hooks
+Then run your NJOY input deck as before. The deck comes from standard input,
+the listing goes to `output`, and the tapes are `tapeNN` files:
 
-sn119 = Evaluation.from_file("n-050_Sn_119-ENDF8.0.endf")
-pendf = sn119 | Reconstruct() | Broaden(temperatures=[293.6]) | Heating(kerma=["damage"])
-pendf.to_file("sn119.pendf")
-
-# A pipeline is a value: check it, run it again, print each step.
-steps = Reconstruct(tolerance=0.001) | Broaden(temperatures=[293.6]) | GroupAverage(groups="vitamin-j-175")
-print(steps.check(sn119))                        # warnings; no module runs
-gendf = steps.run(sn119, hooks=[hooks.progress()])
+```bash
+rustjoy < input
 ```
 
-Rust:
+`NJOY_THREADS=n` sets the number of threads (default: the number of CPUs;
+`1` turns them off). The output is the same for any value. A deck can use
+any of the 20 ported modules; for a module that is not ported, run it with
+NJOY2016 on the same tapes.
+
+[`examples/`](examples) has 16 ready-to-run input decks with their ENDF files.
+
+### Rust library
+
+```toml
+[dependencies]
+rustjoy = { git = "https://github.com/nuclidahq/rustjoy" }
+```
 
 ```rust
 use rustjoy::flow::*;
 
-let sn119 = Evaluation::from_file("n-050_Sn_119-ENDF8.0.endf")?;
-let pendf = (Reconstruct::default() | Broaden::new([293.6]) | Heating::new([Kerma::Damage])).run(&sn119)?;
-pendf.to_file("sn119.pendf")?;
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let sn119 = Evaluation::from_file("n-050_Sn_119-ENDF8.0.endf")?;
+
+    let steps = Reconstruct::default() | Broaden::new([293.6]) | Heating::new([Kerma::Elastic, Kerma::Capture]);
+    let pendf = steps.run(&sn119)?;
+
+    pendf.to_file("sn119.pendf")?;
+    Ok(())
+}
 ```
 
-Checks:
+The steps are the same as in Python. A step that cannot take the data of
+the step before it (for example a `DtfTables` step just after
+`Reconstruct`) does not compile. The NJOY functions of 0.x are in `rustjoy::api`.
 
-* **Kinds.** A step that cannot take the data of the step before it (for
-  example `Reconstruct() | DtfTables(...)`) does not compile in Rust, and
-  is a type error in mypy. At run time it is a `PipelineError`.
-* **Settings.** A bad value (for example temperatures that do not
-  increase) is a `SettingError` when you make the step.
-* **Order.** Before the first module runs, the pipeline is checked
-  against the data: for example, Broaden must come before Heating and
-  Unresolved, a step must not be done twice, and photon steps need photon
-  data. `check()` gives the warnings (for example, group averages of data
-  that is not broadened).
-
-Hooks get an event before and after each step and for each warning
-(`hooks.progress`, `hooks.log` and `hooks.write_each` are ready to use; any
-function is a hook). `Tap(function=...)` is a step that looks at the data
-and does not change it. An error in a module raises `NjoyError` with the
-step, its position, the listing and the terminal output.
-
-Files: `to_file` and `from_file` (and `to_bytes`, `from_bytes`) take a
-format name: `"endf"` (the default, ENDF text) or `"njoy-binary"` (NJOY
-blocked binary). `rustjoy.formats()` gives the names. Other formats (for
-example GNDS) can be added to the format registry later without a change
-to the steps.
-
-The NJOY functions of rustjoy 0.x (`reconr`, `broadr`, ...: tapes in,
-tapes out, NJOY card values) are in `rustjoy.njoy` (Python) and
-`rustjoy::api` (Rust). Migration from 0.x: change `import rustjoy` to
-`from rustjoy import njoy as rustjoy`, or use the steps.
-
-To build the Python package from this repository:
+### Build from source
 
 ```bash
-cd python
-pip install maturin
-maturin develop --release   # in a virtualenv
+git clone https://github.com/nuclidahq/rustjoy && cd rustjoy
+cargo build --release              # the program: target/release/rustjoy
+cd python && pip install maturin && maturin develop --release   # the Python package
 ```
 
-The NJOY functions in `rustjoy.njoy`: `to_binary`, `to_text`,
-`select_materials`, `reconr`, `broadr`, `unresr`, `heatr`, `gaspr`, `thermr`,
-`purr`, `leapr`, `mixr`, `resxsr`, `gaminr`, `groupr`, `dtfr`, `powr`,
-`errorr`, `covr`, `plotr`, `viewr`, `acer_fast`, `acer_thermal`,
-`acer_dosimetry`, `acer_photoatomic`, `acer_photonuclear` and `acer_edit`
-(see `python/python/rustjoy/njoy.pyi`).
+---
 
-Tests: `python -m pytest python/tests`. A module runs without the GIL, so
-Python threads can run pipelines at the same time; the output is byte for
-byte the same as the `rustjoy` command.
+## A drop-in replacement for NJOY
+
+rustjoy is not "close to" NJOY2016. It gives **the same bytes**. For each
+case, both programs run the same input deck, and we compare every tape, the
+listing file, standard output and the exit status. Only the bytes that also
+change between two runs of NJOY2016 itself (dates, CPU times) are masked.
+
+The cases are every call of each module in the NJOY2016 test suite (in
+binary and ASCII tape form), plus extra variants that we wrote to reach the
+options, data formats and error exits that the test suite does not use.
+
+| Module | NJOY2016 test suite | Extra variants | Identical | Fortran lines run |
+| --- | ---: | ---: | :---: | ---: |
+| MODER  | 286 | 142 | ✅ 428 / 428 | 77.8% |
+| RECONR | 144 | 27  | ✅ 171 / 171 | 90.4% |
+| BROADR | 108 | 51  | ✅ 159 / 159 | 94.5% |
+| HEATR  | 27  | 92  | ✅ 119 / 119 | 90.5% |
+| THERMR | 30  | 33  | ✅ 63 / 63   | 92.1% |
+| UNRESR | 10  | 30  | ✅ 40 / 40   | 94.3% |
+| GASPR  | 9   | 60  | ✅ 69 / 69   | 82.7% |
+| PURR   | 27  | 93  | ✅ 120 / 120 | 94.8% |
+| LEAPR  | 7   | 66  | ✅ 73 / 73   | 97.6% |
+| MIXR   | –   | 28  | ✅ 28 / 28   | 99.4% |
+| RESXSR | –   | 18  | ✅ 18 / 18   | 99.5% |
+| DTFR   | 1   | 32  | ✅ 33 / 33   | 98.9% |
+| GAMINR | 3   | 33  | ✅ 36 / 36   | 99.0% |
+| GROUPR | 48  | 115 | ✅ 163 / 163 | 89.3% |
+| POWR   | –   | 44  | ✅ 44 / 44   | 88.0% |
+| ERRORR | 35  | 86  | ✅ 121 / 121 | 77.2% |
+| COVR   | 27  | 46  | ✅ 73 / 73   | 94.1% |
+| PLOTR  | 2   | 44  | ✅ 46 / 46   | 92.4% |
+| VIEWR  | 113 | 83  | ✅ 196 / 196 | 99.4% |
+| ACER   | 182 | 198 | ✅ 380 / 380 | 86.1% |
+| **Total** | **1,059** | **1,321** | **✅ 2,380 / 2,380** | |
+
+"–": no NJOY2016 test calls this module. Not in the totals: 6 RECONR cases
+with made-up Adler-Adler and hybrid data, where NJOY2016 reads an unset
+value (identical once that one line is fixed), and 13 POWR lib=3 cases
+checked against a patched NJOY2016, because stock NJOY2016 cannot run them.
+Both are explained in [docs/VALIDATION.md](docs/VALIDATION.md).
+
+"Fortran lines run" is the gcov line coverage of the Fortran module over all its cases: it shows how much
+of NJOY2016 the comparison really tests.
+
+The numeric kernels (number formatting, `erfc`, ENDF number reading, and
+more) are also checked against gfortran and the earlier code on more than 240 million inputs, and
+every multithreaded module is checked to give the same bytes with 1 thread
+and with 4.
+
+The full results for each module, with what is not covered and the
+NJOY2016 behaviour that was found and copied, are in
+[docs/VALIDATION.md](docs/VALIDATION.md). [How equivalence is
+checked](#how-equivalence-is-checked) describes the method.
+
+---
+
+## Speed
+
+<p align="center">
+  <img src="docs/assets/speedup.svg" alt="rustjoy is 4.7 to 13.4 times faster than NJOY2016" width="720">
+</p>
+
+| Case | NJOY2016 | rustjoy, 1 thread | rustjoy, 4 threads | Speed-up |
+| --- | ---: | ---: | ---: | ---: |
+| RECONR U-235, JENDL-3.3 (test 17) | 81.7 s | 14.3 s | **6.1 s** | **13.4×** |
+| RECONR U-235, ENDF/B-VIII.0 (test 65) | 68.0 s | 14.5 s | **5.8 s** | **11.7×** |
+| LEAPR, test 80 | 154 s | | **15.3 s** | **10.1×** |
+| RECONR Pu-239 (test 27) | 16.3 s | 4.4 s | **2.2 s** | **7.4×** |
+| BROADR U-235, ENDF/B-VIII.0 (test 65) | 26.4 s | 13.4 s | **5.6 s** | **4.7×** |
+| RECONR, all 177 cases | 576 s | | **86 s** | **6.7×** |
+| BROADR, all 108 cases | 355 s | | **75 s** | **4.7×** |
+
+Wall-clock time on one 4-CPU Linux machine (about 2.7 CPUs of real
+throughput, so more cores gain more). NJOY2016 is built with its own CMake
+defaults (gfortran `-O0`), the build that its test suite uses. Even on one
+thread, rustjoy is 2× to 6× faster.
+
+The speed comes from work that does not change a single floating-point
+operation or its order: better data structures, fewer memory allocations,
+and worker threads that calculate ahead of the main program. The output
+cannot depend on the number of threads. See
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md) for the details.
+
+---
 
 ## Tests
 
@@ -813,15 +282,30 @@ only: `RUSTJOY_LIVE_ONLY=1` skips the stored Linux checksums.
 NJOY=/path/to/njoy RUSTJOY_LIVE_ONLY=1 cargo test --release --test examples
 ```
 
-`python/tests/examples/` has one Python file for each of the same 16
-decks (`test_NAME.py` for `examples/NAME/input`). Each file does the work
-of its deck with the Python steps and compares the files with the same checksums. The docs
-page "Validation against NJOY2016" tells where a step is not byte for byte
-the same as an NJOY deck, and why.
+The library has its own tests, in three groups:
 
-```bash
-python -m pytest python/tests/examples
-```
+* **Unit tests** check one part of the API at a time (`|`, the pipeline,
+  the checks, hooks, formats), with small made-up tapes in memory. They
+  need no ENDF file and run no NJOY module, so they take less than a
+  second:
+
+  ```bash
+  cargo test --release --lib flow::
+  python -m pytest python/tests/unit
+  ```
+
+* **Integration tests** run the steps on real ENDF files
+  (`tests/flow.rs` and `python/tests/integration/`).
+* **Example tests**: `python/tests/examples/` has one Python file for
+  each of the 16 decks (`test_NAME.py` for `examples/NAME/input`). Each
+  file does the work of its deck with the Python steps and compares the
+  files with the same NJOY2016 checksums. The docs page "Validation of the
+  examples" tells where a step is not byte for byte the same as an NJOY
+  deck, and why.
+
+  ```bash
+  python -m pytest python/tests/examples
+  ```
 
 ### Continuous integration
 
@@ -1002,7 +486,7 @@ purpose:
 * Behaviour that is undefined in the Fortran (reads of uninitialised
   variables or past array ends) cannot be copied. Where the Rust port must
   pick a value, it uses 0. Known places: `sigp(5)` after `csaa`/`cshybr`
-  (above), `egridu(79)` in `rdf2u0`, `jj` in `s2sammy` for long LRF=7
+  ([details](docs/VALIDATION.md#why-5-synthetic-cases-differ-from-stock-njoy2016)), `egridu(79)` in `rdf2u0`, `jj` in `s2sammy` for long LRF=7
   channel lists, `dss` in `genpsf` (l > 4), `igroup` in the `rdsammy` BW
   branch, `eeff` in `cshybr` when there are no competing channels but a
   background R-function or phase table is given, and the first (l, J) step
@@ -1089,7 +573,7 @@ purpose:
   material loop, because the loop test `matd.gt.0` comes before the sign
   is used. The absorption-only code is ported but never runs, in both
   programs.
-* POWR lib=3 takes the card-5 values from `scr` (see Results: POWR). In a
+* POWR lib=3 takes the card-5 values from `scr` (see [Results: POWR](docs/VALIDATION.md#results-powr)). In a
   later POWR run of the same deck they are what the earlier run left
   there; the port keeps `scr` between runs, so case `c_after_fast` is
   identical. After a lib=2 run those values send `pinit` past its
