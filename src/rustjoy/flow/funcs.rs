@@ -9,12 +9,212 @@ use super::data::{Evaluation, Pointwise, Processed, Product, Record};
 use super::error::{FlowError, Result};
 use super::steps::same_temperature;
 
-/// The input of [`scattering_law`] (the LEAPR input, with the NJOY names).
-pub type ScatteringLaw = api::LeaprOpts;
-/// One temperature of a [`ScatteringLaw`].
-pub type ScatteringTemperature = api::LeaprTemp;
-/// The secondary scatterer of a [`ScatteringLaw`].
-pub type SecondaryScatterer = api::LeaprSecondary;
+/// The model of a [`SecondaryScatterer`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum SecondaryModel {
+    /// S(alpha,beta) from its own temperatures (NJOY `b7` 0).
+    #[default]
+    Tabulated,
+    /// A free gas (NJOY `b7` 1).
+    FreeGas,
+    /// Diffusion (NJOY `b7` 2).
+    Diffusion,
+}
+
+/// One temperature of a [`ScatteringLaw`] (LEAPR cards 11 to 19).
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct ScatteringTemperature {
+    /// The temperature in K. A negative value (not for the first
+    /// temperature) uses the data of the temperature before it.
+    pub temperature: f64,
+    /// The energy interval of `spectrum`, in eV (NJOY `delta`).
+    pub spectrum_interval: f64,
+    /// The phonon frequency spectrum (NJOY `rho`).
+    pub spectrum: Vec<f64>,
+    /// The translational weight (NJOY `twt`).
+    pub translational_weight: f64,
+    /// The diffusion constant; 0 for a free gas (NJOY `c`).
+    pub diffusion_constant: f64,
+    /// The weight of the continuous spectrum (NJOY `tbeta`).
+    pub continuous_weight: f64,
+    /// The discrete oscillators: (energy in eV, weight).
+    pub oscillators: Vec<(f64, f64)>,
+    /// The interval of `structure_factor` in kappa, in 1/angstrom (NJOY
+    /// `dka`).
+    pub kappa_interval: f64,
+    /// The static structure factor S(kappa) (NJOY `ska`).
+    pub structure_factor: Vec<f64>,
+    /// The coherent fraction (NJOY `cfrac`).
+    pub coherent_fraction: f64,
+}
+
+/// The secondary scatterer of a [`ScatteringLaw`] (LEAPR card 6).
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct SecondaryScatterer {
+    /// The model.
+    pub model: SecondaryModel,
+    /// The mass ratio to the neutron.
+    pub mass_ratio: f64,
+    /// The free cross section, in barns.
+    pub free_cross_section: f64,
+    /// The number of atoms in the molecule.
+    pub atoms: i32,
+    /// The data of each temperature (for [`SecondaryModel::Tabulated`]:
+    /// one for each temperature of the law).
+    pub temperatures: Vec<ScatteringTemperature>,
+}
+
+/// The input of [`scattering_law`] (LEAPR).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScatteringLaw {
+    /// The title.
+    pub title: String,
+    /// The ENDF material number of the law (written on the tape).
+    pub mat: i32,
+    /// The ZA value of the material.
+    pub za: f64,
+    /// The mass ratio of the principal scatterer to the neutron.
+    pub mass_ratio: f64,
+    /// The free cross section of the principal scatterer, in barns.
+    pub free_cross_section: f64,
+    /// The number of principal atoms in the molecule.
+    pub atoms: i32,
+    /// The alpha values.
+    pub alpha: Vec<f64>,
+    /// The beta values.
+    pub beta: Vec<f64>,
+    /// The alpha and beta values are for room temperature (0.0253 eV).
+    pub room_temperature_grid: bool,
+    /// The data of each temperature.
+    pub temperatures: Vec<ScatteringTemperature>,
+    /// The secondary scatterer.
+    pub secondary: Option<SecondaryScatterer>,
+    /// The order of the phonon expansion.
+    pub phonon_order: i32,
+    /// The coherent elastic option: 0 none, 1 graphite, 2 beryllium, 3
+    /// beryllium oxide, ... (NJOY `iel`).
+    pub coherent_elastic: i32,
+    /// The cold hydrogen or deuterium option, 0 to 4 (NJOY `ncold`).
+    pub cold_hydrogen: i32,
+    /// The S(kappa) option: 0 none, 1 Vineyard, 2 Skold (NJOY `nsk`).
+    pub structure_factor: i32,
+    /// Write the asymmetric S(alpha,-beta).
+    pub asymmetric: bool,
+    /// Write log(S) in place of S.
+    pub log_values: bool,
+    /// The smallest S value to keep.
+    pub min_value: f64,
+    /// The listing: 0 short, 1 more, 2 most.
+    pub listing_level: i32,
+    /// The comment lines for MF1/MT451 (66 characters each).
+    pub comments: Vec<String>,
+}
+
+impl Default for ScatteringLaw {
+    fn default() -> ScatteringLaw {
+        ScatteringLaw {
+            title: String::new(),
+            mat: 0,
+            za: 0.0,
+            mass_ratio: 0.0,
+            free_cross_section: 0.0,
+            atoms: 1,
+            alpha: Vec::new(),
+            beta: Vec::new(),
+            room_temperature_grid: false,
+            temperatures: Vec::new(),
+            secondary: None,
+            phonon_order: 100,
+            coherent_elastic: 0,
+            cold_hydrogen: 0,
+            structure_factor: 0,
+            asymmetric: false,
+            log_values: false,
+            min_value: 1e-75,
+            listing_level: 1,
+            comments: Vec::new(),
+        }
+    }
+}
+
+impl ScatteringTemperature {
+    fn to_api(&self) -> api::LeaprTemp {
+        api::LeaprTemp {
+            temperature: self.temperature,
+            delta: self.spectrum_interval,
+            rho: self.spectrum.clone(),
+            twt: self.translational_weight,
+            c: self.diffusion_constant,
+            tbeta: self.continuous_weight,
+            oscillators: self.oscillators.clone(),
+            dka: self.kappa_interval,
+            ska: self.structure_factor.clone(),
+            cfrac: self.coherent_fraction,
+        }
+    }
+}
+
+impl ScatteringLaw {
+    /// The LEAPR options of the typed API.
+    pub fn to_api(&self) -> api::LeaprOpts {
+        let temps = |t: &[ScatteringTemperature]| t.iter().map(|t| t.to_api()).collect();
+        api::LeaprOpts {
+            title: self.title.clone(),
+            iprint: self.listing_level,
+            nphon: self.phonon_order,
+            mat: self.mat,
+            za: self.za,
+            isabt: self.asymmetric as i32,
+            ilog: self.log_values as i32,
+            smin: self.min_value,
+            awr: self.mass_ratio,
+            spr: self.free_cross_section,
+            npr: self.atoms,
+            iel: self.coherent_elastic,
+            ncold: self.cold_hydrogen,
+            nsk: self.structure_factor,
+            secondary: self.secondary.as_ref().map(|s| api::LeaprSecondary {
+                b7: match s.model {
+                    SecondaryModel::Tabulated => 0.0,
+                    SecondaryModel::FreeGas => 1.0,
+                    SecondaryModel::Diffusion => 2.0,
+                },
+                aws: s.mass_ratio,
+                sps: s.free_cross_section,
+                mss: s.atoms,
+                temperatures: temps(&s.temperatures),
+            }),
+            alpha: self.alpha.clone(),
+            beta: self.beta.clone(),
+            lat: self.room_temperature_grid as i32,
+            temperatures: temps(&self.temperatures),
+            comments: self.comments.clone(),
+            output: Mode::Binary,
+        }
+    }
+
+    /// The setting errors.
+    pub fn validate(&self) -> std::result::Result<(), String> {
+        if self.temperatures.is_empty() {
+            return Err("no temperature".into());
+        }
+        if self.alpha.is_empty() || self.beta.is_empty() {
+            return Err("no alpha or no beta values".into());
+        }
+        if self.mat < 1 || self.mat > 9999 {
+            return Err(format!("the MAT number must be 1 to 9999, not {}", self.mat));
+        }
+        if !(self.mass_ratio > 0.0) || !(self.free_cross_section > 0.0) || self.atoms < 1 {
+            return Err("the mass ratio, the free cross section and the atoms must be more than 0".into());
+        }
+        if let Some(s) = &self.secondary {
+            if s.model == SecondaryModel::Tabulated && s.temperatures.len() != self.temperatures.len() {
+                return Err("the secondary scatterer needs one entry for each temperature".into());
+            }
+        }
+        Ok(())
+    }
+}
 
 fn njoy(step: &str, e: NjoyError) -> FlowError {
     FlowError::Njoy { position: 1, step: step.to_string(), error: Box::new(e) }
@@ -217,17 +417,7 @@ pub fn scattering_law(input: &ScatteringLaw) -> Result<Evaluation> {
 /// [`scattering_law`] with options.
 pub fn scattering_law_with(input: &ScatteringLaw, options: &Options) -> Result<Evaluation> {
     const S: &str = "scattering_law";
-    if input.temperatures.is_empty() {
-        return Err(setting(S, "no temperature"));
-    }
-    if input.alpha.is_empty() || input.beta.is_empty() {
-        return Err(setting(S, "no alpha or no beta values"));
-    }
-    if let Some(s) = &input.secondary {
-        if !(s.b7 > 0.0) && s.temperatures.len() != input.temperatures.len() {
-            return Err(setting(S, "the secondary scatterer needs one entry for each temperature"));
-        }
-    }
-    let r = api::leapr(input, options).map_err(|e| njoy(S, e))?;
+    input.validate().map_err(|m| setting(S, m))?;
+    let r = api::leapr(&input.to_api(), options).map_err(|e| njoy(S, e))?;
     Evaluation::from_tape(r.tape)
 }

@@ -826,3 +826,68 @@ fn names_and_descriptions() {
     assert_eq!(h2_296().history()[1].step, "Broaden(296 K)");
     assert!(h2_296().terminal().contains("broadr"));
 }
+
+fn small_law() -> ScatteringLaw {
+    ScatteringLaw {
+        title: "a small law".into(),
+        mat: 101,
+        za: 1001.0,
+        mass_ratio: 0.99917,
+        free_cross_section: 20.478,
+        atoms: 2,
+        alpha: vec![0.01, 0.1, 1.0, 10.0],
+        beta: vec![0.0, 0.5, 1.0, 2.0, 4.0],
+        temperatures: vec![ScatteringTemperature {
+            temperature: 296.0,
+            spectrum_interval: 0.005,
+            spectrum: vec![0.0, 1.0, 2.0, 1.0, 0.5, 0.0],
+            translational_weight: 0.05,
+            continuous_weight: 0.95,
+            ..Default::default()
+        }],
+        listing_level: 0,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_scattering_law() {
+    let law = small_law();
+    let e = scattering_law(&law).unwrap();
+    assert_eq!(e.kind(), MaterialKind::ThermalScattering);
+    let t = api::leapr(&law.to_api(), &opts()).unwrap().tape;
+    assert!(same(e.tape(), &t));
+    for (bad, text) in [
+        (ScatteringLaw { temperatures: Vec::new(), ..small_law() }, "no temperature"),
+        (ScatteringLaw { alpha: Vec::new(), ..small_law() }, "no alpha"),
+        (ScatteringLaw { mat: 0, ..small_law() }, "MAT number"),
+        (ScatteringLaw { atoms: 0, ..small_law() }, "more than 0"),
+        (
+            ScatteringLaw {
+                secondary: Some(SecondaryScatterer { mass_ratio: 15.9, free_cross_section: 3.8, atoms: 1, ..Default::default() }),
+                ..small_law()
+            },
+            "one entry for each temperature",
+        ),
+    ] {
+        match scattering_law(&bad) {
+            Err(FlowError::Setting { step, message }) => {
+                assert_eq!(step, "scattering_law");
+                assert!(message.contains(text), "{}", message);
+            }
+            r => panic!("{:?}", r.map(|_| ())),
+        }
+    }
+    let free = ScatteringLaw {
+        secondary: Some(SecondaryScatterer {
+            model: SecondaryModel::FreeGas,
+            mass_ratio: 15.858,
+            free_cross_section: 3.8883,
+            atoms: 1,
+            temperatures: Vec::new(),
+        }),
+        ..small_law()
+    };
+    assert_eq!(free.to_api().secondary.unwrap().b7, 1.0);
+    assert!(scattering_law(&free).is_ok());
+}

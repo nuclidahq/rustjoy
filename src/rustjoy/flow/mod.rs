@@ -80,7 +80,7 @@ pub use error::{FlowError, Result};
 pub use format::{DataKind, Format};
 pub use funcs::{
     mix, mix_with, resxs, resxs_with, scattering_law, scattering_law_with, Mix, Resxs, ScatteringLaw,
-    ScatteringTemperature, SecondaryScatterer,
+    ScatteringTemperature, SecondaryModel, SecondaryScatterer,
 };
 pub use header::{Block, MaterialKind};
 pub use step::{Chain, DynStep, Failure, Hook, Phase, Pipeline, Process, Runner, State, Step, StepEvent, Tap};
