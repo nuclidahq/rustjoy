@@ -10,7 +10,7 @@ The data types are ``Evaluation`` (one material of an ENDF file),
 ``Library`` (many), ``Pointwise`` (PENDF), ``Groupwise`` (GENDF) and
 ``Product`` (DTF tables, a POWR library, a RESXS file). The steps are in
 ``rustjoy.steps``; the hooks in ``rustjoy.hooks``. The NJOY functions of
-rustjoy 0.x are in ``rustjoy.njoy``.
+rustjoy 0.3 are in ``rustjoy.njoy``.
 """
 
 from __future__ import annotations

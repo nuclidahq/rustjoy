@@ -1,6 +1,6 @@
-# Migration from rustjoy 0.x
+# Migration from rustjoy 0.3
 
-rustjoy 1.0 changes the Python API. The functions of 0.x (one for each
+rustjoy 0.4 changes the Python API. The functions of 0.3 (one for each
 NJOY module, with the NJOY card values) are still there, in
 {mod}`rustjoy.njoy`.
 
@@ -9,9 +9,9 @@ NJOY module, with the NJOY card values) are still there, in
 Change the import:
 
 ```python
-# 0.x
+# 0.3
 import rustjoy
-# 1.0
+# 0.4
 from rustjoy import njoy as rustjoy
 ```
 
@@ -20,7 +20,7 @@ from rustjoy import njoy as rustjoy
 
 ## The new way
 
-| 0.x | 1.0 |
+| 0.3 | 0.4 |
 | --- | --- |
 | `Tape.from_file(f)`, then `to_binary` | `Evaluation.from_file(f)` |
 | `reconr(endf, mat=5046, err=0.001)` | `Reconstruct(tolerance=0.001)` |

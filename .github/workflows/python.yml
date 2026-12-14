@@ -6,7 +6,7 @@
 # When a version tag is pushed (the same tag as release.yml), the wheels
 # and the source distribution are uploaded to PyPI:
 #
-#   git tag v1.0.0 && git push origin v1.0.0
+#   git tag v0.4.0 && git push origin v0.4.0
 #
 # The tag must match the version in python/Cargo.toml (v + version).
 # The upload uses PyPI Trusted Publishing (no token is stored in GitHub).

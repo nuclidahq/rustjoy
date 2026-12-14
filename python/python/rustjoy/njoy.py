@@ -1,5 +1,5 @@
 """The NJOY2016 modules as functions, with the NJOY names: tapes in, tapes
-out (the API of rustjoy 0.x).
+out (the API of rustjoy 0.3).
 
 Each function returns new tapes and never changes its input tapes. A module
 runs without the GIL, so threads can run modules at the same time. The

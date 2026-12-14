@@ -100,7 +100,7 @@
    :show-inheritance:
 ```
 
-## NJOY functions (0.x)
+## NJOY functions (0.3)
 
 ```{eval-rst}
 .. automodule:: rustjoy.njoy

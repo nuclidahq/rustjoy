@@ -28,7 +28,7 @@ Where to start:
 * {doc}`install`, then {doc}`quickstart`: the first pipeline in five minutes.
 * {doc}`guide/steps`: the steps and their settings.
 * {doc}`guide/pipelines`: how rustjoy checks a pipeline before it runs.
-* {doc}`migration`: from the NJOY functions of rustjoy 0.x.
+* {doc}`migration`: from the NJOY functions of rustjoy 0.3.
 * {doc}`reference/python`: all the classes and functions.
 
 ```{toctree}

@@ -38,7 +38,7 @@ gendf = steps.run(sn119, hooks=[hooks.progress()])   # one line for each step
 A run is in memory and without the GIL: no files between steps, and
 Python threads can run pipelines at the same time.
 
-The NJOY functions of rustjoy 0.x (`reconr`, `broadr`, ...) are in
+The NJOY functions of rustjoy 0.3 (`reconr`, `broadr`, ...) are in
 `rustjoy.njoy`.
 
 Source, documentation and the `rustjoy` and `prustpro` commands:

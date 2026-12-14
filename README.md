@@ -103,8 +103,8 @@ because they take more than one input, or none. A bad setting is a
 (`hooks.progress`, `hooks.log`, `hooks.write_each`) and `Tap` let you see
 the data between steps.
 
-The NJOY functions of rustjoy 0.x (`reconr`, `broadr`, ...: tapes in, tapes
-out, NJOY card values) are still in `rustjoy.njoy`. To keep 0.x code, change
+The NJOY functions of rustjoy 0.3 (`reconr`, `broadr`, ...: tapes in, tapes
+out, NJOY card values) are still in `rustjoy.njoy`. To keep 0.3 code, change
 `import rustjoy` to `from rustjoy import njoy as rustjoy`.
 
 ### Command line: use it like `njoy`
@@ -154,7 +154,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 The steps are the same as in Python. A step that cannot take the data of
 the step before it (for example a `DtfTables` step just after
-`Reconstruct`) does not compile. The NJOY functions of 0.x are in `rustjoy::api`.
+`Reconstruct`) does not compile. The NJOY functions of 0.3 are in `rustjoy::api`.
 
 ### Build from source
 
