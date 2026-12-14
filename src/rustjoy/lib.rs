@@ -14,11 +14,13 @@ pub mod gaspr;
 pub mod graph;
 pub mod groupr;
 pub mod powr;
+pub mod prelude;
 pub mod groupr_tables;
 pub mod heatr;
 pub mod leapr;
 pub mod mixr;
 pub mod fio;
+pub mod flow;
 #[path = "../common/fmath.rs"]
 pub mod fmath;
 pub mod mathm;

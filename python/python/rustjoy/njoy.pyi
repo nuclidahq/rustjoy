@@ -1,4 +1,5 @@
-"""NJOY2016 modules (a Rust port) as functions: tapes in, tapes out.
+"""NJOY2016 modules (a Rust port) as functions with the NJOY names: tapes
+in, tapes out (the API of rustjoy 0.3).
 
 Each function returns new tapes and never changes its input tapes. A module
 runs without the GIL, so threads can run modules at the same time. The
@@ -10,19 +11,9 @@ from os import PathLike
 from typing import Literal, Optional, Sequence, Tuple, TypedDict, Union, overload
 
 Mode = Literal["text", "binary"]
-_Path = Union[str, PathLike]
+_Path = Union[str, "PathLike[str]"]
 
-__version__: str
-
-class NjoyError(Exception):
-    module: str
-    message: str
-    exit_code: int
-    """77: NJOY error; 2: Fortran run-time error."""
-    listing: str
-    terminal: str
-    tapes: dict[str, Tape]
-    """The tapes that the module wrote before the error, by file name."""
+from .errors import NjoyError as NjoyError
 
 class Tape:
     @staticmethod

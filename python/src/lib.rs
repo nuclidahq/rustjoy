@@ -1,4 +1,9 @@
-//! Python bindings of the rustjoy library API (`rustjoy::api`).
+//! The native part of the `rustjoy` Python package (`rustjoy._core`).
+//!
+//! * `flow`: the data types, steps and runs of `rustjoy::flow` (the
+//!   Python API of `rustjoy`).
+//! * The typed NJOY functions of `rustjoy::api` (the Python module
+//!   `rustjoy.njoy`):
 //!
 //! * `Tape`: one NJOY tape in memory (text or binary).
 //! * One function for each typed function of `rustjoy::api`, with keyword
@@ -8,7 +13,9 @@
 //! A module runs without the GIL, so Python threads can run modules at the
 //! same time.
 
-use pyo3::exceptions::{PyException, PyValueError};
+mod flow;
+
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
 
@@ -20,15 +27,6 @@ use njoy::api::{
 use njoy::deck::{self, Options};
 use njoy::tape::{self, Mode};
 
-pyo3::create_exception!(
-    rustjoy,
-    NjoyError,
-    PyException,
-    "An error that stopped an NJOY module. Attributes: module, message, \
-     exit_code (77: NJOY error, 2: Fortran run-time error), listing, terminal \
-     and tapes (the tapes that the module wrote before the error, by file name)."
-);
-
 // ---------------------------------------------------------------------------
 // Tape
 
@@ -37,9 +35,9 @@ pyo3::create_exception!(
 /// The bytes of a tape are the bytes of the file that NJOY2016 (gfortran)
 /// writes. A tape made by a module also holds the listing and the terminal
 /// output of that module run.
-#[pyclass(module = "rustjoy", frozen)]
+#[pyclass(module = "rustjoy.njoy", frozen)]
 #[derive(Clone)]
-struct Tape {
+pub(crate) struct Tape {
     tape: tape::Tape,
     listing: Option<String>,
     terminal: Option<String>,
@@ -73,7 +71,7 @@ fn guess_mode(b: &[u8]) -> Mode {
 }
 
 impl Tape {
-    fn new(tape: tape::Tape) -> Tape {
+    pub(crate) fn new(tape: tape::Tape) -> Tape {
         Tape { tape, listing: None, terminal: None }
     }
 
@@ -181,14 +179,14 @@ impl Tape {
     }
 
     fn __repr__(&self) -> String {
-        format!("<rustjoy.Tape {} records={}>", mode_name(self.tape.mode), self.tape.records.len())
+        format!("<rustjoy.njoy.Tape {} records={}>", mode_name(self.tape.mode), self.tape.records.len())
     }
 }
 
 // ---------------------------------------------------------------------------
 // Running
 
-fn options(threads: Option<usize>) -> PyResult<Options> {
+pub(crate) fn options(threads: Option<usize>) -> PyResult<Options> {
     match threads {
         None => Ok(Options::default()),
         Some(0) => Err(PyValueError::new_err("threads must be 1 or more")),
@@ -196,26 +194,38 @@ fn options(threads: Option<usize>) -> PyResult<Options> {
     }
 }
 
-/// A Python `NjoyError` with the fields of `e`.
-fn njoy_error(py: Python<'_>, e: deck::NjoyError) -> PyErr {
-    let err = NjoyError::new_err(e.to_string());
-    let set = || -> PyResult<()> {
-        let v = err.value(py);
+/// A Python `rustjoy.errors.NjoyError` with the fields of `e` (and the
+/// position and the step of a pipeline run).
+pub(crate) fn njoy_error_with(py: Python<'_>, e: deck::NjoyError, step: Option<(usize, String)>) -> PyErr {
+    let text = match &step {
+        Some((p, s)) => format!("step {} ({}): {}", p, s, e),
+        None => e.to_string(),
+    };
+    let make = || -> PyResult<PyErr> {
+        let v = py.import("rustjoy.errors")?.getattr("NjoyError")?.call1((text.clone(),))?;
         v.setattr("module", &e.module)?;
         v.setattr("message", &e.message)?;
         v.setattr("exit_code", e.exit_code)?;
         v.setattr("listing", String::from_utf8_lossy(&e.listing))?;
         v.setattr("terminal", String::from_utf8_lossy(&e.terminal))?;
         let tapes = PyDict::new(py);
-        for (name, t) in e.tapes {
-            tapes.set_item(name, Tape::new(t))?;
+        for (name, t) in &e.tapes {
+            tapes.set_item(name, Tape::new(t.clone()))?;
         }
-        v.setattr("tapes", tapes)
+        v.setattr("tapes", tapes)?;
+        let (position, name) = match step {
+            Some((p, s)) => (Some(p), Some(s)),
+            None => (None, None),
+        };
+        v.setattr("position", position)?;
+        v.setattr("step", name)?;
+        Ok(PyErr::from_value(v))
     };
-    match set() {
-        Ok(()) => err,
-        Err(e) => e,
-    }
+    make().unwrap_or_else(|e| e)
+}
+
+fn njoy_error(py: Python<'_>, e: deck::NjoyError) -> PyErr {
+    njoy_error_with(py, e, None)
 }
 
 /// Run `f` without the GIL; a module error becomes `NjoyError`.
@@ -1526,9 +1536,9 @@ fn acer_edit<'py>(
 // ---------------------------------------------------------------------------
 
 #[pymodule]
-fn rustjoy(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Tape>()?;
-    m.add("NjoyError", m.py().get_type::<NjoyError>())?;
+    flow::register(m)?;
     m.add_function(wrap_pyfunction!(to_binary, m)?)?;
     m.add_function(wrap_pyfunction!(to_text, m)?)?;
     m.add_function(wrap_pyfunction!(select_materials, m)?)?;

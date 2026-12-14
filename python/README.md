@@ -1,30 +1,45 @@
 # rustjoy
 
-NJOY2016 modules (a Rust port) as Python functions: tapes in, tapes out,
-no files. The output is byte for byte the same as NJOY2016.
+Nuclear data processing with the NJOY2016 modules (a Rust port). The
+output is byte for byte the same as NJOY2016.
 
 ```bash
 pip install rustjoy
 ```
 
 ```python
-import rustjoy
-endf  = rustjoy.to_binary(rustjoy.Tape.from_file("n-050_Sn_119-ENDF8.0.endf"))
-pendf = rustjoy.reconr(endf, mat=5046, err=0.001)
-pendf = rustjoy.broadr(endf, pendf, mat=5046, temperatures=[293.6], errthn=0.001)
-pendf, plot = rustjoy.heatr(endf, pendf, mat=5046, partial_kermas=[302, 402], plot=True)
-rustjoy.to_text(pendf).to_file("tape35")
-print(pendf.listing)
+from rustjoy import Evaluation, Reconstruct, Broaden, Heating, GroupAverage, hooks
+
+sn119 = Evaluation.from_file("n-050_Sn_119-ENDF8.0.endf")
+pendf = sn119 | Reconstruct() | Broaden(temperatures=[293.6]) | Heating(kerma=["damage"])
+pendf.to_file("sn119.pendf")
+
+steps = Reconstruct() | Broaden(temperatures=[293.6]) | GroupAverage(groups="vitamin-j-175")
+gendf = steps.run(sn119, hooks=[hooks.progress()])   # one line for each step
 ```
 
-Functions: `to_binary`, `to_text`, `select_materials`, `reconr`,
-`broadr`, `unresr`, `heatr`, `gaspr`, `thermr`, `purr`, `leapr`, `mixr`,
-`resxsr`, `gaminr`, `groupr`, `dtfr` and `powr` (see `rustjoy.pyi`).
-An error in a module raises `rustjoy.NjoyError` (with `module`, `message`,
-`exit_code`, `listing`, `terminal` and `tapes`).
+* **Data:** `Evaluation` (one material of an ENDF file), `Library` (many),
+  `Pointwise` (PENDF), `Groupwise` (GENDF) and `Product` (DTF tables, a
+  POWR library, a RESXS file). `from_file`, `to_file`, `from_bytes` and
+  `to_bytes` take a format: `"endf"` (default) or `"njoy-binary"`.
+* **Steps:** `Reconstruct`, `Broaden`, `Unresolved`, `ProbabilityTables`,
+  `Heating`, `GasProduction`, `Thermal`, `GroupAverage`,
+  `PhotonGroupAverage`, `DtfTables` and `PowrLibrary`. All settings are
+  keyword arguments with defaults. The functions `mix`, `resxs` and
+  `scattering_law` take more than one input, or none.
+* **Checks:** a bad setting is a `SettingError` when you make the step. A
+  step in the wrong place (for example `Broaden` after `Heating`) is a
+  `PipelineError` before a module runs; mypy finds a wrong data kind
+  before the code runs.
+* **Hooks and taps:** `hooks.progress()`, `hooks.log()`,
+  `hooks.write_each(folder)` or any function get an event for each step.
+  `Tap(function=print)` looks at the data between two steps.
 
-A module runs without the GIL, so Python threads can run modules at the
-same time.
+A run is in memory and without the GIL: no files between steps, and
+Python threads can run pipelines at the same time.
+
+The NJOY functions of rustjoy 0.3 (`reconr`, `broadr`, ...) are in
+`rustjoy.njoy`.
 
 Source, documentation and the `rustjoy` and `prustpro` commands:
 <https://github.com/nuclidahq/rustjoy>

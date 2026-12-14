@@ -45,9 +45,10 @@ rustjoy keeps the results and changes the rest:
   cases, with safe multithreading that never changes a single output byte.
 * 📦 **Easy to install.** `pip install rustjoy` gives ready-made wheels for
   Linux, macOS and Windows. You do not need a Fortran compiler.
-* 🐍 **A library, not only a program.** Call each module from Python or Rust
-  as a function: tapes in, tapes out, no files, no input decks. Modules run
-  without the Python GIL, so you can run many at the same time.
+* 🐍 **A library, not only a program.** Join steps with `|` in Python or
+  Rust: data in, data out, no files, no input decks, no MAT numbers. The
+  order of the steps is checked before a module runs. Modules run without
+  the Python GIL, so you can run many at the same time.
 * 🛡️ **Safer.** The comparison with NJOY2016 found places where the
   Fortran reads memory that is not set or writes past an array. In rustjoy,
   every array access is checked, and these places are listed under
@@ -66,24 +67,45 @@ pip install rustjoy
 ```
 
 ```python
-import rustjoy
+from rustjoy import Evaluation, Reconstruct, Broaden, Heating, GroupAverage
 
-endf  = rustjoy.to_binary(rustjoy.Tape.from_file("n-050_Sn_119-ENDF8.0.endf"))
-pendf = rustjoy.reconr(endf, mat=5046, err=0.001)
-pendf = rustjoy.broadr(endf, pendf, mat=5046, temperatures=[293.6], errthn=0.001)
-pendf, plot = rustjoy.heatr(endf, pendf, mat=5046, partial_kermas=[302, 402], plot=True)
+sn119 = Evaluation.from_file("n-050_Sn_119-ENDF8.0.endf")
+pendf = sn119 | Reconstruct() | Broaden(temperatures=[293.6]) | Heating(kerma=["elastic", "capture"])
+pendf.to_file("sn119.pendf")
 
-rustjoy.to_text(pendf).to_file("tape35")
-print(pendf.listing)
+# A pipeline is a value: check it first, then run it.
+steps = Reconstruct(tolerance=0.001) | Broaden(temperatures=[293.6]) | GroupAverage(groups="vitamin-j-175")
+print(steps.check(sn119))   # the warnings; no module runs
+gendf = steps(sn119)
 ```
 
-Each module is a function: `to_binary`, `to_text`, `select_materials`,
-`reconr`, `broadr`, `unresr`, `heatr`, `gaspr`, `thermr`, `purr`, `leapr`,
-`mixr`, `resxsr`, `gaminr`, `groupr`, `dtfr`, `powr`, `errorr`, `covr`,
-`plotr`, `viewr`, `acer_fast`, `acer_thermal`, `acer_dosimetry`,
-`acer_photoatomic`, `acer_photonuclear` and `acer_edit` (all typed in
-[`python/rustjoy.pyi`](python/rustjoy.pyi)). An error in a module raises
-`rustjoy.NjoyError`, with the module's message, exit code and listing.
+Each step is one NJOY module, with names that tell what it does:
+
+| Step | NJOY | Input | Output |
+| --- | --- | --- | --- |
+| `Reconstruct` | RECONR | Evaluation | Pointwise |
+| `Broaden` | BROADR | Pointwise | Pointwise |
+| `Unresolved` | UNRESR | Pointwise | Pointwise |
+| `ProbabilityTables` | PURR | Pointwise | Pointwise |
+| `Heating` | HEATR | Pointwise | Pointwise |
+| `GasProduction` | GASPR | Pointwise | Pointwise |
+| `Thermal` | THERMR | Pointwise | Pointwise |
+| `GroupAverage` | GROUPR | Pointwise | Groupwise |
+| `PhotonGroupAverage` | GAMINR | Pointwise (photon) | Groupwise |
+| `DtfTables` | DTFR | Groupwise | Product |
+| `PowrLibrary` | POWR | Groupwise | Product |
+
+`mix` (MIXR), `resxs` (RESXSR) and `scattering_law` (LEAPR) are functions,
+because they take more than one input, or none. A bad setting is a
+`SettingError` when you make the step; a step in the wrong order is a
+`PipelineError` before the first module runs; an error in a module raises
+`NjoyError`, with the step, the listing and the terminal output. Hooks
+(`hooks.progress`, `hooks.log`, `hooks.write_each`) and `Tap` let you see
+the data between steps.
+
+The NJOY functions of rustjoy 0.3 (`reconr`, `broadr`, ...: tapes in, tapes
+out, NJOY card values) are still in `rustjoy.njoy`. To keep 0.3 code, change
+`import rustjoy` to `from rustjoy import njoy as rustjoy`.
 
 ### Command line: use it like `njoy`
 
@@ -117,21 +139,22 @@ rustjoy = { git = "https://github.com/nuclidahq/rustjoy" }
 ```
 
 ```rust
-use rustjoy::api::{broadr, reconr, BroadrOpts, ReconrOpts};
-use rustjoy::deck::Options;
-use rustjoy::tape::{Mode, Tape};
+use rustjoy::flow::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let endf = Tape::from_file("n-050_Sn_119-ENDF8.0.endf", Mode::Text)?;
-    let opts = Options::default(); // one thread for each CPU
+    let sn119 = Evaluation::from_file("n-050_Sn_119-ENDF8.0.endf")?;
 
-    let pendf = reconr(&endf, &ReconrOpts::new(5046, 0.001), &opts)?.tape;
-    let hot = broadr(&endf, &pendf, &BroadrOpts::new(5046, &[293.6], 0.001), &opts)?;
+    let steps = Reconstruct::default() | Broaden::new([293.6]) | Heating::new([Kerma::Elastic, Kerma::Capture]);
+    let pendf = steps.run(&sn119)?;
 
-    hot.tape.to_file("pendf.txt")?;
+    pendf.to_file("sn119.pendf")?;
     Ok(())
 }
 ```
+
+The steps are the same as in Python. A step that cannot take the data of
+the step before it (for example a `DtfTables` step just after
+`Reconstruct`) does not compile. The NJOY functions of 0.3 are in `rustjoy::api`.
 
 ### Build from source
 
@@ -267,6 +290,31 @@ only: `RUSTJOY_LIVE_ONLY=1` skips the stored Linux checksums.
 ```bash
 NJOY=/path/to/njoy RUSTJOY_LIVE_ONLY=1 cargo test --release --test examples
 ```
+
+The library has its own tests, in three groups:
+
+* **Unit tests** check one part of the API at a time (`|`, the pipeline,
+  the checks, hooks, formats), with small made-up tapes in memory. They
+  need no ENDF file and run no NJOY module, so they take less than a
+  second:
+
+  ```bash
+  cargo test --release --lib flow::
+  python -m pytest python/tests/unit
+  ```
+
+* **Integration tests** run the steps on real ENDF files
+  (`tests/flow.rs` and `python/tests/integration/`).
+* **Example tests**: `python/tests/examples/` has one Python file for
+  each of the 16 decks (`test_NAME.py` for `examples/NAME/input`). Each
+  file does the work of its deck with the Python steps and compares the
+  files with the same NJOY2016 checksums. The docs page "Validation of the
+  examples" tells where a step is not byte for byte the same as an NJOY
+  deck, and why.
+
+  ```bash
+  python -m pytest python/tests/examples
+  ```
 
 ### Continuous integration
 
