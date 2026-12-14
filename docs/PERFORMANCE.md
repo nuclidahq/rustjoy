@@ -40,8 +40,9 @@ What this shows:
   about 1.5x faster for LEAPR. `-O2` and `-O3` are within about 15% of each
   other.
 * On one thread, the port is 1.9x to 2.8x faster than `-O3` for RECONR and
-  LEAPR. BROADR on one thread is about 1.4x **slower** than `-O3`; its
-  speed-up comes only from the worker threads.
+  LEAPR. BROADR on one thread was about 1.4x **slower** than `-O3`; its
+  speed-up came only from the worker threads. The fourth round (below)
+  fixes this.
 * The `-O2` and `-O3` builds also give the same bytes as `-O0` on all of
   these cases (the 5 RECONR cases that differ are the synthetic
   Adler-Adler and hybrid cases, which need `tools/njoy-sigp5-init.patch`
@@ -201,4 +202,59 @@ The number of threads is the number of CPUs; set `NJOY_THREADS=1` to turn
 the prefetch off, or another number to choose it. The machine used for the
 times above has 4 virtual CPUs that give about 2.7 CPUs of real throughput,
 so a machine with more cores gains more.
+
+## Fourth round: BROADR against optimised Fortran
+
+On one thread, BROADR was about 1.3x slower than NJOY2016 `-O3`. A profile
+of BROADR test 65 on one thread showed why:
+
+| Part | Port | NJOY2016 `-O3` |
+| --- | ---: | ---: |
+| `erfc` (with its Chebyshev series) | 3.4 s | 3.3 s |
+| `hunky` and `funky` | 1.2 s | 1.1 s |
+| `bsigma` main loop | **3.9 s** | **1.3 s** |
+
+What changed (no floating-point operation or its order changes):
+
+* **The loop over reactions in `bsigma`.** For each panel, `bsigma` adds a
+  term to each reaction's sum. gfortran `-O3` vectorises this loop (2
+  reactions for each instruction). In the port, each 1-based array access
+  had its own bounds check, so the compiler could not vectorise it. The
+  loop now runs over column slices (`panel_terms`), and it is vectorised.
+  Each reaction gets the same operations in the same order, and SIMD add
+  and multiply give the same bits as scalar ones (Rust does not use FMA
+  unless asked).
+* **`erfc` two at a time.** The Chebyshev series in `erfc` is a chain of
+  operations that each wait for the one before, so one series cannot use
+  the processor fully. `funky` depends only on `aa`, and in the three loops
+  of `bsigma` the `aa` of the next interval is known. `funky` now computes
+  the series for this interval and the next side by side (`erfc_e2`,
+  `csevl2`), and keeps the second value for the next call, matched by the
+  bits of `aa`. A value that is not used is simply not taken. `erfc_e` and
+  `erfc_e2` share the same code for the branch and the end of the
+  calculation. `numcheck_broadr` checks `erfc` against gfortran on
+  1,000,152 inputs and now also checks `erfc_e2` against `erfc_e` (about
+  4 million pairs, with and without exp(-x*x) given): all identical.
+
+BROADR test 65 (binary tapes), best of 3 runs. Before: the port on one
+thread 10.6 s, NJOY2016 `-O3` 8.1 s (1.3x slower). Now, in a later session
+when the machine was slower: NJOY2016 `-O0` 34.8 s, `-O3` 12.1 s, the port
+on one thread **9.5 s** (1.3x faster than `-O3`) and on 4 threads
+**4.5 s** (2.7x faster; it was 1.7x).
+
+All 108 BROADR cases, one session: NJOY2016 `-O3` 262 s, the port 82 s
+(3.2x; it was 2.8x). Against `-O0` (492 s) the port is 6.2x faster.
+
+The BROADR corpus (108 cases) and the BROADR variants (58) give the same
+bytes as NJOY2016 `-O0` with 1 thread and with 4; so do the ACER corpus
+(182) and its variants (198), which also use `erfc`.
+
+Two other places were tried and gave nothing, because the time there goes
+to operations that must stay as they are:
+
+* RECONR Reich-Moore (`sigma`, 84% of RECONR test 17): keeping the 12 sums
+  in registers did not change the time. Each resonance needs 3 divisions
+  and a square root, and these set the speed.
+* LEAPR `trans` (test 80): 40% of the time is libm `exp`, and most of the
+  rest is one division for each point. A faster `exp` would change bits.
 

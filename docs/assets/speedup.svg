@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="370" viewBox="0 0 720 370" role="img" aria-labelledby="ct cd">
   <title id="ct">rustjoy speed-up over NJOY2016 (optimised build)</title>
-  <desc id="cd">RECONR U-235, JENDL-3.3: 8.0 times faster; RECONR U-235, ENDF/B-VIII.0: 6.3 times faster; LEAPR test 80: 5.1 times faster; RECONR Pu-239: 4.6 times faster; RECONR, all 177 cases: 4.5 times faster; BROADR, all 108 cases: 2.8 times faster; BROADR U-235, ENDF/B-VIII.0: 1.7 times faster</desc>
+  <desc id="cd">RECONR U-235, JENDL-3.3: 8.0 times faster; RECONR U-235, ENDF/B-VIII.0: 6.3 times faster; LEAPR test 80: 5.1 times faster; RECONR Pu-239: 4.6 times faster; RECONR, all 177 cases: 4.5 times faster; BROADR, all 108 cases: 3.2 times faster; BROADR U-235, ENDF/B-VIII.0: 2.7 times faster</desc>
   <style>
     text { font-family: ui-sans-serif, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
     .bg { fill: #ffffff; }
@@ -53,10 +53,10 @@
   <path class="bar" d="M230,216 H451.0 a4,4 0 0 1 4,4 V238 a4,4 0 0 1 -4,4 H230 Z"><title>RECONR, all 177 cases: 327 s → 73 s (4.5× faster)</title></path>
   <text class="t1" x="463.0" y="233.5" font-size="13" font-weight="700">4.5×</text>
   <text class="t1" x="218" y="271.5" font-size="13" text-anchor="end">BROADR, all 108 cases</text>
-  <path class="bar" d="M230,254 H366.0 a4,4 0 0 1 4,4 V276 a4,4 0 0 1 -4,4 H230 Z"><title>BROADR, all 108 cases: 195 s → 70 s (2.8× faster)</title></path>
-  <text class="t1" x="378.0" y="271.5" font-size="13" font-weight="700">2.8×</text>
+  <path class="bar" d="M230,254 H386.0 a4,4 0 0 1 4,4 V276 a4,4 0 0 1 -4,4 H230 Z"><title>BROADR, all 108 cases: 262 s → 82 s (3.2× faster)</title></path>
+  <text class="t1" x="398.0" y="271.5" font-size="13" font-weight="700">3.2×</text>
   <text class="t1" x="218" y="309.5" font-size="13" text-anchor="end">BROADR U-235, ENDF/B-VIII.0</text>
-  <path class="bar" d="M230,292 H311.0 a4,4 0 0 1 4,4 V314 a4,4 0 0 1 -4,4 H230 Z"><title>BROADR U-235, ENDF/B-VIII.0: 10 s → 6 s (1.7× faster)</title></path>
-  <text class="t1" x="323.0" y="309.5" font-size="13" font-weight="700">1.7×</text>
+  <path class="bar" d="M230,292 H361.0 a4,4 0 0 1 4,4 V314 a4,4 0 0 1 -4,4 H230 Z"><title>BROADR U-235, ENDF/B-VIII.0: 12.1 s → 4.5 s (2.7× faster)</title></path>
+  <text class="t1" x="373.0" y="309.5" font-size="13" font-weight="700">2.7×</text>
   <line class="base" x1="230" y1="60" x2="230" y2="322"/>
 </svg>

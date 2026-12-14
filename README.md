@@ -41,7 +41,7 @@ NJOY2016 is trusted and well tested, and we wanted to keep exactly that. But
 it is a large Fortran program that is hard to build, embed and speed up.
 rustjoy keeps the results and changes the rest:
 
-* ⚡ **Faster.** 2× to 8× faster than an optimised NJOY2016 build on large
+* ⚡ **Faster.** 3× to 8× faster than an optimised NJOY2016 build on large
   cases, with safe multithreading that never changes a single output byte.
 * 📦 **Easy to install.** `pip install rustjoy` gives ready-made wheels for
   Linux, macOS and Windows. You do not need a Fortran compiler.
@@ -202,7 +202,7 @@ checked](#how-equivalence-is-checked) describes the method.
 ## Speed
 
 <p align="center">
-  <img src="docs/assets/speedup.svg" alt="rustjoy is 1.7 to 8.0 times faster than an optimised NJOY2016 build" width="720">
+  <img src="docs/assets/speedup.svg" alt="rustjoy is 2.7 to 8.0 times faster than an optimised NJOY2016 build" width="720">
 </p>
 
 | Case | NJOY2016 `-O3` | rustjoy, 1 thread | rustjoy, 4 threads | Speed-up |
@@ -212,19 +212,22 @@ checked](#how-equivalence-is-checked) describes the method.
 | LEAPR, test 80 | 110 s | 43.8 s | **21.5 s** | **5.1×** |
 | RECONR Pu-239 (test 27) | 8.1 s | 4.2 s | **1.8 s** | **4.6×** |
 | RECONR, all 177 cases | 327 s | | **73 s** | **4.5×** |
-| BROADR, all 108 cases | 195 s | | **70 s** | **2.8×** |
-| BROADR U-235, ENDF/B-VIII.0 (test 65) | 10.0 s | 14.1 s | **6.0 s** | **1.7×** |
+| BROADR, all 108 cases ¹ | 262 s | | **82 s** | **3.2×** |
+| BROADR U-235, ENDF/B-VIII.0 (test 65) ¹ | 12.1 s | 9.5 s | **4.5 s** | **2.7×** |
 
 Wall-clock time on one Linux machine with 4 virtual CPUs (best of 3 runs
 for rustjoy; a machine with more cores gains more). NJOY2016 is the Release build
 (`cmake -DCMAKE_BUILD_TYPE=Release`, gfortran 13 `-O3`); `-O2` gives
-almost the same times. On one thread, rustjoy is 1.9× to 2.8× faster for
-RECONR and LEAPR, but BROADR on one thread is about 1.4× slower than the
-optimised Fortran: its speed-up comes from the threads.
+almost the same times. On one thread, rustjoy is 1.3× to 2.8× faster than
+the optimised Fortran.
+
+¹ The BROADR rows were measured again after a later BROADR change, on a day
+when the same machine was about 20% slower. Each speed-up compares times
+from the same session.
 
 NJOY2016's own CMake default build has no optimisation (`-O0`). That build
 is the reference for the byte-for-byte checks, because rustjoy copies its
-arithmetic exactly. Against it, rustjoy is 5× to 17× faster. See
+arithmetic exactly. Against it, rustjoy is 6× to 17× faster. See
 [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for all three builds.
 
 The speed comes from work that does not change a single floating-point

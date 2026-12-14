@@ -47,6 +47,22 @@ fn csevl(x: f64, cs: &[f64], n: i32) -> f64 {
     (b0 - b2) / 2.0
 }
 
+/// `csevl` at two points, side by side (the same operations for each).
+fn csevl2(x: [f64; 2], cs: &[f64], n: i32) -> [f64; 2] {
+    let mut b1 = [0.0f64; 2];
+    let mut b0 = [0.0f64; 2];
+    let mut b2 = [0.0f64; 2];
+    let twox = [2.0 * x[0], 2.0 * x[1]];
+    for &c in cs[..n as usize].iter().rev() {
+        for k in 0..2 {
+            b2[k] = b1[k];
+            b1[k] = b0[k];
+            b0[k] = twox[k] * b1[k] - b2[k] + c;
+        }
+    }
+    [(b0[0] - b2[0]) / 2.0, (b0[1] - b2[1]) / 2.0]
+}
+
 fn init() -> &'static ErfcInit {
     static I: OnceLock<ErfcInit> = OnceLock::new();
     I.get_or_init(|| {
@@ -74,42 +90,95 @@ pub fn erfc(x: f64) -> f64 {
     erfc_e(x, None)
 }
 
-/// `erfc`, with exp(-x*x) given when the caller has it (the same value that
-/// erfc would compute: |x|*|x| and x*x are the same number).
-pub fn erfc_e(x: f64, emx2: Option<f64>) -> f64 {
-    let c = init();
+/// What is left of `erfc(x)` once the branch is chosen: either the value,
+/// or a Chebyshev series `csevl(arg, table, n)` and how to finish it.
+enum ErfcPart {
+    Done(f64),
+    /// erfc = 1 - x*(1 + cs)
+    Small { x: f64, arg: f64 },
+    /// erfc = pre*(1/2 + cs), then 2 - erfc when x < 0
+    Large { x: f64, pre: f64, arg: f64, mid: bool },
+}
+
+fn erfc_part(c: &ErfcInit, x: f64, emx2: Option<f64>) -> ErfcPart {
     let one = 1.0f64;
-    let zero = 0.0f64;
-    let mut erfc = 0.0f64;
     if x <= c.xsml {
-        erfc = 2.0;
+        ErfcPart::Done(2.0)
     } else if x <= c.xmax {
         let mut y = x.abs();
         if y <= one {
             if y < c.sqeps {
-                erfc = 1.0 - 2.0 * x / SQRTPI;
-            }
-            if y >= c.sqeps {
-                erfc = 1.0 - x * (1.0 + csevl(2.0 * x * x - 1.0, &ERFCS, c.nterf));
+                ErfcPart::Done(1.0 - 2.0 * x / SQRTPI)
+            } else {
+                ErfcPart::Small { x, arg: 2.0 * x * x - 1.0 }
             }
         } else {
             y = y * y;
+            let pre = emx2.unwrap_or_else(|| exp(-y)) / x.abs();
             if y <= 4.0 * one {
-                let xx = (8.0 / y - 5.0) / 3.0;
-                erfc = emx2.unwrap_or_else(|| exp(-y)) / x.abs() * (one / 2.0 + csevl(xx, &ERC2CS, c.nterc2));
-            }
-            if y > 4.0 * one {
-                let xx = 8.0 / y - 1.0;
-                erfc = emx2.unwrap_or_else(|| exp(-y)) / x.abs() * (one / 2.0 + csevl(xx, &ERFCCS, c.nterfc));
-            }
-            if x < zero {
-                erfc = 2.0 - erfc;
+                ErfcPart::Large { x, pre, arg: (8.0 / y - 5.0) / 3.0, mid: true }
+            } else {
+                ErfcPart::Large { x, pre, arg: 8.0 / y - 1.0, mid: false }
             }
         }
     } else {
-        erfc = 0.0;
+        ErfcPart::Done(0.0)
     }
-    erfc
+}
+
+/// The table and the number of terms of a part's series.
+fn erfc_series(c: &ErfcInit, p: &ErfcPart) -> Option<(f64, &'static [f64], i32)> {
+    match *p {
+        ErfcPart::Done(_) => None,
+        ErfcPart::Small { arg, .. } => Some((arg, &ERFCS[..], c.nterf)),
+        ErfcPart::Large { arg, mid: true, .. } => Some((arg, &ERC2CS[..], c.nterc2)),
+        ErfcPart::Large { arg, mid: false, .. } => Some((arg, &ERFCCS[..], c.nterfc)),
+    }
+}
+
+fn erfc_finish(p: &ErfcPart, cs: f64) -> f64 {
+    match *p {
+        ErfcPart::Done(v) => v,
+        ErfcPart::Small { x, .. } => 1.0 - x * (1.0 + cs),
+        ErfcPart::Large { x, pre, .. } => {
+            let erfc = pre * (1.0 / 2.0 + cs);
+            if x < 0.0 {
+                2.0 - erfc
+            } else {
+                erfc
+            }
+        }
+    }
+}
+
+/// `erfc`, with exp(-x*x) given when the caller has it (the same value that
+/// erfc would compute: |x|*|x| and x*x are the same number).
+pub fn erfc_e(x: f64, emx2: Option<f64>) -> f64 {
+    let c = init();
+    let p = erfc_part(c, x, emx2);
+    let cs = match erfc_series(c, &p) {
+        Some((arg, tab, n)) => csevl(arg, tab, n),
+        None => 0.0,
+    };
+    erfc_finish(&p, cs)
+}
+
+/// `erfc_e` at two points. When both use the same series, the two
+/// recurrences run side by side (each is a chain of dependent operations,
+/// so two chains take about the time of one). Each value gets exactly the
+/// operations of `erfc_e`.
+pub fn erfc_e2(x: [f64; 2], emx2: [Option<f64>; 2]) -> [f64; 2] {
+    let c = init();
+    let p = [erfc_part(c, x[0], emx2[0]), erfc_part(c, x[1], emx2[1])];
+    let s = [erfc_series(c, &p[0]), erfc_series(c, &p[1])];
+    let cs = match s {
+        [Some((a0, t0, n0)), Some((a1, t1, n1))] if n0 == n1 && std::ptr::eq(t0, t1) => csevl2([a0, a1], t0, n0),
+        _ => [
+            s[0].map_or(0.0, |(a, t, n)| csevl(a, t, n)),
+            s[1].map_or(0.0, |(a, t, n)| csevl(a, t, n)),
+        ],
+    };
+    [erfc_finish(&p[0], cs[0]), erfc_finish(&p[1], cs[1])]
 }
 
 /// `legndr`: Legendre polynomials at x by recursion; p(l+1) = P_l(x).
