@@ -10,7 +10,7 @@ use crate::farr::{IV, RM, RV};
 use crate::ffmt;
 use crate::fio::{geti, getr, Kind};
 use crate::fmath::{exp, nint, powi, sqrt};
-use crate::mathm::erfc_e;
+use crate::mathm::{erfc_e, erfc_e2};
 use crate::util::physics::{BK, PI};
 use crate::util::sigfig;
 
@@ -60,6 +60,12 @@ pub struct Broadr {
     alast: f64,
     s1: f64,
     s2: f64,
+    /// the `aa` of the next interval, when the caller knows it: funky then
+    /// computes both (see `funky_pair`)
+    next_aa: Option<f64>,
+    /// funky's values for one `aa` computed ahead (aa bits, f). funky
+    /// depends only on aa, so a stored value is always the right one.
+    fk_next: Option<(u64, [f64; 6])>,
     qmtr: RV,
     emtr: RV,
     // broadn: save ks,es,js,ss,tt,sn,dl ; nmax=10 (implicit save)
@@ -154,6 +160,8 @@ impl Broadr {
             alast: 0.0,
             s1: 0.0,
             s2: 0.0,
+            next_aa: None,
+            fk_next: None,
             qmtr: RV::new(NTT),
             emtr: RV::new(NTT),
             bn_ks: [0; NSTACK + 1],
@@ -1975,12 +1983,12 @@ impl Broadr {
                 continue;
             }
             self.aa = self.y - self.x;
+            if l > self.klow {
+                self.next_aa = Some(self.y - e[l - 1]);
+            }
             self.hunky();
             let denom = one / (self.xx - self.x * self.x);
-            for i in 1..=nreac {
-                let slope = (s[(i, l + 1)] - s[(i, l)]) * denom;
-                sbt[i as usize] = sbt[i as usize] + s[(i, l + 1)] * self.s1 + slope * self.s2;
-            }
+            panel_terms(&mut sbt, s, l, nreac, denom, self.s1, self.s2, Pick::Next, Op::Add);
             if self.aa > atop {
                 go170 = true;
                 break;
@@ -2021,12 +2029,12 @@ impl Broadr {
                     continue;
                 }
                 self.aa = self.x - self.y;
+                if l < khm1 {
+                    self.next_aa = Some(e[l + 2] - self.y);
+                }
                 self.hunky();
                 let denom = one / (self.x * self.x - self.xx);
-                for i in 1..=nreac {
-                    let slope = (s[(i, l + 1)] - s[(i, l)]) * denom;
-                    sbt[i as usize] = sbt[i as usize] + s[(i, l)] * self.s1 + slope * self.s2;
-                }
+                panel_terms(&mut sbt, s, l, nreac, denom, self.s1, self.s2, Pick::This, Op::Add);
                 if self.aa > atop {
                     go200 = false;
                     go210 = true;
@@ -2077,12 +2085,12 @@ impl Broadr {
                 if self.xx == self.x * self.x {
                     continue;
                 }
+                if l < khm1 {
+                    self.next_aa = Some(e[l + 2] - self.y);
+                }
                 self.hunky();
                 let denom = one / (self.x * self.x - self.xx);
-                for i in 1..=nreac {
-                    let slope = (s[(i, l + 1)] - s[(i, l)]) * denom;
-                    sbt[i as usize] = sbt[i as usize] - s[(i, l)] * self.s1 - slope * self.s2;
-                }
+                panel_terms(&mut sbt, s, l, nreac, denom, self.s1, self.s2, Pick::This, Op::Sub);
                 if self.aa > atop {
                     break 'l230;
                 }
@@ -2578,30 +2586,99 @@ impl Broadr {
 
     // ================================================================ funky
     fn funky(&mut self) {
-        let half = 0.5e0f64;
-        let two = 2.0e0f64;
-        let three = 3.0e0f64;
-        let alim = 10.0e0f64;
-        let resqpi = 1.0 / sqrt(PI);
         let a = self.aa;
-        let asq = a * a;
-        let mut expo = 0.0f64;
-        if a < alim {
-            expo = exp(-asq);
+        let next = self.next_aa.take();
+        if let Some((bits, f)) = self.fk_next {
+            if bits == a.to_bits() {
+                self.f[1..6].copy_from_slice(&f[1..6]);
+                return;
+            }
         }
-        self.f[1] = 0.0;
-        if a < alim {
-            // erfc(a) needs exp(-a*a) when |a| > 1: it is expo
-            self.f[1] = half * erfc_e(a, Some(expo));
-        }
-        expo = expo * resqpi;
-        self.f[2] = half * expo;
-        expo = expo * a;
-        self.f[3] = half * (self.f[1] + expo);
-        expo = expo * a;
-        self.f[4] = half * (two * self.f[2] + expo);
-        expo = expo * a;
-        self.f[5] = half * (three * self.f[3] + expo);
+        let f = match next {
+            Some(b) => {
+                let (fa, fb) = funky_pair(a, b);
+                self.fk_next = Some((b.to_bits(), fb));
+                fa
+            }
+            None => funky_at(a, None),
+        };
+        self.f[1..6].copy_from_slice(&f[1..6]);
+    }
+}
+
+/// funky's f(1..5) at a; `pre` is (exp(-a*a), erfc(a)) when they are known.
+fn funky_at(a: f64, pre: Option<(f64, f64)>) -> [f64; 6] {
+    let half = 0.5e0f64;
+    let two = 2.0e0f64;
+    let three = 3.0e0f64;
+    let alim = 10.0e0f64;
+    let resqpi = 1.0 / sqrt(PI);
+    let mut f = [0.0f64; 6];
+    let asq = a * a;
+    let mut expo = 0.0f64;
+    if a < alim {
+        expo = match pre {
+            Some((e, _)) => e,
+            None => exp(-asq),
+        };
+    }
+    f[1] = 0.0;
+    if a < alim {
+        // erfc(a) needs exp(-a*a) when |a| > 1: it is expo
+        f[1] = half * pre.map_or_else(|| erfc_e(a, Some(expo)), |(_, v)| v);
+    }
+    expo = expo * resqpi;
+    f[2] = half * expo;
+    expo = expo * a;
+    f[3] = half * (f[1] + expo);
+    expo = expo * a;
+    f[4] = half * (two * f[2] + expo);
+    expo = expo * a;
+    f[5] = half * (three * f[3] + expo);
+    f
+}
+
+/// funky at a and at b, with the two erfc series computed side by side.
+fn funky_pair(a: f64, b: f64) -> ([f64; 6], [f64; 6]) {
+    let alim = 10.0e0f64;
+    if a < alim && b < alim {
+        let (xa, xb) = (exp(-(a * a)), exp(-(b * b)));
+        let [ea, eb] = erfc_e2([a, b], [Some(xa), Some(xb)]);
+        (funky_at(a, Some((xa, ea))), funky_at(b, Some((xb, eb))))
+    } else {
+        (funky_at(a, None), funky_at(b, None))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Pick {
+    This,
+    Next,
+}
+#[derive(Clone, Copy, PartialEq)]
+enum Op {
+    Add,
+    Sub,
+}
+
+/// The per-reaction loop of `bsigma` for panel `l`..`l+1`:
+/// `slope=(s(i,l+1)-s(i,l))*denom`, then `sbt(i)=sbt(i) +- s(i,p)*s1 +- slope*s2`
+/// with `p` = `l` or `l+1`. Written over column slices, so the bounds are
+/// checked once and the loop is vectorised (as gfortran -O3 does). Each
+/// reaction gets the same operations in the same order as the scalar loop,
+/// and SIMD add and multiply give the same bits as scalar ones (no FMA).
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn panel_terms(sbt: &mut [f64], s: &RM, l: i32, nreac: i32, denom: f64, s1: f64, s2: f64, pick: Pick, op: Op) {
+    let n = nreac as usize;
+    let n1 = s.n1;
+    let c0 = &s.v[(l - 1) as usize * n1..][..n];
+    let c1 = &s.v[l as usize * n1..][..n];
+    let out = &mut sbt[1..=n];
+    for ((o, &a), &b) in out.iter_mut().zip(c1).zip(c0) {
+        let slope = (a - b) * denom;
+        let v = if pick == Pick::Next { a } else { b };
+        *o = if op == Op::Add { *o + v * s1 + slope * s2 } else { *o - v * s1 - slope * s2 };
     }
 }
 
