@@ -3,6 +3,61 @@
 The full speed history of rustjoy against NJOY2016 and against earlier
 versions of the port. See the [README](../README.md#speed) for the summary.
 
+## Against optimised and unoptimised NJOY2016
+
+NJOY2016's CMake file sets no compiler flags of its own. With no build
+type, gfortran compiles with no optimisation (`-O0`); with
+`-DCMAKE_BUILD_TYPE=Release` it uses CMake's `-O3`. The `-O0` build is the
+reference for the byte-for-byte checks, because the port copies its
+arithmetic exactly (for example, `-O0` calls `__powidf2` for integer
+powers). But for speed, the fair baseline is the optimised build, which is
+the one that users run. The README shows the speed-up against `-O3`.
+
+NJOY2016 commit `ab27c64` built with gfortran 13.3 in three ways: CMake
+default (`-O0`), `-DCMAKE_Fortran_FLAGS=-O2`, and
+`-DCMAKE_BUILD_TYPE=Release` (`-O3`). One Linux machine with 4 virtual CPUs
+(Intel Xeon, 2.1 GHz). Wall-clock seconds, from `tools/compare.py`, one run
+of each Fortran build; rustjoy is the best of its 3 runs (one next to each
+Fortran build), with 4 threads. The 1-thread column is the best of 2 runs
+with `NJOY_THREADS=1`.
+
+| Case | `-O0` | `-O2` | `-O3` | Port, 1 thread | Port, 4 threads | Speed-up vs `-O0` | vs `-O2` | vs `-O3` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| RECONR U-235 JENDL-3.3 (test 17, `17_2`) | 92.4 | 40.0 | 43.6 | 15.3 | **5.5** | 16.9x | 7.3x | 8.0x |
+| RECONR U-235 ENDF/B-VIII.0 (test 65), binary | 77.1 | 30.1 | 34.0 | 15.3 | **5.4** | 14.2x | 5.5x | 6.3x |
+| RECONR same, ASCII | 117.3 | 63.9 | 68.3 | | **12.4** | 9.4x | 5.1x | 5.5x |
+| RECONR Pu-239 (test 27), ASCII | 18.0 | 8.7 | 8.1 | 4.2 | **1.8** | 10.2x | 4.9x | 4.6x |
+| BROADR U-235 (test 65), binary | 29.3 | 11.4 | 10.0 | 14.1 | **6.0** | 4.9x | 1.9x | 1.7x |
+| BROADR same, ASCII | 53.3 | 37.0 | 36.4 | | **12.9** | 4.1x | 2.9x | 2.8x |
+| LEAPR test 80 | 165.7 | 118.9 | 109.7 | 43.8 | **21.5** | 7.7x | 5.5x | 5.1x |
+| RECONR, all 177 cases | 653 | 313 | 327 | | **73** | 9.0x | 4.3x | 4.5x |
+| BROADR, all 108 cases | 378 | 199 | 195 | | **70** | 5.4x | 2.8x | 2.8x |
+| LEAPR, all 7 cases | 212 | 148 | 140 | | **32** | 6.7x | 4.6x | 4.4x |
+
+What this shows:
+
+* Optimisation makes NJOY2016 about 2x faster for RECONR and BROADR, and
+  about 1.5x faster for LEAPR. `-O2` and `-O3` are within about 15% of each
+  other.
+* On one thread, the port is 1.9x to 2.8x faster than `-O3` for RECONR and
+  LEAPR. BROADR on one thread is about 1.4x **slower** than `-O3`; its
+  speed-up comes only from the worker threads.
+* The `-O2` and `-O3` builds also give the same bytes as `-O0` on all of
+  these cases (the 5 RECONR cases that differ are the synthetic
+  Adler-Adler and hybrid cases, which need `tools/njoy-sigp5-init.patch`
+  with every build). This is not true in general, so the checks still use
+  `-O0`.
+
+To run this again: build NJOY2016 three times as above, make the corpora
+with `tools/build_corpus.py` (and, for RECONR, `make_variants.py` and
+`make_synthetic.py`, as in `tools/run_all.sh`), then for each build run
+`COMPARE_SETUP=<-O0 njoy> tools/compare.py <njoy> <rustjoy> <corpus> <work>`.
+The times are in `<work>/results.json`.
+
+The rounds below were measured earlier, on a different 4-CPU machine.
+They compare each version of the port with the one before it, and the
+first round also with NJOY2016 `-O0` only.
+
 ## First round: RECONR and BROADR
 
 The port gives the same bytes as before, and is faster:
@@ -10,7 +65,7 @@ The port gives the same bytes as before, and is faster:
 Wall-clock seconds, best of 2 runs (Fortran: 1 run), on one 4-CPU Linux
 machine. "Before" is the previous commit of this port.
 
-| Case | Fortran (gfortran -O0) | Port before | Port now, 1 thread | Port now, 4 threads |
+| Case | Fortran (gfortran -O0, not optimised) | Port before | Port now, 1 thread | Port now, 4 threads |
 | --- | ---: | ---: | ---: | ---: |
 | RECONR U-235 ENDF/B-VIII.0 (test 65), binary tapes | 68.0 | 40.0 | 14.5 | **5.8** |
 | RECONR same, ASCII tapes | 101.2 | 53.3 | 22.4 | **15.1** |
