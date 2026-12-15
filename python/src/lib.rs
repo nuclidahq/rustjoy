@@ -14,6 +14,7 @@
 //! same time.
 
 mod flow;
+mod prepro;
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -75,7 +76,7 @@ impl Tape {
         Tape { tape, listing: None, terminal: None }
     }
 
-    fn from_run(tape: tape::Tape, listing: &[u8], terminal: &[u8]) -> Tape {
+    pub(crate) fn from_run(tape: tape::Tape, listing: &[u8], terminal: &[u8]) -> Tape {
         Tape {
             tape,
             listing: Some(String::from_utf8_lossy(listing).into_owned()),
@@ -237,7 +238,7 @@ fn run<T: Send>(
 }
 
 /// The tape out of a Python argument.
-fn get(t: &Bound<'_, Tape>) -> tape::Tape {
+pub(crate) fn get(t: &Bound<'_, Tape>) -> tape::Tape {
     t.get().tape.clone()
 }
 
@@ -1539,6 +1540,7 @@ fn acer_edit<'py>(
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Tape>()?;
     flow::register(m)?;
+    prepro::register(m)?;
     m.add_function(wrap_pyfunction!(to_binary, m)?)?;
     m.add_function(wrap_pyfunction!(to_text, m)?)?;
     m.add_function(wrap_pyfunction!(select_materials, m)?)?;

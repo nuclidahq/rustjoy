@@ -8,7 +8,16 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-__all__ = ["FlowError", "SettingError", "PipelineError", "FormatError", "DataError", "HookError", "NjoyError"]
+__all__ = [
+    "FlowError",
+    "SettingError",
+    "PipelineError",
+    "FormatError",
+    "DataError",
+    "HookError",
+    "NjoyError",
+    "PreproError",
+]
 
 
 class FlowError(Exception):
@@ -59,3 +68,19 @@ class NjoyError(FlowError):
     listing: str = ""
     terminal: str = ""
     tapes: dict[str, Any] = {}
+
+
+class PreproError(FlowError):
+    """A PREPRO module stopped with an error.
+
+    ``exit_code`` is 1 for a PREPRO error and 2 for a Fortran run-time
+    error. ``files`` has the files that the program wrote before the error,
+    by file name.
+    """
+
+    program: str = ""
+    message: str = ""
+    exit_code: int = 0
+    listing: str = ""
+    terminal: str = ""
+    files: dict[str, bytes] = {}

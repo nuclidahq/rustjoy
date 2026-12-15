@@ -98,7 +98,7 @@ impl Recent {
             signow[1..=n].copy_from_slice(&v[1..=n]);
             let f = v[0].to_bits() as u32;
             if f != 0 {
-                crate::fio::WORKER_FPE.fetch_or(f, std::sync::atomic::Ordering::SeqCst);
+                crate::prustpro::fio::WORKER_FPE.fetch_or(f, std::sync::atomic::Ordering::SeqCst);
             }
             return;
         }
@@ -191,7 +191,7 @@ impl Recent {
                 t.s("         Interpolation Code=");
                 self.e.both(&t);
                 // the first item of the list is a character: a run-time error
-                crate::endfio_sr::fatal("Fortran runtime error: Expected INTEGER for item 1 in formatted transfer, got CHARACTER");
+                crate::prustpro::endfio_sr::fatal("Fortran runtime error: Expected INTEGER for item 1 in formatted transfer, got CHARACTER");
             }
             SigErr::UpCode(intx) => {
                 t.nl().nl().nl().s(" ERROR - Interpolating Unresolved Parameters.").nl();

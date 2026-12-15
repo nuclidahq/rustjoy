@@ -5,10 +5,10 @@
 //! Arrays are 1-based as in the Fortran (element 0 is not used). The 2-
 //! and 3-dimensional arrays keep the Fortran (column major) layout.
 
-use crate::endfio::{dp, ep1, fint, in9, out9g, zaholm, zaname, Endf};
+use crate::prustpro::endfio::{dp, ep1, fint, in9, out9g, zaholm, zaname, Endf};
 use crate::ffmt;
-use crate::fio::{self, Rd, L};
-use crate::linear::{blank, rdi};
+use crate::prustpro::fio::{self, Rd, L};
+use crate::prustpro::linear::{blank, rdi};
 use std::ops::{Index, IndexMut};
 
 const MAXPOINT: usize = 120000;

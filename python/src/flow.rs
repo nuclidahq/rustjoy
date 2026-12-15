@@ -21,6 +21,7 @@ use njoy::flow::{
     Unresolved, Weight,
 };
 
+use crate::prepro::prepro_error_with;
 use crate::{njoy_error_with, options, Tape};
 
 // ---------------------------------------------------------------------------
@@ -70,6 +71,7 @@ pub(crate) fn flow_error(py: Python<'_>, e: FlowError) -> PyErr {
         FlowError::Data(m) => py_error(py, "DataError", text, &[("detail", obj(py, m))]),
         FlowError::Io(e) => PyErr::from(e),
         FlowError::Njoy { position, step, error } => njoy_error_with(py, *error, Some((position, step))),
+        FlowError::Prepro { position, step, error } => prepro_error_with(py, *error, Some((position, step))),
         FlowError::Hook { position, step, error } => match error.downcast::<PyErr>() {
             Ok(e) => *e,
             Err(error) => py_error(
@@ -962,6 +964,97 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
                 detailed_listing: s.get("detailed_listing", false)?,
             })
         }
+        "Endf2c" => Arc::new(flow::Endf2c),
+        "Linear" => {
+            let d = flow::Linear::default();
+            Arc::new(flow::Linear {
+                tolerance: s.get("tolerance", d.tolerance)?,
+                tolerance_table: s.get("tolerance_table", d.tolerance_table)?,
+                keep_evaluated: s.get("keep_evaluated", d.keep_evaluated)?,
+                add_comments: s.get("add_comments", d.add_comments)?,
+            })
+        }
+        "Recent" => {
+            let d = flow::Recent::default();
+            Arc::new(flow::Recent {
+                tolerance: s.get("tolerance", d.tolerance)?,
+                tolerance_table: s.get("tolerance_table", d.tolerance_table)?,
+                output_no_background: s.get("output_no_background", d.output_no_background)?,
+                make_non_negative: s.get("make_non_negative", d.make_non_negative)?,
+            })
+        }
+        "Sigma1" => {
+            let d = flow::Sigma1::default();
+            Arc::new(flow::Sigma1 {
+                temperature: s.get("temperature", d.temperature)?,
+                tolerance: s.get("tolerance", d.tolerance)?,
+                tolerance_table: s.get("tolerance_table", d.tolerance_table)?,
+                make_non_negative: s.get("make_non_negative", d.make_non_negative)?,
+                broaden_unresolved: s.get("broaden_unresolved", d.broaden_unresolved)?,
+            })
+        }
+        "Activate" => Arc::new(flow::Activate),
+        "Dictin" => Arc::new(flow::Dictin),
+        "Legend" => {
+            let d = flow::Legend::default();
+            Arc::new(flow::Legend {
+                tolerance: s.get("tolerance", d.tolerance)?,
+                max_cosines: s.get("max_cosines", d.max_cosines)?,
+                tabulated_mode: s.get("tabulated_mode", d.tabulated_mode)?,
+                legendre_mode: s.get("legendre_mode", d.legendre_mode)?,
+                negative_fix: s.get("negative_fix", d.negative_fix)?,
+                coef_tests: s.get("coef_tests", d.coef_tests)?,
+            })
+        }
+        "Fixup" => {
+            let d = flow::Fixup::default();
+            Arc::new(flow::Fixup {
+                delete_reactions: s.get("delete_reactions", d.delete_reactions)?,
+                make_non_negative: s.get("make_non_negative", d.make_non_negative)?,
+                delete_out_of_order: s.get("delete_out_of_order", d.delete_out_of_order)?,
+                delete_duplicates: s.get("delete_duplicates", d.delete_duplicates)?,
+                check_order: s.get("check_order", d.check_order)?,
+                check_legal_mf_mt: s.get("check_legal_mf_mt", d.check_legal_mf_mt)?,
+                create_missing: s.get("create_missing", d.create_missing)?,
+                insert_points: s.get("insert_points", d.insert_points)?,
+                uniform_grid: s.get("uniform_grid", d.uniform_grid)?,
+                delete_zero_sections: s.get("delete_zero_sections", d.delete_zero_sections)?,
+            })
+        }
+        "Spectra" => {
+            let d = flow::Spectra::default();
+            Arc::new(flow::Spectra {
+                tolerance: s.get("tolerance", d.tolerance)?,
+                tolerance_table: s.get("tolerance_table", d.tolerance_table)?,
+                min_spectrum: s.get("min_spectrum", d.min_spectrum)?,
+                keep_evaluated: s.get("keep_evaluated", d.keep_evaluated)?,
+            })
+        }
+        "Groupie" => {
+            let d = flow::Groupie::default();
+            Arc::new(flow::Groupie {
+                group_structure: s.get("group_structure", d.group_structure)?,
+                band_method: s.get("band_method", d.band_method)?,
+                weight_spectrum: s.get("weight_spectrum", d.weight_spectrum)?,
+                tolerance: s.get("tolerance", d.tolerance)?,
+                extend_low: s.get("extend_low", d.extend_low)?,
+            })
+        }
+        "Virgin" => {
+            let d = flow::Virgin::default();
+            let title: (String, String) = s.get("title", (d.title[0].clone(), d.title[1].clone()))?;
+            Arc::new(flow::Virgin {
+                title: [title.0, title.1],
+                mt_total: s.get("mt_total", d.mt_total)?,
+                density_total: s.get("density_total", d.density_total)?,
+                mt_reaction: s.get("mt_reaction", d.mt_reaction)?,
+                density_reaction: s.get("density_reaction", d.density_reaction)?,
+                thicknesses: s.get("thicknesses", d.thicknesses)?,
+                group_structure: s.get("group_structure", d.group_structure)?,
+                weight_spectrum: s.get("weight_spectrum", d.weight_spectrum)?,
+                temperature: s.get("temperature", d.temperature)?,
+            })
+        }
         n => return Err(setting_error(n, format!("no step {:?}", n))),
     };
     s.done()?;
@@ -1488,6 +1581,74 @@ pub(crate) fn names(py: Python<'_>) -> PyResult<Py<PyDict>> {
     Ok(d.unbind())
 }
 
+#[pyfunction]
+#[pyo3(signature = (evaluations, *, label=""))]
+fn prepro_merge(
+    py: Python<'_>,
+    evaluations: Vec<Bound<'_, PyEvaluation>>,
+    label: &str,
+) -> PyResult<PyLibrary> {
+    let evals: Vec<flow::Evaluation> = evaluations.iter().map(|e| e.get().0.clone()).collect();
+    let lbl = label.to_string();
+    py.detach(move || {
+        let refs: Vec<&flow::Evaluation> = evals.iter().collect();
+        flow::prepro_merge(&refs, &lbl)
+    })
+    .py(py)
+    .map(PyLibrary)
+}
+
+#[pyfunction]
+#[pyo3(signature = (parts, settings))]
+fn prepro_mix(
+    py: Python<'_>,
+    parts: Vec<(Bound<'_, PyPointwise>, i32, f64)>,
+    settings: &Bound<'_, PyAny>,
+) -> PyResult<PyPointwise> {
+    let mut s = Settings::new("PreproMix", settings)?;
+    let d = flow::PreproMix::default();
+    let title: (String, String) = s.get("title", (d.title[0].clone(), d.title[1].clone()))?;
+    let cfg = flow::PreproMix {
+        title: [title.0, title.1],
+        za: s.get("za", d.za)?,
+        mat: s.get("mat", d.mat)?,
+        mf: s.get("mf", d.mf)?,
+        mt: s.get("mt", d.mt)?,
+        by_atoms: s.get("by_atoms", d.by_atoms)?,
+    };
+    s.done()?;
+    let items: Vec<(flow::Pointwise, i32, f64)> =
+        parts.iter().map(|(p, mt, density)| (p.get().0.clone(), *mt, *density)).collect();
+    py.detach(move || {
+        let refs: Vec<(&flow::Pointwise, i32, f64)> = items.iter().map(|(p, mt, w)| (p, *mt, *w)).collect();
+        flow::prepro_mix(&refs, &cfg)
+    })
+    .py(py)
+    .map(PyPointwise)
+}
+
+#[pyfunction]
+fn sixpak<'py>(py: Python<'py>, data: &Bound<'py, PyPointwise>) -> PyResult<Bound<'py, PyDict>> {
+    let pw = data.get().0.clone();
+    let out = py.detach(move || flow::sixpak(&pw)).py(py)?;
+    let d = PyDict::new(py);
+    let set = |key: &str, opt: Option<njoy::tape::Tape>| -> PyResult<()> {
+        match opt {
+            Some(tp) => d.set_item(key, Tape::new(tp)),
+            None => d.set_item(key, py.None()),
+        }
+    };
+    set("mf3", out.mf3)?;
+    set("mf4", out.mf4)?;
+    set("mf5", out.mf5)?;
+    set("mf9", out.mf9)?;
+    set("mf12", out.mf12)?;
+    set("mf14", out.mf14)?;
+    set("mf15", out.mf15)?;
+    d.set_item("record", PyRecord(Arc::new(out.record)))?;
+    Ok(d)
+}
+
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyEvaluation>()?;
     m.add_class::<PyLibrary>()?;
@@ -1503,6 +1664,9 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(mix, m)?)?;
     m.add_function(wrap_pyfunction!(resxs, m)?)?;
     m.add_function(wrap_pyfunction!(scattering_law, m)?)?;
+    m.add_function(wrap_pyfunction!(prepro_merge, m)?)?;
+    m.add_function(wrap_pyfunction!(prepro_mix, m)?)?;
+    m.add_function(wrap_pyfunction!(sixpak, m)?)?;
     m.add_function(wrap_pyfunction!(formats, m)?)?;
     m.add_function(wrap_pyfunction!(names, m)?)?;
     let _ = PyTuple::empty(m.py());

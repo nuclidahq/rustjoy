@@ -385,9 +385,9 @@ impl Recent {
         loop {
             let rec = match self.e.itape.as_mut().and_then(|f| f.next().map(|r| r.to_vec())) {
                 Some(r) => r,
-                None => crate::endfio_sr::fatal("Fortran runtime error: End of file"),
+                None => crate::prustpro::endfio_sr::fatal("Fortran runtime error: End of file"),
             };
-            let r = crate::endfio_sr::Rec(&rec);
+            let r = crate::prustpro::endfio_sr::Rec(&rec);
             let mut line = [b' '; 66];
             r.col(0, 66, &mut line);
             let mat = r.int(66, 4, 10);
@@ -954,7 +954,7 @@ impl Recent {
                         // record stops at item 2 with a run-time error
                         t.s(w).x(3).f(sp, 5, 1);
                         self.e.lst(&t);
-                        crate::endfio_sr::fatal("Fortran runtime error: Expected REAL for item 2 in formatted transfer, got INTEGER");
+                        crate::prustpro::endfio_sr::fatal("Fortran runtime error: Expected REAL for item 2 in formatted transfer, got INTEGER");
                     }
                 }
             }

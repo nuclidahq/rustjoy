@@ -8,24 +8,29 @@
 
 use crate::ffmt;
 use crate::fmath::{exp, log, log10, sqrt};
+use crate::prustpro::fio::{self, PreproExit};
+use std::cell::Cell;
 use std::fs::File;
 use std::io::{BufWriter, Read, Write};
-use std::sync::atomic::{AtomicPtr, Ordering};
 use std::sync::OnceLock;
 
-static ENDF: AtomicPtr<Endf> = AtomicPtr::new(std::ptr::null_mut());
+thread_local! {
+    static ENDF: Cell<*mut Endf> = const { Cell::new(std::ptr::null_mut()) };
+}
 
 /// Record the I/O state, so that a run-time error can flush the files.
 pub fn register(e: &mut Endf) {
-    ENDF.store(e as *mut _, Ordering::SeqCst);
+    ENDF.with(|c| c.set(e as *mut _));
 }
 
 /// Flush the output files (before a run-time error stops the program).
 pub fn flush_all() {
-    let p = ENDF.load(Ordering::SeqCst);
-    if !p.is_null() {
-        unsafe { (*p).flush() };
-    }
+    ENDF.with(|c| {
+        let p = c.get();
+        if !p.is_null() {
+            unsafe { (*p).flush() };
+        }
+    });
 }
 
 // ------------------------------------------------------------ tables --
@@ -844,10 +849,15 @@ pub struct InFile {
 
 impl InFile {
     pub fn open(path: &str, unit: i32) -> Option<InFile> {
-        let mut f = File::open(path.trim_end()).ok()?;
+        let p = path.trim_end();
+        if fio::mem_active() {
+            let data = fio::mem_read_file(p)?;
+            return Some(InFile { data, pos: 0, unit, path: p.to_string(), eof: false });
+        }
+        let mut f = File::open(p).ok()?;
         let mut data = Vec::new();
         f.read_to_end(&mut data).ok()?;
-        Some(InFile { data, pos: 0, unit, path: path.trim_end().to_string(), eof: false })
+        Some(InFile { data, pos: 0, unit, path: p.to_string(), eof: false })
     }
     /// The next record, or None at the end of the file. A READ after the
     /// end of the file was found is a gfortran run-time error (an END=
@@ -904,29 +914,98 @@ impl<'a> Rec<'a> {
 /// A Fortran run-time error: gfortran prints a message and exits with status 2.
 pub fn fatal(msg: &str) -> ! {
     flush_all();
+    if fio::mem_active() {
+        std::panic::resume_unwind(Box::new(PreproExit::RuntimeError(msg.to_string())));
+    }
     eprintln!("{}", msg);
     std::process::exit(2);
 }
 
+enum OutSink {
+    File(BufWriter<File>),
+    Mem { path: String, buf: Vec<u8> },
+}
+
 /// A formatted output file.
 pub struct OutFile {
-    w: BufWriter<File>,
+    w: OutSink,
+}
+
+impl Drop for OutFile {
+    fn drop(&mut self) {
+        self.flush();
+    }
 }
 
 impl OutFile {
     pub fn create(path: &str) -> Option<OutFile> {
-        let f = File::create(path.trim_end()).ok()?;
-        Some(OutFile { w: BufWriter::with_capacity(1 << 20, f) })
+        let p = path.trim_end();
+        if fio::mem_active() {
+            fio::mem_create_empty_if_missing(p);
+            return Some(OutFile {
+                w: OutSink::Mem { path: p.to_string(), buf: Vec::with_capacity(4096) },
+            });
+        }
+        let f = File::create(p).ok()?;
+        Some(OutFile { w: OutSink::File(BufWriter::with_capacity(1 << 20, f)) })
+    }
+    pub fn write_raw(&mut self, s: &[u8]) {
+        match &mut self.w {
+            OutSink::File(w) => {
+                let _ = w.write_all(s);
+            }
+            OutSink::Mem { buf, .. } => {
+                buf.extend_from_slice(s);
+            }
+        }
     }
     pub fn line(&mut self, s: &[u8]) {
-        let _ = self.w.write_all(s);
-        let _ = self.w.write_all(b"\n");
+        match &mut self.w {
+            OutSink::File(w) => {
+                let _ = w.write_all(s);
+                let _ = w.write_all(b"\n");
+            }
+            OutSink::Mem { buf, .. } => {
+                buf.extend_from_slice(s);
+                buf.push(b'\n');
+            }
+        }
     }
     pub fn text(&mut self, s: &str) {
-        let _ = self.w.write_all(s.as_bytes());
+        self.write_raw(s.as_bytes());
     }
     pub fn flush(&mut self) {
-        let _ = self.w.flush();
+        match &mut self.w {
+            OutSink::File(w) => {
+                let _ = w.flush();
+            }
+            OutSink::Mem { path, buf } => {
+                fio::mem_write_file(path, buf.clone());
+            }
+        }
+    }
+}
+
+pub enum TtySink {
+    Stdout(BufWriter<std::io::Stdout>),
+    Mem,
+}
+
+impl Write for TtySink {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        match self {
+            TtySink::Stdout(w) => w.write(buf),
+            TtySink::Mem => {
+                fio::mem_write_tty(buf);
+                Ok(buf.len())
+            }
+        }
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        match self {
+            TtySink::Stdout(w) => w.flush(),
+            TtySink::Mem => Ok(()),
+        }
     }
 }
 
@@ -1018,7 +1097,7 @@ pub struct Endf {
     pub otape: Option<OutFile>,
     /// the value of OTAPE (a unit number; output is off when <= 0)
     pub otape_unit: i32,
-    pub tty: BufWriter<std::io::Stdout>,
+    pub tty: TtySink,
     /// COMMON/HEADER/
     pub h: Card,
     /// COMMON/LEADER/
@@ -1038,6 +1117,17 @@ pub struct Endf {
     pub codename: [u8; 8],
     timer_start: f32,
     timer_ipass: i32,
+}
+
+impl Drop for Endf {
+    fn drop(&mut self) {
+        let self_ptr = self as *mut Endf;
+        ENDF.with(|c| {
+            if c.get() == self_ptr {
+                c.set(std::ptr::null_mut());
+            }
+        });
+    }
 }
 
 #[derive(Default)]
@@ -1068,13 +1158,18 @@ fn cpu_time() -> f32 {
 
 impl Endf {
     pub fn new(codename: &[u8; 8]) -> Endf {
+        let tty = if fio::mem_active() {
+            TtySink::Mem
+        } else {
+            TtySink::Stdout(BufWriter::with_capacity(1 << 16, std::io::stdout()))
+        };
         Endf {
             inp: None,
             outp: None,
             itape: None,
             otape: None,
             otape_unit: 0,
-            tty: BufWriter::with_capacity(1 << 16, std::io::stdout()),
+            tty,
             h: Card::default(),
             ld: Card::default(),
             card: [b' '; 66],
@@ -1095,7 +1190,7 @@ impl Endf {
     /// WRITE(OUTP,...)
     pub fn lst(&mut self, t: &L) {
         if let Some(o) = self.outp.as_mut() {
-            let _ = o.w.write_all(&t.0);
+            o.write_raw(&t.0);
         }
     }
     /// WRITE(*,...)
@@ -2043,14 +2138,29 @@ impl Endf {
     pub fn endit(&mut self) -> ! {
         self.timer();
         self.flush();
-        crate::fio::fpe_note();
+        if fio::mem_active() {
+            std::panic::resume_unwind(Box::new(PreproExit::Ok));
+        }
+        fio::fpe_note();
         std::process::exit(0);
     }
     /// `ENDERROR`: as ENDIT after an error.
     pub fn enderror(&mut self) -> ! {
         self.timeerr();
         self.flush();
-        crate::fio::fpe_note();
+        if fio::mem_active() {
+            std::panic::resume_unwind(Box::new(PreproExit::Error));
+        }
+        fio::fpe_note();
+        std::process::exit(0);
+    }
+    /// Stop on an error without printing the timeerr banner (used by SIGMA1).
+    pub fn enderror_silent(&mut self) -> ! {
+        self.flush();
+        if fio::mem_active() {
+            std::panic::resume_unwind(Box::new(PreproExit::Error));
+        }
+        fio::fpe_note();
         std::process::exit(0);
     }
 

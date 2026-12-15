@@ -4,9 +4,9 @@
 //!
 //! Arrays are 1-based as in the Fortran (element 0 is not used).
 
-use crate::endfio::{f9s, fint, in9, incore10, out9, terpit, zaholm, Endf};
+use crate::prustpro::endfio::{f9s, fint, in9, incore10, out9, terpit, zaholm, Endf};
 use crate::ffmt;
-use crate::fio::{self, Rd, Val, L};
+use crate::prustpro::fio::{self, Rd, Val, L};
 
 const MAXPAGE: usize = 120000;
 const ETHERMAL: f64 = 2.53e-02;

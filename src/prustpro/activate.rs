@@ -2,10 +2,10 @@
 //! from MF=3 cross sections and MF=9 multiplicities. Input `ACTIVATE.INP`,
 //! listing `ACTIVATE.LST`.
 
-use crate::endfio::{ctl, dp, fint, in9, out9, terpit, zaholm, Endf};
+use crate::prustpro::endfio::{ctl, dp, fint, in9, out9, terpit, zaholm, Endf};
 use crate::ffmt::i;
-use crate::fio::{self, Rd, L};
-use crate::linear::blank;
+use crate::prustpro::fio::{self, Rd, L};
+use crate::prustpro::linear::blank;
 
 const MAXMT: usize = 999;
 const MAXPOINT: usize = 120000;

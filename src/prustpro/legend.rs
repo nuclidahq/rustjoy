@@ -5,10 +5,10 @@
 //!
 //! Arrays are 1-based as in the Fortran.
 
-use crate::endfio::{f9s, fint, in9, out9, Endf};
+use crate::prustpro::endfio::{f9s, fint, in9, out9, Endf};
 use crate::ffmt::{f, i};
-use crate::fio::{self, Rd, L};
-use crate::linear::{blank, rdi};
+use crate::prustpro::fio::{self, Rd, L};
+use crate::prustpro::linear::{blank, rdi};
 
 const MAXPOINT: usize = 120000;
 const MAXMAT: usize = 100;

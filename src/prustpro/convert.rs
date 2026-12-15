@@ -2,16 +2,16 @@
 //! FORTRAN program on or off (lines between `C***` keyword pairs).
 //! Input `CONVERT.INP`, listing `CONVERT.LST`.
 
-use crate::endfio::Endf;
+use crate::prustpro::endfio::Endf;
 use crate::ffmt::i;
-use crate::fio::{self, Rd, L};
+use crate::prustpro::fio::{self, Rd, L};
 
 /// Write to CONVERT.LST and the screen.
 fn both<S: AsRef<[u8]>>(io: &mut Endf, s: S) {
     io.u.write(3, s.as_ref());
     fio::out(s);
 }
-use crate::linear::blank;
+use crate::prustpro::linear::blank;
 
 const KEYWRD: [&[u8; 10]; 13] = [
     b"DOUBLE    ",

@@ -3,7 +3,7 @@
 //! functions. A statement-by-statement port of `sigma1.f`; the output is the
 //! same, byte for byte, as the Fortran built with gfortran on Linux x86-64.
 
-use crate::endfio_sr::{in9, incore10, out9, terpit, zaholm, Card, Endf, InFile, OutFile, L};
+use crate::prustpro::endfio_sr::{in9, incore10, out9, terpit, zaholm, Card, Endf, InFile, OutFile, L};
 use crate::fmath::{acos, exp, log, sqrt};
 use std::sync::Arc;
 
@@ -322,7 +322,7 @@ impl Scratch {
     }
     fn read(&mut self, a: &mut [f64], b: &mut [f64]) {
         if self.pos >= self.recs.len() {
-            crate::endfio_sr::fatal("Fortran runtime error: End of file");
+            crate::prustpro::endfio_sr::fatal("Fortran runtime error: End of file");
         }
         let r = &self.recs[self.pos];
         a.copy_from_slice(&r[..a.len()]);
@@ -649,7 +649,7 @@ fn rule(n: usize) -> String {
 /// The SIGMA1 program.
 pub fn main() -> ! {
     let mut p = Box::new(Sigma1::new());
-    crate::endfio_sr::register(&mut p.e);
+    crate::prustpro::endfio_sr::register(&mut p.e);
     p.run()
 }
 
@@ -788,9 +788,7 @@ impl Sigma1 {
                         t.s(" ").rep(7, "WARNING...").nl();
                         self.e.tty(&t);
                         self.e.lst(&t);
-                        self.e.flush();
-                        crate::fio::fpe_note();
-                        std::process::exit(0);
+                        self.e.enderror_silent();
                     }
                     self.e.maxie1(h.mat, h.mf, h.mt);
                     self.file3();

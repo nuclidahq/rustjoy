@@ -3,6 +3,7 @@
 use std::fmt;
 
 use crate::deck::NjoyError;
+use crate::prustpro::PreproError;
 
 /// An error of the processing API ([`crate::flow`]).
 #[derive(Debug)]
@@ -40,6 +41,15 @@ pub enum FlowError {
         /// The error of the module, with its listing.
         error: Box<NjoyError>,
     },
+    /// A PREPRO module stopped with an error.
+    Prepro {
+        /// The position of the step in the pipeline (1 is the first).
+        position: usize,
+        /// The step.
+        step: String,
+        /// The error of the PREPRO program, with its listing.
+        error: Box<PreproError>,
+    },
     /// A hook (or the function of a `Tap` step) returned an error. The run
     /// stopped there.
     Hook {
@@ -61,6 +71,7 @@ impl fmt::Display for FlowError {
             FlowError::Data(m) => write!(f, "data: {}", m),
             FlowError::Io(e) => write!(f, "{}", e),
             FlowError::Njoy { position, step, error } => write!(f, "step {} ({}): {}", position, step, error),
+            FlowError::Prepro { position, step, error } => write!(f, "step {} ({}): {}", position, step, error),
             FlowError::Hook { position, step, error } => write!(f, "step {} ({}): hook: {}", position, step, error),
         }
     }
@@ -71,6 +82,7 @@ impl std::error::Error for FlowError {
         match self {
             FlowError::Io(e) => Some(e),
             FlowError::Njoy { error, .. } => Some(error.as_ref()),
+            FlowError::Prepro { error, .. } => Some(error.as_ref()),
             FlowError::Hook { error, .. } => Some(error.as_ref()),
             _ => None,
         }

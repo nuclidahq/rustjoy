@@ -52,6 +52,17 @@ __all__ = [
     "CpmLibrary",
     "Kerma",
     "WeightName",
+    "Endf2c",
+    "Linear",
+    "Recent",
+    "Sigma1",
+    "Activate",
+    "Dictin",
+    "Legend",
+    "Fixup",
+    "Spectra",
+    "Groupie",
+    "Virgin",
 ]
 
 Kerma = Literal[
@@ -462,3 +473,150 @@ class PowrLibrary(Step[Groupwise, Product]):
     def thermal() -> PowrLibrary:
         """A thermal library with the default settings."""
         return PowrLibrary(library=ThermalLibrary())
+
+
+# ---------------------------------------------------------------------------
+# PREPRO steps (composable with NJOY steps via |)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Endf2c(Step[Evaluation, Evaluation]):
+    """Convert ENDF data to standard FORTRAN/C/C++ number format (ENDF2C)."""
+
+    _input: ClassVar[Optional[str]] = "Evaluation"
+    _output: ClassVar[Optional[str]] = "Evaluation"
+
+
+@dataclass(frozen=True, kw_only=True)
+class Linear(Step[Evaluation, Pointwise]):
+    """Linearize ENDF/B cross sections to within an allowable tolerance (LINEAR)."""
+
+    _input: ClassVar[Optional[str]] = "Evaluation"
+    _output: ClassVar[Optional[str]] = "Pointwise"
+
+    tolerance: float = 0.001
+    tolerance_table: Sequence[tuple[float, float]] = ()
+    keep_evaluated: bool = True
+    add_comments: bool = True
+
+
+@dataclass(frozen=True, kw_only=True)
+class Recent(Step[Pointwise, Pointwise]):
+    """Reconstruct resonance cross sections from MF=2 and add to MF=3 (RECENT)."""
+
+    _input: ClassVar[Optional[str]] = "Pointwise"
+    _output: ClassVar[Optional[str]] = "Pointwise"
+
+    tolerance: float = 0.001
+    tolerance_table: Sequence[tuple[float, float]] = ()
+    output_no_background: bool = True
+    make_non_negative: bool = True
+
+
+@dataclass(frozen=True, kw_only=True)
+class Sigma1(Step[Pointwise, Pointwise]):
+    """Doppler broaden tabulated MF=3 cross sections (SIGMA1)."""
+
+    _input: ClassVar[Optional[str]] = "Pointwise"
+    _output: ClassVar[Optional[str]] = "Pointwise"
+
+    temperature: float = 293.6
+    tolerance: float = 0.001
+    tolerance_table: Sequence[tuple[float, float]] = ()
+    make_non_negative: bool = True
+    broaden_unresolved: bool = False
+
+
+@dataclass(frozen=True, kw_only=True)
+class Activate(Step[Pointwise, Pointwise]):
+    """Create MF=10 activation cross sections from MF=3 and MF=9 (ACTIVATE)."""
+
+    _input: ClassVar[Optional[str]] = "Pointwise"
+    _output: ClassVar[Optional[str]] = "Pointwise"
+
+
+@dataclass(frozen=True, kw_only=True)
+class Dictin(Step[Pointwise, Pointwise]):
+    """Rebuild the MF=1/MT=451 section dictionary (DICTIN)."""
+
+    _input: ClassVar[Optional[str]] = "Pointwise"
+    _output: ClassVar[Optional[str]] = "Pointwise"
+
+
+@dataclass(frozen=True, kw_only=True)
+class Legend(Step[Pointwise, Pointwise]):
+    """Linearize MF=4 angular distributions (LEGEND)."""
+
+    _input: ClassVar[Optional[str]] = "Pointwise"
+    _output: ClassVar[Optional[str]] = "Pointwise"
+
+    tolerance: float = 0.001
+    max_cosines: int = 0
+    tabulated_mode: int = 1
+    legendre_mode: int = 1
+    negative_fix: int = 0
+    coef_tests: bool = False
+
+
+@dataclass(frozen=True, kw_only=True)
+class Fixup(Step[Pointwise, Pointwise]):
+    """Test and correct ENDF/B data (FIXUP)."""
+
+    _input: ClassVar[Optional[str]] = "Pointwise"
+    _output: ClassVar[Optional[str]] = "Pointwise"
+
+    delete_reactions: bool = False
+    make_non_negative: bool = True
+    delete_out_of_order: bool = True
+    delete_duplicates: bool = True
+    check_order: bool = True
+    check_legal_mf_mt: bool = True
+    create_missing: bool = True
+    insert_points: bool = False
+    uniform_grid: bool = False
+    delete_zero_sections: bool = True
+
+
+@dataclass(frozen=True, kw_only=True)
+class Spectra(Step[Pointwise, Pointwise]):
+    """Linearize MF=5 and MF=15 energy spectra to tabulated LF=1 (SPECTRA)."""
+
+    _input: ClassVar[Optional[str]] = "Pointwise"
+    _output: ClassVar[Optional[str]] = "Pointwise"
+
+    tolerance: float = 0.001
+    tolerance_table: Sequence[tuple[float, float]] = ()
+    min_spectrum: float = 0.0
+    keep_evaluated: bool = True
+
+
+@dataclass(frozen=True, kw_only=True)
+class Groupie(Step[Pointwise, Product]):
+    """Multi-group averages, self-shielded cross sections and multi-band parameters (GROUPIE)."""
+
+    _input: ClassVar[Optional[str]] = "Pointwise"
+    _output: ClassVar[Optional[str]] = "Product"
+
+    group_structure: int = -11
+    band_method: int = 2
+    weight_spectrum: int = 0
+    tolerance: float = 0.001
+    extend_low: bool = False
+
+
+@dataclass(frozen=True, kw_only=True)
+class Virgin(Step[Pointwise, Product]):
+    """Uncollided (virgin) flux and reaction rates through layers of material (VIRGIN)."""
+
+    _input: ClassVar[Optional[str]] = "Pointwise"
+    _output: ClassVar[Optional[str]] = "Product"
+
+    title: tuple[str, str] = ("VIRGIN calculation", "")
+    mt_total: int = 1
+    density_total: float = 1.0
+    mt_reaction: int = 0
+    density_reaction: float = 1.0
+    thicknesses: Sequence[float] = (1.0,)
+    group_structure: int = -10
+    weight_spectrum: int = -1
+    temperature: float = 293.6

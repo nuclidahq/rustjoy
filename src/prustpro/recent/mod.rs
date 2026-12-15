@@ -16,7 +16,7 @@ mod sigma;
 mod sx;
 mod times;
 
-use crate::endfio_sr::{in9, incore10, out9, seterror, zaholm, Card, Endf, ErrorCom, InFile, OutFile, L};
+use crate::prustpro::endfio_sr::{in9, incore10, out9, seterror, zaholm, Card, Endf, ErrorCom, InFile, OutFile, L};
 use crate::fmath::acos;
 
 pub(crate) const MAXNREACT: usize = 11;
@@ -136,7 +136,7 @@ impl Scratch {
     }
     fn read(&mut self, out: &mut [&mut [f64]]) {
         if self.pos >= self.recs.len() {
-            crate::endfio_sr::fatal("Fortran runtime error: End of file");
+            crate::prustpro::endfio_sr::fatal("Fortran runtime error: End of file");
         }
         let r = &self.recs[self.pos];
         let mut k = 0;
@@ -555,7 +555,7 @@ pub(crate) fn warn7(t: &mut L) {
 /// The RECENT program.
 pub fn main() -> ! {
     let mut p = Recent::new();
-    crate::endfio_sr::register(&mut p.e);
+    crate::prustpro::endfio_sr::register(&mut p.e);
     p.run()
 }
 
@@ -900,9 +900,9 @@ impl Recent {
             // READ(INP,120) with no END= or ERR=
             let r = match self.inp_rec() {
                 Some(r) => r,
-                None => crate::endfio_sr::fatal("Fortran runtime error: End of file"),
+                None => crate::prustpro::endfio_sr::fatal("Fortran runtime error: End of file"),
             };
-            let rr = crate::endfio_sr::Rec(&r);
+            let rr = crate::prustpro::endfio_sr::Rec(&r);
             self.matmin[1] = rr.int(0, 11, 2);
             self.matmax[1] = rr.int(11, 11, 2);
             let mut f = [[b' '; 11]; 2];

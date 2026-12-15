@@ -72,6 +72,7 @@ mod funcs;
 pub mod header;
 pub mod hooks;
 pub mod names;
+pub mod prepro;
 pub mod step;
 pub mod steps;
 #[cfg(test)]
@@ -86,5 +87,9 @@ pub use funcs::{
     ScatteringTemperature, SecondaryModel, SecondaryScatterer,
 };
 pub use header::{Block, MaterialKind};
+pub use prepro::{
+    prepro_merge, prepro_mix, sixpak, Activate, Dictin, Endf2c, Fixup, Groupie, Legend, Linear, PreproMix, Recent,
+    Sigma1, SixpakResult, Spectra, Virgin,
+};
 pub use step::{Chain, DynStep, Failure, Hook, Phase, Pipeline, Process, Runner, State, Step, StepEvent, Tap};
 pub use steps::*;

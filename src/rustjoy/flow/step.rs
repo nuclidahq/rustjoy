@@ -120,6 +120,8 @@ fn step_name(description: &str) -> &str {
 pub enum Failure {
     /// The NJOY module stopped with an error.
     Njoy(NjoyError),
+    /// The PREPRO module stopped with an error.
+    Prepro(crate::prustpro::PreproError),
     /// The function of a `Tap` step (or a step written in another language)
     /// returned an error.
     Hook(Box<dyn Error + Send + Sync>),
@@ -130,6 +132,12 @@ pub enum Failure {
 impl From<NjoyError> for Failure {
     fn from(e: NjoyError) -> Failure {
         Failure::Njoy(e)
+    }
+}
+
+impl From<crate::prustpro::PreproError> for Failure {
+    fn from(e: crate::prustpro::PreproError) -> Failure {
+        Failure::Prepro(e)
     }
 }
 
@@ -640,6 +648,7 @@ impl<'h> Runner<'h> {
             let t0 = Instant::now();
             let out = s.apply_any(&cur, &self.options).map_err(|f| match f {
                 Failure::Njoy(e) => FlowError::Njoy { position, step: s.describe(), error: Box::new(e) },
+                Failure::Prepro(e) => FlowError::Prepro { position, step: s.describe(), error: Box::new(e) },
                 Failure::Hook(e) => FlowError::Hook { position, step: s.describe(), error: e },
                 Failure::Data(m) => FlowError::Data(format!("step {} ({}): {}", position, s.describe(), m)),
             })?;

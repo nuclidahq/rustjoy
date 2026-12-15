@@ -11,10 +11,10 @@
 //! calls ENDIT after it), so the values carried to a next case keep their
 //! start values.
 
-use crate::endfio::{fint, in9, out9, Endf};
+use crate::prustpro::endfio::{fint, in9, out9, Endf};
 use crate::ffmt;
-use crate::fio::{self, Rd, L};
-use crate::groupie::grope;
+use crate::prustpro::fio::{self, Rd, L};
+use crate::prustpro::groupie::grope;
 
 const MAXPOINT: usize = 120000;
 const MAXGROUP: usize = 30000;

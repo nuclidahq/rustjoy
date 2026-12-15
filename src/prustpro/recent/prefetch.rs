@@ -87,9 +87,9 @@ fn simulate(sx: &mut Sx, c: &Ctx, knode: i32) -> Option<Map> {
         // the floating-point exceptions of this SIGMA go with its value
         // (in the unused element 0): the main program adds them when it
         // takes the value, as the Fortran would raise them there
-        crate::fio::fpe_clear();
+        crate::prustpro::fio::fpe_clear();
         sx.sigma(e, &mut s, &mut no_rml).ok()?;
-        s[0] = f64::from_bits(crate::fio::fpe_flags() as u64);
+        s[0] = f64::from_bits(crate::prustpro::fio::fpe_flags() as u64);
         out.insert(e.to_bits(), s);
         Some(s)
     };

@@ -8,9 +8,9 @@
 //! routines are not ported: NPLOT is always 0 in the Fortran, so they
 //! never do anything.
 
-use crate::endfio::{dp, ep1, highend, out9, terpit, zahol, zaholm, Endf};
+use crate::prustpro::endfio::{dp, ep1, highend, out9, terpit, zahol, zaholm, Endf};
 use crate::ffmt::i;
-use crate::fio::{self, Rd};
+use crate::prustpro::fio::{self, Rd};
 
 const MAXPOINT: usize = 120000;
 const MAXMT5: usize = 10000;
@@ -227,6 +227,7 @@ struct Sx {
 }
 
 pub fn run() -> ! {
+    XINT2_IPT2.with(|c| c.set(0));
     let v = || vec![0.0; MAXPOINT + 1];
     let a = Arr {
         x1: v(),
@@ -563,7 +564,7 @@ impl Sx {
             Rd::Line(l) => {
                 let mut v = [0; 4];
                 for (k, (s, w)) in [(0, 6), (8, 3), (11, 6), (19, 3)].iter().enumerate() {
-                    v[k] = crate::linear::rdi(&l, *s, *w)?;
+                    v[k] = crate::prustpro::linear::rdi(&l, *s, *w)?;
                 }
                 Some(v)
             }
@@ -575,7 +576,7 @@ impl Sx {
         if self.istat1 != 1 {
             if let Rd::Line(l) = self.io().u.read(2) {
                 let mut n = fio::rd_a(&l, 0, 72);
-                if crate::linear::blank(&n) {
+                if crate::prustpro::linear::blank(&n) {
                     n = fio::rd_a(b"ENDFB.IN", 0, 72);
                 }
                 self.namein = n;

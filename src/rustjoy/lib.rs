@@ -37,4 +37,7 @@ pub mod tape;
 pub mod util;
 pub mod acer;
 pub mod plotr;
+pub mod prepro;
 pub mod viewr;
+#[path = "../prustpro/mod.rs"]
+pub mod prustpro;

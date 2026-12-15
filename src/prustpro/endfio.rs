@@ -9,7 +9,7 @@
 #![allow(dead_code)]
 
 use crate::ffmt;
-use crate::fio::{self, Rd, Units, L};
+use crate::prustpro::fio::{self, Rd, Units, L};
 use std::sync::OnceLock;
 
 // ---------------------------------------------------------------------
@@ -1950,7 +1950,7 @@ impl Endf {
     /// `ENDERROR`: stop on an error.
     pub fn enderror(&mut self) -> ! {
         self.timeerr();
-        fio::stop(&mut self.u)
+        fio::stop_error(&mut self.u)
     }
 }
 

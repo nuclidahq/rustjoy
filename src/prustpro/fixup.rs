@@ -1,10 +1,10 @@
 //! Port of FIXUP (PREPRO 2026-1): test and correct ENDF data. Input
 //! `FIXUP.INP`, listing `FIXUP.LST`, MT definitions `MT.DAT`.
 
-use crate::endfio::{in9, out9, zaholm, Endf};
+use crate::prustpro::endfio::{in9, out9, zaholm, Endf};
 use crate::ffmt::i;
-use crate::fio::{self, Rd, Val, L};
-use crate::linear::rdi;
+use crate::prustpro::fio::{self, Rd, Val, L};
+use crate::prustpro::linear::rdi;
 
 const MAXPOINT: usize = 120000;
 
@@ -1516,7 +1516,7 @@ const ERR1000: &str = "            ERROR---Input Deletions Not Allowed.";
 const ERR1070: &str = "            ERROR---MT Range is Not in Ascending Order.";
 
 fn linear_blank(b: &[u8]) -> bool {
-    crate::linear::blank(b)
+    crate::prustpro::linear::blank(b)
 }
 
 fn pad72(s: &[u8]) -> Vec<u8> {
