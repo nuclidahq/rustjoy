@@ -133,17 +133,19 @@ pub(crate) fn mem_program() -> Option<String> {
 
 /// Install a `MemContext` on the current thread for the duration of `f`,
 /// always restoring and returning it even if `f` unwinds.
-pub(crate) fn run_with_mem_context<F: FnOnce() -> ! + std::panic::UnwindSafe>(
+pub(crate) fn run_with_mem_context(
     ctx: MemContext,
-    f: F,
+    f: fn() -> !,
 ) -> (Result<(), PreproExit>, MemContext) {
     MEM_CTX.with(|c| {
         *c.borrow_mut() = Some(ctx);
     });
-    let res = std::panic::catch_unwind(f);
+    let res = std::panic::catch_unwind(|| {
+        f();
+    });
     let ctx = MEM_CTX.with(|c| c.borrow_mut().take().expect("MemContext missing"));
     let outcome = match res {
-        Ok(never) => never,
+        Ok(()) => Ok(()),
         Err(payload) => match payload.downcast::<PreproExit>() {
             Ok(exit) => match *exit {
                 PreproExit::Ok => Ok(()),
