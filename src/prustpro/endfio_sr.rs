@@ -839,7 +839,7 @@ pub fn nxtseq(nnseq: i32) -> i32 {
 
 /// A formatted input file read as records (lines).
 pub struct InFile {
-    data: Vec<u8>,
+    data: std::sync::Arc<Vec<u8>>,
     pos: usize,
     pub unit: i32,
     path: String,
@@ -857,7 +857,7 @@ impl InFile {
         let mut f = File::open(p).ok()?;
         let mut data = Vec::new();
         f.read_to_end(&mut data).ok()?;
-        Some(InFile { data, pos: 0, unit, path: p.to_string(), eof: false })
+        Some(InFile { data: std::sync::Arc::new(data), pos: 0, unit, path: p.to_string(), eof: false })
     }
     /// The next record, or None at the end of the file. A READ after the
     /// end of the file was found is a gfortran run-time error (an END=
@@ -923,7 +923,7 @@ pub fn fatal(msg: &str) -> ! {
 
 enum OutSink {
     File(BufWriter<File>),
-    Mem { path: String, buf: Vec<u8> },
+    Mem { path: String, buf: Option<Vec<u8>> },
 }
 
 /// A formatted output file.
@@ -943,7 +943,7 @@ impl OutFile {
         if fio::mem_active() {
             fio::mem_create_empty_if_missing(p);
             return Some(OutFile {
-                w: OutSink::Mem { path: p.to_string(), buf: Vec::with_capacity(4096) },
+                w: OutSink::Mem { path: p.to_string(), buf: Some(Vec::with_capacity(64 * 1024)) },
             });
         }
         let f = File::create(p).ok()?;
@@ -954,8 +954,11 @@ impl OutFile {
             OutSink::File(w) => {
                 let _ = w.write_all(s);
             }
-            OutSink::Mem { buf, .. } => {
-                buf.extend_from_slice(s);
+            OutSink::Mem { path, buf } => {
+                let b = buf.get_or_insert_with(|| {
+                    fio::mem_read_file(path).map(|a| (*a).clone()).unwrap_or_else(|| Vec::with_capacity(64 * 1024))
+                });
+                b.extend_from_slice(s);
             }
         }
     }
@@ -965,9 +968,12 @@ impl OutFile {
                 let _ = w.write_all(s);
                 let _ = w.write_all(b"\n");
             }
-            OutSink::Mem { buf, .. } => {
-                buf.extend_from_slice(s);
-                buf.push(b'\n');
+            OutSink::Mem { path, buf } => {
+                let b = buf.get_or_insert_with(|| {
+                    fio::mem_read_file(path).map(|a| (*a).clone()).unwrap_or_else(|| Vec::with_capacity(64 * 1024))
+                });
+                b.extend_from_slice(s);
+                b.push(b'\n');
             }
         }
     }
@@ -980,7 +986,9 @@ impl OutFile {
                 let _ = w.flush();
             }
             OutSink::Mem { path, buf } => {
-                fio::mem_write_file(path, buf.clone());
+                if let Some(b) = buf.take() {
+                    fio::mem_write_file(path, b);
+                }
             }
         }
     }

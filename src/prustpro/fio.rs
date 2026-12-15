@@ -13,7 +13,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, BufWriter, Write};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// One value in an unformatted record.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -44,7 +44,7 @@ impl Val {
 /// In-memory execution context for library API calls (thread-local).
 pub(crate) struct MemContext {
     pub program: String,
-    pub files: HashMap<String, Vec<u8>>,
+    pub files: HashMap<String, Arc<Vec<u8>>>,
     pub written: HashSet<String>,
     pub terminal: Vec<u8>,
     pub worker_fpe: u32,
@@ -81,11 +81,11 @@ pub(crate) fn record_worker_fpe(flags: u32) {
     }
 }
 
-pub(crate) fn mem_read_file(path: &str) -> Option<Vec<u8>> {
+pub(crate) fn mem_read_file(path: &str) -> Option<Arc<Vec<u8>>> {
     MEM_CTX.with(|c| {
         let g = c.borrow();
         let ctx = g.as_ref()?;
-        ctx.files.get(path).cloned()
+        ctx.files.get(path).map(Arc::clone)
     })
 }
 
@@ -93,7 +93,7 @@ pub(crate) fn mem_create_empty_if_missing(path: &str) {
     MEM_CTX.with(|c| {
         if let Some(ctx) = c.borrow_mut().as_mut() {
             if !ctx.files.contains_key(path) {
-                ctx.files.insert(path.to_string(), Vec::new());
+                ctx.files.insert(path.to_string(), Arc::new(Vec::new()));
                 ctx.written.insert(path.to_string());
             }
         }
@@ -103,7 +103,7 @@ pub(crate) fn mem_create_empty_if_missing(path: &str) {
 pub(crate) fn mem_write_file(path: &str, data: Vec<u8>) {
     MEM_CTX.with(|c| {
         if let Some(ctx) = c.borrow_mut().as_mut() {
-            ctx.files.insert(path.to_string(), data);
+            ctx.files.insert(path.to_string(), Arc::new(data));
             ctx.written.insert(path.to_string());
         }
     });
@@ -112,8 +112,8 @@ pub(crate) fn mem_write_file(path: &str, data: Vec<u8>) {
 pub(crate) fn mem_truncate_file(path: &str, len: usize) {
     MEM_CTX.with(|c| {
         if let Some(ctx) = c.borrow_mut().as_mut() {
-            let entry = ctx.files.entry(path.to_string()).or_default();
-            entry.truncate(len);
+            let entry = ctx.files.entry(path.to_string()).or_insert_with(|| Arc::new(Vec::new()));
+            Arc::make_mut(entry).truncate(len);
             ctx.written.insert(path.to_string());
         }
     });
@@ -162,7 +162,7 @@ enum Mode {
     Fresh,
     Read(BufReader<File>),
     Write(BufWriter<File>),
-    MemRead { data: Vec<u8>, pos: usize },
+    MemRead { data: Arc<Vec<u8>>, pos: usize },
     MemWrite { buf: Vec<u8> },
     /// End of file was read (a further read is an error in gfortran;
     /// the PREPRO codes always stop at END=).
@@ -617,11 +617,12 @@ impl Units {
                     _ => f.nread as usize,
                 };
                 let mut buf = if at > 0 {
-                    let mut b = mem_read_file(&f.path).unwrap_or_default();
-                    b.truncate(at);
-                    b
+                    match mem_read_file(&f.path) {
+                        Some(src) => src[..at.min(src.len())].to_vec(),
+                        None => Vec::with_capacity(4096),
+                    }
                 } else {
-                    Vec::with_capacity(4096)
+                    Vec::with_capacity(64 * 1024)
                 };
                 buf.extend_from_slice(s.as_ref());
                 buf.push(b'\n');

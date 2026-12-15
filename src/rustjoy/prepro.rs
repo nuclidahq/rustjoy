@@ -8,7 +8,7 @@
 
 use crate::api;
 use crate::deck::Options;
-use crate::prustpro::{PreproError, PreproOutput};
+use crate::prustpro::{run_program_owned, PreproError, PreproOutput};
 use crate::tape::{Mode, Tape};
 
 pub use crate::prustpro::{run_program, PROGRAM_NAMES};
@@ -116,8 +116,8 @@ fn push_tolerance_table(inp: &mut String, tolerance: f64, table: &[(f64, f64)]) 
     inp.push('\n');
 }
 
-fn take_tape_out(out: PreproOutput, program: &str, filename: &str) -> Result<PreproTapeOutput, PreproError> {
-    let bytes = out.files.get(filename).cloned().unwrap_or_default();
+fn take_tape_out(mut out: PreproOutput, program: &str, filename: &str) -> Result<PreproTapeOutput, PreproError> {
+    let bytes = out.files.remove(filename).unwrap_or_default();
     if bytes.is_empty() {
         return Err(PreproError {
             program: program.to_string(),
@@ -148,7 +148,7 @@ fn opt_nonempty_tape(out: &PreproOutput, filename: &str) -> Option<Tape> {
 /// Convert ENDF data to standard FORTRAN/C/C++ number format (`ENDF2C`).
 pub fn endf2c(endf: &Tape) -> Result<PreproTapeOutput, PreproError> {
     let data = tape_text_bytes(endf, "endf2c")?;
-    let out = run_program("endf2c", &[("ENDFB.IN".into(), data)])?;
+    let out = run_program_owned("endf2c", vec![("ENDFB.IN".into(), data)])?;
     take_tape_out(out, "endf2c", "ENDFB.OUT")
 }
 
@@ -156,7 +156,7 @@ pub fn endf2c(endf: &Tape) -> Result<PreproTapeOutput, PreproError> {
 pub fn activate(endf: &Tape) -> Result<PreproTapeOutput, PreproError> {
     let data = tape_text_bytes(endf, "activate")?;
     let inp = b"ENDFB.IN\nENDFB.OUT\n".to_vec();
-    let out = run_program("activate", &[("ACTIVATE.INP".into(), inp), ("ENDFB.IN".into(), data)])?;
+    let out = run_program_owned("activate", vec![("ACTIVATE.INP".into(), inp), ("ENDFB.IN".into(), data)])?;
     take_tape_out(out, "activate", "ENDFB.OUT")
 }
 
@@ -164,7 +164,7 @@ pub fn activate(endf: &Tape) -> Result<PreproTapeOutput, PreproError> {
 pub fn dictin(endf: &Tape) -> Result<PreproTapeOutput, PreproError> {
     let data = tape_text_bytes(endf, "dictin")?;
     let inp = b"ENDFB.IN\nENDFB.OUT\n".to_vec();
-    let out = run_program("dictin", &[("DICTIN.INP".into(), inp), ("ENDFB.IN".into(), data)])?;
+    let out = run_program_owned("dictin", vec![("DICTIN.INP".into(), inp), ("ENDFB.IN".into(), data)])?;
     take_tape_out(out, "dictin", "ENDFB.OUT")
 }
 
@@ -232,9 +232,9 @@ pub fn linear(endf: &Tape, opts: &LinearOpts) -> Result<PreproTapeOutput, Prepro
     }
     push_tolerance_table(&mut inp, opts.tolerance, &opts.tolerance_table);
 
-    let out = run_program(
+    let out = run_program_owned(
         "linear",
-        &[("LINEAR.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
+        vec![("LINEAR.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
     )?;
     take_tape_out(out, "linear", "ENDFB.OUT")
 }
@@ -306,9 +306,9 @@ pub fn recent(endf: &Tape, opts: &RecentOpts) -> Result<PreproTapeOutput, Prepro
     }
     push_tolerance_table(&mut inp, opts.tolerance, &opts.tolerance_table);
 
-    let out = run_program(
+    let out = run_program_owned(
         "recent",
-        &[("RECENT.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
+        vec![("RECENT.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
     )?;
     take_tape_out(out, "recent", "ENDFB.OUT")
 }
@@ -379,9 +379,9 @@ pub fn sigma1(endf: &Tape, opts: &Sigma1Opts) -> Result<PreproTapeOutput, Prepro
     }
     push_tolerance_table(&mut inp, opts.tolerance, &opts.tolerance_table);
 
-    let out = run_program(
+    let out = run_program_owned(
         "sigma1",
-        &[("SIGMA1.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
+        vec![("SIGMA1.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
     )?;
     take_tape_out(out, "sigma1", "ENDFB.OUT")
 }
@@ -434,9 +434,9 @@ pub fn legend(endf: &Tape, opts: &LegendOpts) -> Result<PreproTapeOutput, Prepro
     ));
     inp.push_str("ENDFB.IN\nENDFB.OUT\n\n");
 
-    let out = run_program(
+    let out = run_program_owned(
         "legend",
-        &[("LEGEND.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
+        vec![("LEGEND.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
     )?;
     take_tape_out(out, "legend", "ENDFB.OUT")
 }
@@ -544,9 +544,9 @@ pub fn fixup(endf: &Tape, opts: &FixupOpts) -> Result<PreproTapeOutput, PreproEr
         }
     };
     let data = tape_text_bytes(endf, "fixup")?;
-    let out = run_program(
+    let out = run_program_owned(
         "fixup",
-        &[("FIXUP.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
+        vec![("FIXUP.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
     )?;
     take_tape_out(out, "fixup", "ENDFB.OUT")
 }
@@ -610,9 +610,9 @@ pub fn spectra(endf: &Tape, opts: &SpectraOpts) -> Result<PreproTapeOutput, Prep
     }
     push_tolerance_table(&mut inp, opts.tolerance, &opts.tolerance_table);
 
-    let out = run_program(
+    let out = run_program_owned(
         "spectra",
-        &[("SPECTRA.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
+        vec![("SPECTRA.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
     )?;
     take_tape_out(out, "spectra", "ENDFB.OUT")
 }
@@ -636,9 +636,9 @@ pub fn sixpak(endf: &Tape, opts: &SixpakOpts) -> Result<SixpakOutput, PreproErro
     }
     inp.push('\n');
 
-    let out = run_program(
+    let out = run_program_owned(
         "sixpak",
-        &[("SIXPAK.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
+        vec![("SIXPAK.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
     )?;
     Ok(SixpakOutput {
         mf3: opt_nonempty_tape(&out, "ENDFB.MF3"),
@@ -798,9 +798,9 @@ pub fn groupie(endf: &Tape, opts: &GroupieOpts) -> Result<GroupieOutput, PreproE
         }
     };
     let data = tape_text_bytes(endf, "groupie")?;
-    let out = run_program(
+    let out = run_program_owned(
         "groupie",
-        &[("GROUPIE.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
+        vec![("GROUPIE.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
     )?;
     let tape_bytes = out.files.get("ENDFB.OUT").cloned().unwrap_or_default();
     let plottab = out.files.get("PLOTTAB.CUR").filter(|b| !b.is_empty()).cloned();
@@ -915,9 +915,9 @@ pub fn virgin(endf: &Tape, opts: &VirginOpts) -> Result<VirginOutput, PreproErro
             s
         }
     };
-    let out = run_program(
+    let out = run_program_owned(
         "virgin",
-        &[("VIRGIN.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
+        vec![("VIRGIN.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
     )?;
     let plottab = out.files.get("PLOTTAB.CUR").filter(|b| !b.is_empty()).cloned();
     Ok(VirginOutput { plottab, listing: out.listing, terminal: out.terminal })
@@ -992,7 +992,7 @@ pub fn merger(tapes: &[&Tape], opts: &MergerOpts) -> Result<PreproTapeOutput, Pr
     inp.push('\n');
     files.push(("MERGER.INP".into(), inp.into_bytes()));
 
-    let out = run_program("merger", &files)?;
+    let out = run_program_owned("merger", files)?;
     take_tape_out(out, "merger", "ENDFB.OUT")
 }
 
@@ -1058,9 +1058,9 @@ pub fn mixer(endf: &Tape, opts: &MixerOpts) -> Result<PreproTapeOutput, PreproEr
     }
     inp.push('\n');
 
-    let out = run_program(
+    let out = run_program_owned(
         "mixer",
-        &[("MIXER.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
+        vec![("MIXER.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
     )?;
     take_tape_out(out, "mixer", "ENDFB.OUT")
 }

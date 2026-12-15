@@ -511,3 +511,36 @@ fn remaining_wrapped_modules_byte_identical_to_prustpro_cli() {
     );
 }
 
+#[test]
+fn resonant_nuclide_sigma1_byte_identical_to_cli() {
+    let sn119_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("examples")
+        .join("endf")
+        .join("n-050_Sn_119-ENDF8.0.endf");
+    let sn119 = Tape::from_file(sn119_path, Mode::Text).expect("read Sn-119 ENDF");
+    let lin = prepro::linear(&sn119, &prepro::LinearOpts::default()).expect("linear Sn-119");
+    let rec = prepro::recent(&lin.tape, &prepro::RecentOpts::default()).expect("recent Sn-119");
+    let rec_bytes = rec.tape.to_bytes();
+
+    let sig_inp = concat!(
+        "          0          0 293.600000 1.00000-30          1          0\n",
+        "ENDFB.IN\n",
+        "ENDFB.OUT\n",
+        "\n",
+        " 0.0        0.00100000\n",
+        "\n",
+    );
+    let t0 = std::time::Instant::now();
+    let sig_api = prepro::sigma1(&rec.tape, &prepro::Sigma1Opts { temperature: 293.6, ..Default::default() })
+        .expect("sigma1 api Sn-119");
+    let api_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+    let t1 = std::time::Instant::now();
+    let sig_cli = run_cli("sigma1", &[("SIGMA1.INP", sig_inp.as_bytes()), ("ENDFB.IN", &rec_bytes)]);
+    let cli_ms = t1.elapsed().as_secs_f64() * 1000.0;
+
+    eprintln!("Sn-119 SIGMA1 wall-clock: api={:.1}ms cli={:.1}ms", api_ms, cli_ms);
+    assert_eq!(sig_api.tape.to_bytes(), sig_cli, "Sn-119 SIGMA1 differs from CLI");
+}
+
+

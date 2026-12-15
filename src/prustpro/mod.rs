@@ -160,20 +160,21 @@ pub(crate) fn format_en11(x: f64) -> String {
 ///
 /// Safe to call concurrently from multiple threads.
 pub fn run_program(name: &str, files: &[(String, Vec<u8>)]) -> Result<PreproOutput, PreproError> {
+    run_program_owned(name, files.to_vec())
+}
+
+/// Same as [`run_program`], taking ownership of the input buffers to avoid cloning them.
+pub(crate) fn run_program_owned(name: &str, files: Vec<(String, Vec<u8>)>) -> Result<PreproOutput, PreproError> {
     let Some((canonical, prog)) = find(name) else {
-        return Err(PreproError {
-            program: name.to_string(),
-            message: format!("unknown PREPRO program {:?}", name),
-            exit_code: 1,
-            listing: Vec::new(),
-            terminal: Vec::new(),
-            files: BTreeMap::new(),
-        });
+        return Err(PreproError::invalid_input(
+            name,
+            format!("unknown PREPRO program {:?}", name),
+        ));
     };
 
     let mut map = HashMap::with_capacity(files.len() + 4);
     for (k, v) in files {
-        map.insert(k.clone(), v.clone());
+        map.insert(k, std::sync::Arc::new(v));
     }
     let ctx = fio::MemContext {
         program: format!("{}.f", canonical),
@@ -188,7 +189,8 @@ pub fn run_program(name: &str, files: &[(String, Vec<u8>)]) -> Result<PreproOutp
     let mut out_files = BTreeMap::new();
     for k in ctx.written {
         if let Some(v) = ctx.files.remove(&k) {
-            out_files.insert(k, v);
+            let bytes = std::sync::Arc::try_unwrap(v).unwrap_or_else(|arc| (*arc).clone());
+            out_files.insert(k, bytes);
         }
     }
     let lst_name = format!("{}.LST", canonical.to_ascii_uppercase());
