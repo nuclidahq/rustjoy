@@ -108,6 +108,20 @@ pub struct PreproError {
     pub files: BTreeMap<String, Vec<u8>>,
 }
 
+impl PreproError {
+    /// Construct a validation or pre-flight error with no listing/terminal output.
+    pub(crate) fn invalid_input(program: &str, message: impl Into<String>) -> Self {
+        PreproError {
+            program: program.to_string(),
+            message: message.into(),
+            exit_code: 1,
+            listing: Vec::new(),
+            terminal: Vec::new(),
+            files: BTreeMap::new(),
+        }
+    }
+}
+
 impl fmt::Display for PreproError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "prepro {} failed: {}", self.program, self.message)

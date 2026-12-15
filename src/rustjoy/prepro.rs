@@ -70,17 +70,22 @@ fn tape_text_bytes(tape: &Tape, program: &str) -> Result<Vec<u8>, PreproError> {
     match tape.mode {
         Mode::Text => Ok(tape.to_bytes()),
         Mode::Binary => {
-            let txt = api::to_text(tape, &Options { threads: 1 }).map_err(|e| PreproError {
-                program: program.to_string(),
-                message: format!("failed to convert binary tape to text ENDF: {}", e),
-                exit_code: 1,
-                listing: Vec::new(),
-                terminal: Vec::new(),
-                files: Default::default(),
+            let txt = api::to_text(tape, &Options { threads: 1 }).map_err(|e| {
+                PreproError::invalid_input(program, format!("failed to convert binary tape to text ENDF: {}", e))
             })?;
             Ok(txt.tape.to_bytes())
         }
     }
+}
+
+/// Sanitize a single-line fixed-width PREPRO input card field: replace control
+/// line breaks (`\r`, `\n`) with spaces and truncate safely on UTF-8 character
+/// boundaries to at most `max_chars` characters.
+fn sanitize_card_line(s: &str, max_chars: usize) -> String {
+    s.chars()
+        .map(|c| if c == '\n' || c == '\r' { ' ' } else { c })
+        .take(max_chars)
+        .collect()
 }
 
 /// Format an integer into an 11-column right-aligned field (`I11`).
@@ -499,30 +504,21 @@ impl Default for FixupOpts {
 
 /// Test and correct ENDF/B data (`FIXUP`).
 pub fn fixup(endf: &Tape, opts: &FixupOpts) -> Result<PreproTapeOutput, PreproError> {
-    if !(0..=2).contains(&opts.delete_mode) {
-        return Err(PreproError {
-            program: "fixup".into(),
-            message: format!("fixup delete_mode must be 0, 1, or 2, not {}", opts.delete_mode),
-            exit_code: 1,
-            listing: Vec::new(),
-            terminal: Vec::new(),
-            files: Default::default(),
-        });
-    }
-    if !(1..=2).contains(&opts.reconstruct_mode) {
-        return Err(PreproError {
-            program: "fixup".into(),
-            message: format!("fixup reconstruct_mode must be 1 or 2, not {}", opts.reconstruct_mode),
-            exit_code: 1,
-            listing: Vec::new(),
-            terminal: Vec::new(),
-            files: Default::default(),
-        });
-    }
-    let data = tape_text_bytes(endf, "fixup")?;
     let inp = match &opts.raw_input {
         Some(raw) => raw.clone(),
         None => {
+            if !(0..=2).contains(&opts.delete_mode) {
+                return Err(PreproError::invalid_input(
+                    "fixup",
+                    format!("fixup delete_mode must be 0, 1, or 2, not {}", opts.delete_mode),
+                ));
+            }
+            if !(1..=2).contains(&opts.reconstruct_mode) {
+                return Err(PreproError::invalid_input(
+                    "fixup",
+                    format!("fixup reconstruct_mode must be 1 or 2, not {}", opts.reconstruct_mode),
+                ));
+            }
             let mut s = format!(
                 "100{}{}{}{}{}{}{}{}{}{}{}\nENDFB.IN\nENDFB.OUT\n",
                 opts.delete_mode,
@@ -539,7 +535,7 @@ pub fn fixup(endf: &Tape, opts: &FixupOpts) -> Result<PreproTapeOutput, PreproEr
             );
             if opts.delete_mode == 1 || opts.reconstruct_mode == 1 {
                 for r in &opts.rules {
-                    s.push_str(r);
+                    s.push_str(&sanitize_card_line(r, 80));
                     s.push('\n');
                 }
                 s.push('\n');
@@ -547,6 +543,7 @@ pub fn fixup(endf: &Tape, opts: &FixupOpts) -> Result<PreproTapeOutput, PreproEr
             s
         }
     };
+    let data = tape_text_bytes(endf, "fixup")?;
     let out = run_program(
         "fixup",
         &[("FIXUP.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
@@ -722,32 +719,33 @@ impl Default for GroupieOpts {
 /// Compute multi-group averages, self-shielded cross sections and multi-band
 /// parameters (`GROUPIE`).
 pub fn groupie(endf: &Tape, opts: &GroupieOpts) -> Result<GroupieOutput, PreproError> {
-    if !opts.group_bounds.is_empty() {
-        if opts.group_bounds.len() < 2 {
-            return Err(PreproError {
-                program: "groupie".into(),
-                message: "groupie group_bounds requires at least 2 energy boundaries".into(),
-                exit_code: 1,
-                listing: Vec::new(),
-                terminal: Vec::new(),
-                files: Default::default(),
-            });
-        }
-        if opts.group_bounds.windows(2).any(|w| !(w[0].is_finite() && w[1].is_finite() && w[0] < w[1])) {
-            return Err(PreproError {
-                program: "groupie".into(),
-                message: "groupie group_bounds must be finite and strictly increasing".into(),
-                exit_code: 1,
-                listing: Vec::new(),
-                terminal: Vec::new(),
-                files: Default::default(),
-            });
-        }
-    }
-    let data = tape_text_bytes(endf, "groupie")?;
     let inp = match &opts.raw_input {
         Some(raw) => raw.clone(),
         None => {
+            if !opts.group_bounds.is_empty() {
+                if opts.group_bounds.len() < 2 {
+                    return Err(PreproError::invalid_input(
+                        "groupie",
+                        "groupie group_bounds requires at least 2 energy boundaries",
+                    ));
+                }
+                if opts.group_bounds.len() - 1 > 20_000 {
+                    return Err(PreproError::invalid_input(
+                        "groupie",
+                        format!("groupie supports at most 20000 groups, got {}", opts.group_bounds.len() - 1),
+                    ));
+                }
+                if opts
+                    .group_bounds
+                    .windows(2)
+                    .any(|w| !(w[0].is_finite() && w[1].is_finite() && w[0] < w[1]))
+                {
+                    return Err(PreproError::invalid_input(
+                        "groupie",
+                        "groupie group_bounds must be finite and strictly increasing",
+                    ));
+                }
+            }
             let mgroup = if opts.group_bounds.is_empty() {
                 opts.group_structure
             } else {
@@ -778,11 +776,7 @@ pub fn groupie(endf: &Tape, opts: &GroupieOpts) -> Result<GroupieOutput, PreproE
                     i11(opts.output_options[4]),
                     f11(opts.maxwellian_temp),
                 ));
-                let mut libid = opts.library_id.clone();
-                if libid.len() > 72 {
-                    libid.truncate(72);
-                }
-                s.push_str(&libid);
+                s.push_str(&sanitize_card_line(&opts.library_id, 72));
                 s.push('\n');
                 if opts.ranges.is_empty() {
                     s.push('\n');
@@ -803,6 +797,7 @@ pub fn groupie(endf: &Tape, opts: &GroupieOpts) -> Result<GroupieOutput, PreproE
             s
         }
     };
+    let data = tape_text_bytes(endf, "groupie")?;
     let out = run_program(
         "groupie",
         &[("GROUPIE.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
@@ -885,8 +880,8 @@ pub fn virgin(endf: &Tape, opts: &VirginOpts) -> Result<VirginOutput, PreproErro
         None => {
             let mut s = String::new();
             s.push_str("ENDFB.IN\n");
-            s.push_str(&format!("{:<72}\n", opts.title[0]));
-            s.push_str(&format!("{:<72}\n", opts.title[1]));
+            s.push_str(&format!("{:<72}\n", sanitize_card_line(&opts.title[0], 72)));
+            s.push_str(&format!("{:<72}\n", sanitize_card_line(&opts.title[1], 72)));
             let za_r = if opts.za_reaction == 0 { opts.za_total } else { opts.za_reaction };
             s.push_str(&format!(
                 "{:>6}{:>5}{}{:>6}{:>5}{}{:>6}{:>5}{:>5} {}{}{}{}\n",
@@ -961,32 +956,27 @@ impl Default for MergerOpts {
 /// Merge ENDF/B data from one or more tapes into one tape in MAT/MF/MT order (`MERGER`).
 pub fn merger(tapes: &[&Tape], opts: &MergerOpts) -> Result<PreproTapeOutput, PreproError> {
     if tapes.is_empty() || (tapes.len() == 1 && opts.requests.is_empty()) {
-        return Err(PreproError {
-            program: "merger".into(),
-            message: "merger requires at least 2 input tapes (or 1 tape with request ranges)".into(),
-            exit_code: 1,
-            listing: Vec::new(),
-            terminal: Vec::new(),
-            files: Default::default(),
-        });
+        return Err(PreproError::invalid_input(
+            "merger",
+            "merger requires at least 2 input tapes (or 1 tape with request ranges)",
+        ));
+    }
+    if tapes.len() > 1000 {
+        return Err(PreproError::invalid_input(
+            "merger",
+            format!("merger allows at most 1000 input tapes, got {}", tapes.len()),
+        ));
     }
     if opts.requests.len() > 100 {
-        return Err(PreproError {
-            program: "merger".into(),
-            message: format!("merger allows at most 100 request ranges, got {}", opts.requests.len()),
-            exit_code: 1,
-            listing: Vec::new(),
-            terminal: Vec::new(),
-            files: Default::default(),
-        });
+        return Err(PreproError::invalid_input(
+            "merger",
+            format!("merger allows at most 100 request ranges, got {}", opts.requests.len()),
+        ));
     }
     let mut files = Vec::with_capacity(tapes.len() + 1);
     let mut inp = String::new();
     inp.push_str("ENDFB.OUT\n");
-    let mut lbl = opts.label.clone();
-    if lbl.len() > 66 {
-        lbl.truncate(66);
-    }
+    let lbl = sanitize_card_line(&opts.label, 66);
     inp.push_str(&format!("{:<66}{:>4}{:>2}\n", lbl, opts.tape_number, i32::from(opts.by_za)));
     for (idx, t) in tapes.iter().enumerate() {
         let fname = format!("ENDFB.IN{}", idx + 1);
@@ -1045,19 +1035,15 @@ impl Default for MixerOpts {
 /// Mix cross sections of up to 10 materials from a tape into one composite material (`MIXER`).
 pub fn mixer(endf: &Tape, opts: &MixerOpts) -> Result<PreproTapeOutput, PreproError> {
     if opts.components.is_empty() || opts.components.len() > 10 {
-        return Err(PreproError {
-            program: "mixer".into(),
-            message: "mixer requires between 1 and 10 components".into(),
-            exit_code: 1,
-            listing: Vec::new(),
-            terminal: Vec::new(),
-            files: Default::default(),
-        });
+        return Err(PreproError::invalid_input(
+            "mixer",
+            "mixer requires between 1 and 10 components",
+        ));
     }
     let data = tape_text_bytes(endf, "mixer")?;
     let mut inp = String::new();
-    inp.push_str(&format!("{:<68}\n", opts.title[0]));
-    inp.push_str(&format!("{:<68}\n", opts.title[1]));
+    inp.push_str(&format!("{:<68}\n", sanitize_card_line(&opts.title[0], 68)));
+    inp.push_str(&format!("{:<68}\n", sanitize_card_line(&opts.title[1], 68)));
     inp.push_str("ENDFB.IN\nENDFB.OUT\n");
     inp.push_str(&format!(
         "{:>11}{:>6}{:>2}{:>3}{:>11}\n",

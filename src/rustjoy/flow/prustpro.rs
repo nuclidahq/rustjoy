@@ -83,6 +83,22 @@ fn temperature_ok(t: f64) -> Valid {
     }
 }
 
+fn non_negative_ok(x: f64, what: &str) -> Valid {
+    if x.is_finite() && x >= 0.0 {
+        Ok(())
+    } else {
+        Err(format!("{} must be non-negative, not {}", what, x))
+    }
+}
+
+fn tolerance_table_ok(table: &[(f64, f64)]) -> Valid {
+    for &(e, tol) in table {
+        non_negative_ok(e, "energy in tolerance_table")?;
+        tolerance_ok(tol, "tolerance_table tolerance")?;
+    }
+    Ok(())
+}
+
 fn next_pointwise(from: &Pointwise, tape: Tape, rec: Record) -> Applied<Pointwise> {
     Ok(Pointwise {
         p: Processed::after(&from.p, tape, rec, Vec::new(), "pointwise")?,
@@ -244,16 +260,8 @@ impl Process for Linear {
     }
     fn validate(&self) -> Valid {
         tolerance_ok(self.tolerance, "tolerance")?;
-        if !self.minimum_cross_section.is_finite() || self.minimum_cross_section < 0.0 {
-            return Err(format!("minimum_cross_section must be non-negative, not {}", self.minimum_cross_section));
-        }
-        for &(e, tol) in &self.tolerance_table {
-            if !e.is_finite() || e < 0.0 {
-                return Err(format!("energy in tolerance_table must be non-negative, not {}", e));
-            }
-            tolerance_ok(tol, "tolerance_table tolerance")?;
-        }
-        Ok(())
+        non_negative_ok(self.minimum_cross_section, "minimum_cross_section")?;
+        tolerance_table_ok(&self.tolerance_table)
     }
     fn check_state(&self, state: &mut State) -> Check {
         state.has_evaluation = true;
@@ -329,19 +337,11 @@ impl Process for Recent {
     }
     fn validate(&self) -> Valid {
         tolerance_ok(self.tolerance, "tolerance")?;
-        if !self.minimum_cross_section.is_finite() || self.minimum_cross_section < 0.0 {
-            return Err(format!("minimum_cross_section must be non-negative, not {}", self.minimum_cross_section));
-        }
+        non_negative_ok(self.minimum_cross_section, "minimum_cross_section")?;
         if !(0..=1).contains(&self.edit_mode) {
             return Err(format!("edit_mode must be 0 or 1, not {}", self.edit_mode));
         }
-        for &(e, tol) in &self.tolerance_table {
-            if !e.is_finite() || e < 0.0 {
-                return Err(format!("energy in tolerance_table must be non-negative, not {}", e));
-            }
-            tolerance_ok(tol, "tolerance_table tolerance")?;
-        }
-        Ok(())
+        tolerance_table_ok(&self.tolerance_table)
     }
     fn check_state(&self, state: &mut State) -> Check {
         state.temperatures = vec![0.0];
@@ -420,16 +420,8 @@ impl Process for Sigma1 {
     fn validate(&self) -> Valid {
         temperature_ok(self.temperature)?;
         tolerance_ok(self.tolerance, "tolerance")?;
-        if !self.minimum_cross_section.is_finite() || self.minimum_cross_section < 0.0 {
-            return Err(format!("minimum_cross_section must be non-negative, not {}", self.minimum_cross_section));
-        }
-        for &(e, tol) in &self.tolerance_table {
-            if !e.is_finite() || e < 0.0 {
-                return Err(format!("energy in tolerance_table must be non-negative, not {}", e));
-            }
-            tolerance_ok(tol, "tolerance_table tolerance")?;
-        }
-        Ok(())
+        non_negative_ok(self.minimum_cross_section, "minimum_cross_section")?;
+        tolerance_table_ok(&self.tolerance_table)
     }
     fn check_state(&self, state: &mut State) -> Check {
         if state.temperatures.len() != 1 {
@@ -709,10 +701,8 @@ impl Process for Spectra {
     }
     fn validate(&self) -> Valid {
         tolerance_ok(self.tolerance, "tolerance")?;
-        if !self.min_spectrum.is_finite() || self.min_spectrum < 0.0 {
-            return Err(format!("min_spectrum must be non-negative, not {}", self.min_spectrum));
-        }
-        Ok(())
+        non_negative_ok(self.min_spectrum, "min_spectrum")?;
+        tolerance_table_ok(&self.tolerance_table)
     }
     fn check_state(&self, _state: &mut State) -> Check {
         Ok(Vec::new())
@@ -804,9 +794,16 @@ impl Process for Groupie {
         if !(-2..=0).contains(&self.weight_spectrum) {
             return Err(format!("weight_spectrum must be -2, -1, or 0, not {}", self.weight_spectrum));
         }
+        if !(0..=1).contains(&self.sigma0_option) {
+            return Err(format!("sigma0_option must be 0 or 1, not {}", self.sigma0_option));
+        }
+        non_negative_ok(self.maxwellian_temp, "maxwellian_temp")?;
         if !self.group_bounds.is_empty() {
             if self.group_bounds.len() < 2 {
                 return Err("group_bounds requires at least 2 energy boundaries".into());
+            }
+            if self.group_bounds.len() - 1 > 20_000 {
+                return Err(format!("group_bounds supports at most 20000 groups, got {}", self.group_bounds.len() - 1));
             }
             if self.group_bounds.windows(2).any(|w| !(w[0].is_finite() && w[1].is_finite() && w[0] < w[1])) {
                 return Err("group_bounds must be finite and strictly increasing".into());
@@ -896,6 +893,9 @@ impl Process for Virgin {
         }
         if self.thicknesses.iter().any(|&t| !t.is_finite() || t <= 0.0) {
             return Err("Virgin thicknesses must be positive".into());
+        }
+        if !self.density_total.is_finite() || !self.density_reaction.is_finite() {
+            return Err("Virgin densities must be finite".into());
         }
         temperature_ok(self.temperature)?;
         Ok(())
@@ -1089,7 +1089,13 @@ impl SixpakResult {
 
 /// Translate MF=6 double-differential data into MF=3, 4, 5, 9, 12, 14, 15 (`SIXPAK`).
 pub fn sixpak(data: &Pointwise) -> Result<SixpakResult> {
-    let out = prepro::sixpak(data.tape(), &SixpakOpts::default()).map_err(|e| FlowError::Prepro {
+    sixpak_with(data, &[])
+}
+
+/// Translate MF=6 double-differential data with optional `(mat_min, mt_min, mat_max, mt_max)` ranges (`SIXPAK`).
+pub fn sixpak_with(data: &Pointwise, ranges: &[(i32, i32, i32, i32)]) -> Result<SixpakResult> {
+    let opts = SixpakOpts { ranges: ranges.to_vec() };
+    let out = prepro::sixpak(data.tape(), &opts).map_err(|e| FlowError::Prepro {
         position: 1,
         step: "Sixpak".into(),
         error: Box::new(e),

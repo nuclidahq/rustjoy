@@ -1641,9 +1641,14 @@ fn prepro_mix(
 }
 
 #[pyfunction]
-fn sixpak<'py>(py: Python<'py>, data: &Bound<'py, PyPointwise>) -> PyResult<Bound<'py, PyDict>> {
+#[pyo3(signature = (data, *, ranges=Vec::new()))]
+fn sixpak<'py>(
+    py: Python<'py>,
+    data: &Bound<'py, PyPointwise>,
+    ranges: Vec<(i32, i32, i32, i32)>,
+) -> PyResult<Bound<'py, PyDict>> {
     let pw = data.get().0.clone();
-    let out = py.detach(move || flow::prustpro::sixpak(&pw)).py(py)?;
+    let out = py.detach(move || flow::prustpro::sixpak_with(&pw, &ranges)).py(py)?;
     let d = PyDict::new(py);
     let set = |key: &str, opt: Option<njoy::tape::Tape>| -> PyResult<()> {
         match opt {

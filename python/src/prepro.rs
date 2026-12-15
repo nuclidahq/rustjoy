@@ -1,4 +1,4 @@
-//! Python bindings of `rustjoy::prepro` (exposed as `rustjoy.prepro`).
+//! Python bindings of `rustjoy::prepro` (exposed as `rustjoy.prustpro`).
 //!
 //! Each function runs without the GIL (`py.detach`) and returns new `Tape`
 //! objects (or dicts of tapes/bytes) without modifying its inputs.

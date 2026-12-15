@@ -305,7 +305,7 @@ def sixpak(
     """
     if isinstance(data, Tape):
         return _core.prepro_sixpak(data, ranges=list(ranges))
-    return _core.sixpak(data)
+    return _core.sixpak(data, ranges=list(ranges))
 
 
 def linearize_mf9(
