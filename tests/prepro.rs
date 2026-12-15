@@ -161,8 +161,13 @@ fn prepro_merge_and_error_handling() {
 }
 
 /// Run the `prustpro` CLI binary in a fresh temporary directory with the given
-/// input files and return the bytes of `ENDFB.OUT`.
-fn run_cli(program: &str, files: &[(&str, &[u8])]) -> Vec<u8> {
+/// input files and return the bytes of each requested output file that exists.
+fn run_cli_files(
+    program: &str,
+    files: &[(&str, &[u8])],
+    outputs: &[&str],
+) -> std::collections::BTreeMap<String, Vec<u8>> {
+    use std::collections::BTreeMap;
     use std::process::Command;
     use std::sync::atomic::{AtomicUsize, Ordering};
     static COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -180,9 +185,24 @@ fn run_cli(program: &str, files: &[(&str, &[u8])]) -> Vec<u8> {
         .status()
         .expect("run prustpro CLI");
     assert!(status.success(), "prustpro {} exited with {:?}", program, status);
-    let out = std::fs::read(dir.join("ENDFB.OUT")).expect("read ENDFB.OUT");
+    let mut map = BTreeMap::new();
+    for &name in outputs {
+        if let Ok(bytes) = std::fs::read(dir.join(name)) {
+            if !bytes.is_empty() {
+                map.insert(name.to_string(), bytes);
+            }
+        }
+    }
     let _ = std::fs::remove_dir_all(&dir);
-    out
+    map
+}
+
+/// Run the `prustpro` CLI binary in a fresh temporary directory with the given
+/// input files and return the bytes of `ENDFB.OUT`.
+fn run_cli(program: &str, files: &[(&str, &[u8])]) -> Vec<u8> {
+    run_cli_files(program, files, &["ENDFB.OUT"])
+        .remove("ENDFB.OUT")
+        .expect("read ENDFB.OUT")
 }
 
 #[test]
@@ -354,3 +374,140 @@ fn nis_decks_byte_identical_to_prustpro_cli() {
     .expect("groupie api");
     assert_eq!(grp_api.tape.to_bytes(), grp_cli, "GROUPIE with custom group_bounds differs from CLI");
 }
+
+#[test]
+fn remaining_wrapped_modules_byte_identical_to_prustpro_cli() {
+    let h2 = example_tape("h2-reconr");
+    let h2_bytes = h2.to_bytes();
+
+    // Prepare linearized + broadened H-2 tape for downstream modules
+    let lin = prepro::linear(&h2, &prepro::LinearOpts::default()).expect("linear");
+    let sig = prepro::sigma1(&lin.tape, &prepro::Sigma1Opts::default()).expect("sigma1");
+    let sig_bytes = sig.tape.to_bytes();
+
+    // 1. ENDF2C
+    let e2c_cli = run_cli("endf2c", &[("ENDFB.IN", &h2_bytes)]);
+    let e2c_api = prepro::endf2c(&h2).expect("endf2c api");
+    assert_eq!(e2c_api.tape.to_bytes(), e2c_cli, "ENDF2C output differs from CLI");
+
+    // 2. ACTIVATE (H-2 has MF=3 and MF=9)
+    let act_inp = "ENDFB.IN\nENDFB.OUT\n";
+    let act_cli = run_cli("activate", &[("ACTIVATE.INP", act_inp.as_bytes()), ("ENDFB.IN", &sig_bytes)]);
+    let act_api = prepro::activate(&sig.tape).expect("activate api");
+    assert_eq!(act_api.tape.to_bytes(), act_cli, "ACTIVATE output differs from CLI");
+
+    // 3. SIXPAK (H-2 has MF=6/MT=16)
+    let six_inp = "ENDFB.IN\n\n";
+    let six_names = ["ENDFB.MF3", "ENDFB.MF4", "ENDFB.MF5", "ENDFB.MF9", "ENDFB.M12", "ENDFB.M14", "ENDFB.M15"];
+    let six_cli = run_cli_files(
+        "sixpak",
+        &[("SIXPAK.INP", six_inp.as_bytes()), ("ENDFB.IN", &sig_bytes)],
+        &six_names,
+    );
+    let six_api = prepro::sixpak(&sig.tape, &prepro::SixpakOpts::default()).expect("sixpak api");
+    let six_api_pairs = [
+        ("ENDFB.MF3", &six_api.mf3),
+        ("ENDFB.MF4", &six_api.mf4),
+        ("ENDFB.MF5", &six_api.mf5),
+        ("ENDFB.MF9", &six_api.mf9),
+        ("ENDFB.M12", &six_api.mf12),
+        ("ENDFB.M14", &six_api.mf14),
+        ("ENDFB.M15", &six_api.mf15),
+    ];
+    for (fname, opt_tape) in six_api_pairs {
+        assert_eq!(
+            opt_tape.as_ref().map(|t| t.to_bytes()),
+            six_cli.get(fname).cloned(),
+            "SIXPAK {} differs from CLI",
+            fname
+        );
+    }
+
+    // 4. LEGEND (H-2 has MF=4/MT=2)
+    let leg_inp = concat!(
+        " 0.00100000          0          1          1          0          0\n",
+        "ENDFB.IN\n",
+        "ENDFB.OUT\n",
+        "\n",
+    );
+    let leg_cli = run_cli("legend", &[("LEGEND.INP", leg_inp.as_bytes()), ("ENDFB.IN", &sig_bytes)]);
+    let leg_api = prepro::legend(&sig.tape, &prepro::LegendOpts::default()).expect("legend api");
+    assert_eq!(leg_api.tape.to_bytes(), leg_cli, "LEGEND output differs from CLI");
+
+    // 5. SPECTRA
+    let spc_inp = concat!(
+        "          0          0 0.0                 1\n",
+        "ENDFB.IN\n",
+        "ENDFB.OUT\n",
+        "\n",
+        " 0.0        0.00100000\n",
+        "\n",
+    );
+    let spc_cli = run_cli("spectra", &[("SPECTRA.INP", spc_inp.as_bytes()), ("ENDFB.IN", &sig_bytes)]);
+    let spc_api = prepro::spectra(&sig.tape, &prepro::SpectraOpts::default()).expect("spectra api");
+    assert_eq!(spc_api.tape.to_bytes(), spc_cli, "SPECTRA output differs from CLI");
+
+    // 6. MIXER
+    let mix_inp = concat!(
+        "MIXER composite material                                            \n",
+        "                                                                    \n",
+        "ENDFB.IN\n",
+        "ENDFB.OUT\n",
+        "          1     1 3  1          1\n",
+        "       1002          1 1.00000000\n",
+        "\n",
+    );
+    let mix_cli = run_cli("mixer", &[("MIXER.INP", mix_inp.as_bytes()), ("ENDFB.IN", &sig_bytes)]);
+    let mix_api = prepro::mixer(
+        &sig.tape,
+        &prepro::MixerOpts {
+            components: vec![(1002, 1, 1.0)],
+            ..Default::default()
+        },
+    )
+    .expect("mixer api");
+    assert_eq!(mix_api.tape.to_bytes(), mix_cli, "MIXER output differs from CLI");
+
+    // 7. VIRGIN (compare PLOTTAB.CUR byte-for-byte and VIRGIN.LST excluding timing lines)
+    let vir_inp = concat!(
+        "ENDFB.IN\n",
+        "VIRGIN calculation                                                      \n",
+        "                                                                        \n",
+        "  1002    1 1.00000000  1002    0 1.00000000     2  -10   -1 1100\n",
+        " 293.600000 1.00000000 1.00000000          0\n",
+        " 1.00000000 2.00000000\n",
+    );
+    let vir_cli = run_cli_files(
+        "virgin",
+        &[("VIRGIN.INP", vir_inp.as_bytes()), ("ENDFB.IN", &sig_bytes)],
+        &["PLOTTAB.CUR", "VIRGIN.LST"],
+    );
+    let vir_api = prepro::virgin(
+        &sig.tape,
+        &prepro::VirginOpts {
+            za_total: 1002,
+            mt_total: 1,
+            thicknesses: vec![1.0, 2.0],
+            ..Default::default()
+        },
+    )
+    .expect("virgin api");
+    assert_eq!(
+        vir_api.plottab,
+        vir_cli.get("PLOTTAB.CUR").cloned(),
+        "VIRGIN PLOTTAB.CUR differs from CLI"
+    );
+    let strip_timing = |bytes: &[u8]| -> Vec<String> {
+        String::from_utf8_lossy(bytes)
+            .lines()
+            .filter(|l| !l.contains("Total Execution Time"))
+            .map(str::to_string)
+            .collect()
+    };
+    assert_eq!(
+        strip_timing(&vir_api.listing),
+        strip_timing(vir_cli.get("VIRGIN.LST").expect("VIRGIN.LST")),
+        "VIRGIN.LST differs from CLI"
+    );
+}
+
