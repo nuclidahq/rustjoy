@@ -9,10 +9,11 @@
 
 #![allow(dead_code)]
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, BufWriter, Write};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// One value in an unformatted record.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -40,11 +41,129 @@ impl Val {
     }
 }
 
+/// In-memory execution context for library API calls (thread-local).
+pub(crate) struct MemContext {
+    pub program: String,
+    pub files: HashMap<String, Arc<Vec<u8>>>,
+    pub written: HashSet<String>,
+    pub terminal: Vec<u8>,
+    pub worker_fpe: u32,
+}
+
+/// Typed unwind payload for PREPRO termination when running in memory.
+pub(crate) enum PreproExit {
+    Ok,
+    Error,
+    RuntimeError(String),
+}
+
+thread_local! {
+    static MEM_CTX: RefCell<Option<MemContext>> = const { RefCell::new(None) };
+}
+
+pub(crate) fn mem_active() -> bool {
+    MEM_CTX.with(|c| c.borrow().is_some())
+}
+
+/// Record floating-point exception flags raised by worker threads.
+/// In library API mode this updates the thread-local `MemContext` so concurrent
+/// runs never leak FPE flags into each other; in CLI mode it updates the
+/// process-global `WORKER_FPE`.
+pub(crate) fn record_worker_fpe(flags: u32) {
+    if mem_active() {
+        MEM_CTX.with(|c| {
+            if let Some(ctx) = c.borrow_mut().as_mut() {
+                ctx.worker_fpe |= flags;
+            }
+        });
+    } else {
+        WORKER_FPE.fetch_or(flags, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+pub(crate) fn mem_read_file(path: &str) -> Option<Arc<Vec<u8>>> {
+    MEM_CTX.with(|c| {
+        let g = c.borrow();
+        let ctx = g.as_ref()?;
+        ctx.files.get(path).map(Arc::clone)
+    })
+}
+
+pub(crate) fn mem_create_empty_if_missing(path: &str) {
+    MEM_CTX.with(|c| {
+        if let Some(ctx) = c.borrow_mut().as_mut() {
+            if !ctx.files.contains_key(path) {
+                ctx.files.insert(path.to_string(), Arc::new(Vec::new()));
+                ctx.written.insert(path.to_string());
+            }
+        }
+    });
+}
+
+pub(crate) fn mem_write_file(path: &str, data: Vec<u8>) {
+    MEM_CTX.with(|c| {
+        if let Some(ctx) = c.borrow_mut().as_mut() {
+            ctx.files.insert(path.to_string(), Arc::new(data));
+            ctx.written.insert(path.to_string());
+        }
+    });
+}
+
+pub(crate) fn mem_truncate_file(path: &str, len: usize) {
+    MEM_CTX.with(|c| {
+        if let Some(ctx) = c.borrow_mut().as_mut() {
+            let entry = ctx.files.entry(path.to_string()).or_insert_with(|| Arc::new(Vec::new()));
+            Arc::make_mut(entry).truncate(len);
+            ctx.written.insert(path.to_string());
+        }
+    });
+}
+
+pub(crate) fn mem_write_tty(bytes: &[u8]) {
+    MEM_CTX.with(|c| {
+        if let Some(ctx) = c.borrow_mut().as_mut() {
+            ctx.terminal.extend_from_slice(bytes);
+        }
+    });
+}
+
+pub(crate) fn mem_program() -> Option<String> {
+    MEM_CTX.with(|c| c.borrow().as_ref().map(|ctx| ctx.program.clone()))
+}
+
+/// Install a `MemContext` on the current thread for the duration of `f`,
+/// always restoring and returning it even if `f` unwinds.
+pub(crate) fn run_with_mem_context(
+    ctx: MemContext,
+    f: fn() -> !,
+) -> (Result<(), PreproExit>, MemContext) {
+    MEM_CTX.with(|c| {
+        *c.borrow_mut() = Some(ctx);
+    });
+    let res = std::panic::catch_unwind(|| {
+        f();
+    });
+    let ctx = MEM_CTX.with(|c| c.borrow_mut().take().expect("MemContext missing"));
+    let outcome = match res {
+        Ok(()) => Ok(()),
+        Err(payload) => match payload.downcast::<PreproExit>() {
+            Ok(exit) => match *exit {
+                PreproExit::Ok => Ok(()),
+                other => Err(other),
+            },
+            Err(payload) => std::panic::resume_unwind(payload),
+        },
+    };
+    (outcome, ctx)
+}
+
 enum Mode {
     /// Opened, nothing read or written yet.
     Fresh,
     Read(BufReader<File>),
     Write(BufWriter<File>),
+    MemRead { data: Arc<Vec<u8>>, pos: usize },
+    MemWrite { buf: Vec<u8> },
     /// End of file was read (a further read is an error in gfortran;
     /// the PREPRO codes always stop at END=).
     Eof,
@@ -101,6 +220,15 @@ pub static STDOUT: Mutex<Option<BufWriter<std::io::Stdout>>> = Mutex::new(None);
 /// Write one or more lines to standard output. `s` holds whole lines
 /// separated by '\n' and no final '\n'.
 pub fn out<S: AsRef<[u8]>>(s: S) {
+    if mem_active() {
+        MEM_CTX.with(|c| {
+            if let Some(ctx) = c.borrow_mut().as_mut() {
+                ctx.terminal.extend_from_slice(s.as_ref());
+                ctx.terminal.push(b'\n');
+            }
+        });
+        return;
+    }
     let mut g = STDOUT.lock().unwrap();
     if g.is_none() {
         *g = Some(BufWriter::with_capacity(1 << 16, std::io::stdout()));
@@ -111,6 +239,9 @@ pub fn out<S: AsRef<[u8]>>(s: S) {
 }
 
 pub fn flush_stdout() {
+    if mem_active() {
+        return;
+    }
     let mut g = STDOUT.lock().unwrap();
     if let Some(w) = g.as_mut() {
         let _ = w.flush();
@@ -124,17 +255,18 @@ pub struct RuntimeError(pub String);
 
 /// gfortran runtime error: message on standard error and exit status 2.
 pub fn runtime_error(unit: i32, path: &str, msg: &str) -> ! {
+    let prog = mem_program().unwrap_or_else(|| PROGRAM.lock().unwrap().clone());
     let m = if path.is_empty() {
-        format!("At line 0 of file {} (unit = {})\nFortran runtime error: {}", PROGRAM.lock().unwrap(), unit, msg)
+        format!("At line 0 of file {} (unit = {})\nFortran runtime error: {}", prog, unit, msg)
     } else {
         format!(
             "At line 0 of file {} (unit = {}, file = '{}')\nFortran runtime error: {}",
-            PROGRAM.lock().unwrap(),
-            unit,
-            path,
-            msg
+            prog, unit, path, msg
         )
     };
+    if mem_active() {
+        std::panic::resume_unwind(Box::new(PreproExit::RuntimeError(m)));
+    }
     std::panic::panic_any(RuntimeError(m));
 }
 
@@ -180,6 +312,21 @@ pub fn fpe_clear() {}
 /// that are signalling (all but inexact).
 pub fn stop(units: &mut Units) -> ! {
     units.close_all();
+    if mem_active() {
+        std::panic::resume_unwind(Box::new(PreproExit::Ok));
+    }
+    flush_stdout();
+    fpe_note();
+    std::process::exit(0);
+}
+
+/// PREPRO ENDERROR: in CLI mode this exits with status 0 (as Fortran STOP
+/// does); in library API mode it unwinds as a PREPRO error.
+pub fn stop_error(units: &mut Units) -> ! {
+    units.close_all();
+    if mem_active() {
+        std::panic::resume_unwind(Box::new(PreproExit::Error));
+    }
     flush_stdout();
     fpe_note();
     std::process::exit(0);
@@ -232,9 +379,11 @@ impl Units {
     pub fn open(&mut self, u: i32, path: &str) {
         self.close(u);
         let p = path.trim_end().to_string();
-        // gfortran creates a file that does not exist at OPEN; an existing
-        // file is left as it is until the first write.
-        if !std::path::Path::new(&p).exists() {
+        if mem_active() {
+            mem_create_empty_if_missing(&p);
+        } else if !std::path::Path::new(&p).exists() {
+            // gfortran creates a file that does not exist at OPEN; an existing
+            // file is left as it is until the first write.
             let _ = OpenOptions::new().write(true).create(true).truncate(false).open(&p);
         }
         self.units.insert(
@@ -247,6 +396,19 @@ impl Units {
     /// be opened for reading.
     pub fn open_old(&mut self, u: i32, path: &str) -> bool {
         let p = path.trim_end().to_string();
+        if mem_active() {
+            return match mem_read_file(&p) {
+                Some(data) => {
+                    self.close(u);
+                    self.units.insert(
+                        u,
+                        Unit::Fmt(FmtUnit { path: p, mode: Mode::MemRead { data, pos: 0 }, nread: 0 }),
+                    );
+                    true
+                }
+                None => false,
+            };
+        }
         match File::open(&p) {
             Ok(f) => {
                 if f.metadata().map(|m| m.is_dir()).unwrap_or(false) {
@@ -285,8 +447,14 @@ impl Units {
 
     pub fn close(&mut self, u: i32) {
         if let Some(Unit::Fmt(mut f)) = self.units.remove(&u) {
-            if let Mode::Write(w) = &mut f.mode {
-                let _ = w.flush();
+            match &mut f.mode {
+                Mode::Write(w) => {
+                    let _ = w.flush();
+                }
+                Mode::MemWrite { buf } => {
+                    mem_write_file(&f.path, std::mem::take(buf));
+                }
+                _ => {}
             }
         }
     }
@@ -318,19 +486,54 @@ impl Units {
             s.pos += 1;
             return Rd::Line(s.lines[s.pos - 1].clone());
         }
+        let in_mem = mem_active();
         let f = self.fmt(u);
         if let Mode::Fresh = f.mode {
-            match File::open(&f.path) {
-                Ok(h) => f.mode = Mode::Read(BufReader::with_capacity(1 << 16, h)),
-                Err(_) => {
-                    // gfortran creates the (empty) file: the read is at EOF.
-                    let _ = OpenOptions::new().write(true).create(true).truncate(false).open(&f.path);
-                    f.mode = Mode::Eof;
-                    return Rd::Eof;
+            if in_mem {
+                match mem_read_file(&f.path) {
+                    Some(data) => f.mode = Mode::MemRead { data, pos: 0 },
+                    None => {
+                        mem_create_empty_if_missing(&f.path);
+                        f.mode = Mode::Eof;
+                        return Rd::Eof;
+                    }
+                }
+            } else {
+                match File::open(&f.path) {
+                    Ok(h) => f.mode = Mode::Read(BufReader::with_capacity(1 << 16, h)),
+                    Err(_) => {
+                        // gfortran creates the (empty) file: the read is at EOF.
+                        let _ = OpenOptions::new().write(true).create(true).truncate(false).open(&f.path);
+                        f.mode = Mode::Eof;
+                        return Rd::Eof;
+                    }
                 }
             }
         }
         match &mut f.mode {
+            Mode::MemRead { data, pos } => {
+                if *pos >= data.len() {
+                    f.mode = Mode::Eof;
+                    return Rd::Eof;
+                }
+                let start = *pos;
+                let end = match data[start..].iter().position(|&c| c == b'\n') {
+                    Some(k) => {
+                        *pos = start + k + 1;
+                        start + k
+                    }
+                    None => {
+                        *pos = data.len();
+                        data.len()
+                    }
+                };
+                f.nread += (*pos - start) as u64;
+                let mut e = end;
+                if e > start && data[e - 1] == b'\r' {
+                    e -= 1;
+                }
+                Rd::Line(data[start..e].to_vec())
+            }
             Mode::Read(r) => {
                 let mut buf = Vec::with_capacity(96);
                 match r.read_until(b'\n', &mut buf) {
@@ -358,7 +561,7 @@ impl Units {
                 let p = f.path.clone();
                 runtime_error(u, &p, "Sequential READ or WRITE not allowed after EOF marker, possibly use REWIND or BACKSPACE")
             }
-            Mode::Write(_) => Rd::Eof,
+            Mode::Write(_) | Mode::MemWrite { .. } => Rd::Eof,
             Mode::Fresh => unreachable!(),
         }
     }
@@ -382,6 +585,10 @@ impl Units {
     pub fn write<S: AsRef<[u8]>>(&mut self, u: i32, s: S) {
         // preconnected units: 0 = standard error, 6 = standard output
         if u == 0 && !self.units.contains_key(&0) {
+            if mem_active() {
+                out(s);
+                return;
+            }
             flush_stdout();
             let mut e = std::io::stderr();
             let _ = e.write_all(s.as_ref());
@@ -401,7 +608,33 @@ impl Units {
             sc.pos = sc.lines.len();
             return;
         }
+        let in_mem = mem_active();
         let f = self.fmt(u);
+        if in_mem {
+            if !matches!(f.mode, Mode::MemWrite { .. }) {
+                let at = match f.mode {
+                    Mode::Fresh => 0,
+                    _ => f.nread as usize,
+                };
+                let mut buf = if at > 0 {
+                    match mem_read_file(&f.path) {
+                        Some(src) => src[..at.min(src.len())].to_vec(),
+                        None => Vec::with_capacity(4096),
+                    }
+                } else {
+                    Vec::with_capacity(64 * 1024)
+                };
+                buf.extend_from_slice(s.as_ref());
+                buf.push(b'\n');
+                f.mode = Mode::MemWrite { buf };
+                return;
+            }
+            if let Mode::MemWrite { buf } = &mut f.mode {
+                buf.extend_from_slice(s.as_ref());
+                buf.push(b'\n');
+            }
+            return;
+        }
         if !matches!(f.mode, Mode::Write(_)) {
             // position of the write: 0 for a unit just opened or rewound,
             // else after the records read
@@ -436,8 +669,14 @@ impl Units {
     pub fn rewind(&mut self, u: i32) {
         match self.units.get_mut(&u) {
             Some(Unit::Fmt(f)) => {
-                if let Mode::Write(w) = &mut f.mode {
-                    let _ = w.flush();
+                match &mut f.mode {
+                    Mode::Write(w) => {
+                        let _ = w.flush();
+                    }
+                    Mode::MemWrite { buf } => {
+                        mem_write_file(&f.path, std::mem::take(buf));
+                    }
+                    _ => {}
                 }
                 f.mode = Mode::Fresh;
                 f.nread = 0;
@@ -544,6 +783,24 @@ impl Units {
             return;
         }
         if let Some(Unit::Fmt(f)) = self.units.get_mut(&u) {
+            if mem_active() {
+                match &mut f.mode {
+                    Mode::MemWrite { buf } => {
+                        mem_write_file(&f.path, std::mem::take(buf));
+                        f.mode = Mode::Eof;
+                    }
+                    Mode::MemRead { .. } | Mode::Eof => {
+                        mem_truncate_file(&f.path, f.nread as usize);
+                        f.mode = Mode::Eof;
+                    }
+                    Mode::Fresh => {
+                        mem_write_file(&f.path, Vec::new());
+                        f.mode = Mode::Eof;
+                    }
+                    _ => {}
+                }
+                return;
+            }
             match &mut f.mode {
                 Mode::Write(w) => {
                     let _ = w.flush();
@@ -558,6 +815,7 @@ impl Units {
                     let _ = OpenOptions::new().write(true).create(true).truncate(true).open(&f.path);
                     f.mode = Mode::Eof;
                 }
+                _ => {}
             }
             return;
         }

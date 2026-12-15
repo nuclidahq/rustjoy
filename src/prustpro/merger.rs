@@ -2,10 +2,10 @@
 //! into one file in MAT/MF/MT order. Input `MERGER.INP`, listing
 //! `MERGER.LST`.
 
-use crate::endfio::{fint, in9, Endf};
+use crate::prustpro::endfio::{fint, in9, Endf};
 use crate::ffmt::i;
-use crate::fio::{self, Rd, L};
-use crate::linear::{blank, rdi};
+use crate::prustpro::fio::{self, Rd, L};
+use crate::prustpro::linear::{blank, rdi};
 
 const MAXTAPE: usize = 1000;
 

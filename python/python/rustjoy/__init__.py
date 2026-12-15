@@ -18,11 +18,20 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional, Sequence
 
-from . import hooks, njoy
+from . import hooks, njoy, prustpro
 from ._core import Evaluation, Groupwise, Library, Pointwise, Product, Record, StepEvent
 from ._core import __version__ as __version__
 from ._core import formats as formats
-from .errors import DataError, FlowError, FormatError, HookError, NjoyError, PipelineError, SettingError
+from .errors import (
+    DataError,
+    FlowError,
+    FormatError,
+    HookError,
+    NjoyError,
+    PipelineError,
+    PreproError,
+    SettingError,
+)
 from .pipeline import Hook, Pipeline, Step, Tap, _plain
 from .steps import *  # noqa: F403
 from .steps import __all__ as _steps_all
@@ -47,6 +56,7 @@ __all__ = [
     "DataError",
     "HookError",
     "NjoyError",
+    "PreproError",
     "Mix",
     "mix",
     "Resxs",
@@ -59,6 +69,7 @@ __all__ = [
     "names",
     "hooks",
     "njoy",
+    "prustpro",
     *_steps_all,
 ]
 

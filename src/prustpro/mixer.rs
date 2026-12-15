@@ -2,10 +2,10 @@
 //! materials into a composite material. Input `MIXER.INP`, listing
 //! `MIXER.LST`.
 
-use crate::endfio::{fint, in9, out9, Endf};
+use crate::prustpro::endfio::{fint, in9, out9, Endf};
 use crate::ffmt::{f, i};
-use crate::fio::{self, Rd, Val, L};
-use crate::linear::{blank, rdi};
+use crate::prustpro::fio::{self, Rd, Val, L};
+use crate::prustpro::linear::{blank, rdi};
 
 const MAXPOINT: usize = 120000;
 const MAXPART: usize = 10;

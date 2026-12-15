@@ -2,9 +2,9 @@
 //! FORTRAN, C and C++ number format. Reads `ENDFB.IN`, writes `ENDFB.OUT`
 //! and the report `ENDF2C.LST`. No input parameters.
 
-use crate::endfio::{ctl, dp, in9, out10, Endf};
+use crate::prustpro::endfio::{ctl, dp, in9, out10, Endf};
 use crate::ffmt;
-use crate::fio::{self, Rd, L};
+use crate::prustpro::fio::{self, Rd, L};
 
 struct E2c {
     io: Endf,
@@ -90,8 +90,8 @@ impl E2c {
             self.standard(2);
             let xn1 = in9(&self.line66[44..55]);
             let xn2 = in9(&self.line66[55..66]);
-            let n1in = crate::endfio::fint(xn1);
-            let n2in = crate::endfio::fint(xn2);
+            let n1in = crate::prustpro::endfio::fint(xn1);
+            let n2in = crate::prustpro::endfio::fint(xn2);
             match iline {
                 1 => {
                     n1a = n1in;

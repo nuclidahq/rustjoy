@@ -5,10 +5,10 @@
 //!
 //! Arrays are 1-based as in the Fortran (element 0 is not used).
 
-use crate::endfio::{dp, fint, in9, incore10, out9, terpit, zaholm, Endf};
+use crate::prustpro::endfio::{dp, fint, in9, incore10, out9, terpit, zaholm, Endf};
 use crate::ffmt;
-use crate::fio::{self, Rd, Val, L};
-use crate::linear::{blank, rdi};
+use crate::prustpro::fio::{self, Rd, Val, L};
+use crate::prustpro::linear::{blank, rdi};
 
 const MAXPAGE: usize = 120000;
 const MAXADD: usize = 10000;

@@ -3,7 +3,7 @@
 //! functions. A statement-by-statement port of `sigma1.f`; the output is the
 //! same, byte for byte, as the Fortran built with gfortran on Linux x86-64.
 
-use crate::endfio_sr::{in9, incore10, out9, terpit, zaholm, Card, Endf, InFile, OutFile, L};
+use crate::prustpro::endfio_sr::{in9, incore10, out9, terpit, zaholm, Card, Endf, InFile, OutFile, L};
 use crate::fmath::{acos, exp, log, sqrt};
 use std::sync::Arc;
 
@@ -304,6 +304,12 @@ fn taberfc() -> Erfc {
     Erfc { t }
 }
 
+/// Process-wide cached `Erfc` table (constant across all SIGMA1 runs).
+fn cached_erfc() -> Arc<Erfc> {
+    static TABLE: std::sync::OnceLock<Arc<Erfc>> = std::sync::OnceLock::new();
+    Arc::clone(TABLE.get_or_init(|| Arc::new(taberfc())))
+}
+
 /// A Fortran unformatted scratch file (records of reals).
 #[derive(Default)]
 struct Scratch {
@@ -322,7 +328,7 @@ impl Scratch {
     }
     fn read(&mut self, a: &mut [f64], b: &mut [f64]) {
         if self.pos >= self.recs.len() {
-            crate::endfio_sr::fatal("Fortran runtime error: End of file");
+            crate::prustpro::endfio_sr::fatal("Fortran runtime error: End of file");
         }
         let r = &self.recs[self.pos];
         a.copy_from_slice(&r[..a.len()]);
@@ -498,7 +504,7 @@ struct FillupSave {
     xcuhi: f64,
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 struct BroadnSave {
     sigy: f64,
     xcihm1: f64,
@@ -649,7 +655,7 @@ fn rule(n: usize) -> String {
 /// The SIGMA1 program.
 pub fn main() -> ! {
     let mut p = Box::new(Sigma1::new());
-    crate::endfio_sr::register(&mut p.e);
+    crate::prustpro::endfio_sr::register(&mut p.e);
     p.run()
 }
 
@@ -660,7 +666,7 @@ impl Sigma1 {
         self.ehighest = 10.1e6;
         self.emillion = 1.0e6;
         self.e.timer();
-        self.erfc = Arc::new(taberfc());
+        self.erfc = cached_erfc();
         self.fileio();
         let mut matnow = 0i32;
         self.hotsy1 = 8.0;
@@ -788,9 +794,7 @@ impl Sigma1 {
                         t.s(" ").rep(7, "WARNING...").nl();
                         self.e.tty(&t);
                         self.e.lst(&t);
-                        self.e.flush();
-                        crate::fio::fpe_note();
-                        std::process::exit(0);
+                        self.e.enderror_silent();
                     }
                     self.e.maxie1(h.mat, h.mf, h.mt);
                     self.file3();
@@ -1853,6 +1857,192 @@ impl Sigma1 {
         self.kern().broad(y, sigy, heatm1, heatm2)
     }
 
+    /// Dry-run `broadn`'s cold-grid selection for `lo..=hi` and evaluate ONLY the
+    /// selected `(y, sigy, heatm1, heatm2)` points in parallel using `Kern`.
+    fn precompute_broad_tasks(&self, lo: i32, hi: i32, eh_init: f64) -> (Vec<(u64, u64, i32, i32)>, Vec<f64>) {
+        let nthr = crate::prefetch::threads();
+        if nthr <= 1 || hi < lo || (hi - lo + 1) < 64 {
+            return (Vec::new(), Vec::new());
+        }
+        let e1mev = 1.0e6f64;
+        let ethermal = 2.53e-2f64;
+        let mut bn = self.bn;
+        let mut demaxh = self.demaxh;
+        let mut eh_last = eh_init;
+        let mut enext2 = 0.0f64;
+        let mut hotend = 0;
+        let mut nlow = if lo > 1 { lo - 1 } else { lo };
+        let cold1p = self.cold1p;
+        let cold2p = self.cold2p;
+        let mut tasks: Vec<(f64, f64, i32, i32)> = Vec::new();
+        for iheat in lo..=hi {
+            let iheatm = iheat - 1;
+            let eih = self.g(EC, iheat);
+            let xcih = self.g(XCC, iheat);
+            if eih >= self.ehighest {
+                eh_last = eih;
+                hotend = 0;
+                nlow = iheat;
+                bn.sigy = xcih;
+                bn.enext = demaxh * eh_last;
+                if eh_last >= 1.0 {
+                    demaxh = self.demaxhi;
+                }
+                if eh_last < ethermal && bn.enext > ethermal {
+                    bn.enext = ethermal;
+                }
+                bn.eihm1 = eih;
+                bn.xcihm1 = xcih;
+                continue;
+            }
+            let mut lbl = 50;
+            let mut nhigh = iheat;
+            let mut heatm1 = iheat;
+            loop {
+                match lbl {
+                    50 => {
+                        if iheat != cold1p {
+                            lbl = 60;
+                            continue;
+                        }
+                        bn.dsignt = if self.g(DC, cold1p) < 0.0 { -1.0 } else { 1.0 };
+                        hotend = 1;
+                        lbl = 100;
+                    }
+                    60 => {
+                        if iheat >= hi || iheat >= cold2p {
+                            lbl = 100;
+                            continue;
+                        }
+                        if bn.dsignt * self.g(DC, iheatm) >= 0.0 {
+                            lbl = 70;
+                            continue;
+                        }
+                        bn.dsignt = -bn.dsignt;
+                        if bn.eihm1 <= eh_last {
+                            lbl = 290;
+                            continue;
+                        }
+                        lbl = 90;
+                    }
+                    70 => {
+                        if eh_last >= eih {
+                            lbl = 290;
+                            continue;
+                        }
+                        if eih >= e1mev || xcih <= 0.0 {
+                            lbl = 100;
+                            continue;
+                        }
+                        let sigy = bn.sigy;
+                        if xcih <= 1.5 * sigy && sigy <= 1.5 * xcih {
+                            if eih > bn.enext {
+                                lbl = 110;
+                                continue;
+                            }
+                            if eih > enext2 || (iheat - nlow) >= 10 {
+                                lbl = 100;
+                                continue;
+                            }
+                            lbl = 290;
+                            continue;
+                        }
+                        lbl = if eih <= bn.enext { 100 } else { 110 };
+                    }
+                    90 => {
+                        eh_last = bn.eihm1;
+                        let y = self.g(YC, iheatm);
+                        bn.sigy = bn.xcihm1;
+                        heatm1 = iheatm;
+                        nhigh = iheatm;
+                        tasks.push((y, bn.sigy, iheatm, iheatm));
+                        lbl = if hotend > 0 { 280 } else { 270 };
+                    }
+                    100 => {
+                        eh_last = eih;
+                        let y = self.g(YC, iheat);
+                        bn.sigy = xcih;
+                        heatm1 = iheat;
+                        nhigh = iheat;
+                        tasks.push((y, bn.sigy, iheat, iheat));
+                        lbl = if hotend > 0 { 280 } else { 270 };
+                    }
+                    110 => {
+                        let en = bn.enext;
+                        eh_last = en;
+                        let y = sqrt(self.alpha * eh_last);
+                        bn.sigy = ((eih - en) * bn.xcihm1 + (en - bn.eihm1) * xcih) / (eih - bn.eihm1);
+                        heatm1 = iheat;
+                        nhigh = iheatm;
+                        tasks.push((y, bn.sigy, iheat, iheatm));
+                        lbl = if hotend > 0 { 280 } else { 270 };
+                    }
+                    270 => {
+                        nlow = heatm1;
+                        bn.enext = demaxh * eh_last;
+                        enext2 = sqrt(self.alpha * eh_last) + self.atop;
+                        enext2 = enext2 * enext2 / self.alpha;
+                        if eh_last >= 1.0 {
+                            demaxh = self.demaxhi;
+                        }
+                        if eh_last < ethermal && bn.enext > ethermal {
+                            bn.enext = ethermal;
+                        }
+                        lbl = if nhigh != iheat { 70 } else { 280 };
+                    }
+                    280 => {
+                        hotend = 0;
+                        nlow = iheat;
+                        bn.sigy = xcih;
+                        bn.enext = demaxh * eh_last;
+                        if eh_last >= 1.0 {
+                            demaxh = self.demaxhi;
+                        }
+                        if eh_last < ethermal && bn.enext > ethermal {
+                            bn.enext = ethermal;
+                        }
+                        lbl = 290;
+                    }
+                    _ => {
+                        bn.eihm1 = eih;
+                        bn.xcihm1 = xcih;
+                        break;
+                    }
+                }
+            }
+        }
+        if tasks.len() < 64 {
+            return (Vec::new(), Vec::new());
+        }
+        let keys: Vec<(u64, u64, i32, i32)> =
+            tasks.iter().map(|&(y, s, h1, h2)| (y.to_bits(), s.to_bits(), h1, h2)).collect();
+        let mut vals = vec![0.0f64; tasks.len()];
+        let kern = self.kern();
+        let chunk = tasks.len().div_ceil(nthr);
+        let fpe_acc = std::sync::atomic::AtomicU32::new(0);
+        std::thread::scope(|s| {
+            for (t_slice, v_slice) in tasks.chunks(chunk).zip(vals.chunks_mut(chunk)) {
+                let k = &kern;
+                let acc = &fpe_acc;
+                s.spawn(move || {
+                    crate::prustpro::fio::fpe_clear();
+                    for (&(y, sigy, h1, h2), slot) in t_slice.iter().zip(v_slice.iter_mut()) {
+                        *slot = k.broad(y, sigy, h1, h2);
+                    }
+                    let f = crate::prustpro::fio::fpe_flags();
+                    if f != 0 {
+                        acc.fetch_or(f, std::sync::atomic::Ordering::Relaxed);
+                    }
+                });
+            }
+        });
+        let f = fpe_acc.load(std::sync::atomic::Ordering::Relaxed);
+        if f != 0 {
+            crate::prustpro::fio::record_worker_fpe(f);
+        }
+        (keys, vals)
+    }
+
     /// `BROADN`: broaden the points of the current page.
     fn broadn(&mut self) {
         let e1mev = 1.0e6f64;
@@ -1889,6 +2079,15 @@ impl Sigma1 {
         self.loheat = self.cold1p + 1;
         self.hiheat = self.cold2p - 1;
         let (hot1, hot2) = (self.hot1, self.hot2);
+        let eh_init = if self.hot3 > 0 { self.g(EH, self.hot3) } else { 0.0 };
+        let (mut pre_keys, mut pre_vals) = if hot1 <= self.unres1 {
+            self.precompute_broad_tasks(hot1, hot2.min(self.unres1), eh_init)
+        } else if hot1 > self.unres2 {
+            self.precompute_broad_tasks(hot1, hot2, eh_init)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        let mut pre_pos = 0usize;
         let mut y = 0.0f64;
         let mut heatm1 = 0i32;
         let mut heatm2 = 0i32;
@@ -1930,6 +2129,9 @@ impl Sigma1 {
                         self.cold2p = self.cold2;
                         self.loheat = self.cold1p + 1;
                         self.hiheat = self.cold2p - 1;
+                        let eh_now = if self.hot3 > 0 { self.g(EH, self.hot3) } else { 0.0 };
+                        (pre_keys, pre_vals) = self.precompute_broad_tasks(self.unres2, hot2, eh_now);
+                        pre_pos = 0;
                         lbl = 50;
                     }
                     50 => {
@@ -2035,7 +2237,17 @@ impl Sigma1 {
                     120 => {
                         isave = 0;
                         let sigy = self.bn.sigy;
-                        let v = self.broad(y, sigy, heatm1, heatm2);
+                        let key = (y.to_bits(), sigy.to_bits(), heatm1, heatm2);
+                        while pre_pos < pre_keys.len() && pre_keys[pre_pos].2 < heatm1 {
+                            pre_pos += 1;
+                        }
+                        let v = if pre_pos < pre_keys.len() && pre_keys[pre_pos] == key {
+                            let val = pre_vals[pre_pos];
+                            pre_pos += 1;
+                            val
+                        } else {
+                            self.broad(y, sigy, heatm1, heatm2)
+                        };
                         let h3 = self.hot3;
                         self.s(XCH, h3, v);
                         if hotend > 0 {

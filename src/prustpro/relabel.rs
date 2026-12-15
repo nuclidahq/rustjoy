@@ -6,10 +6,10 @@
 //! CARD1 is 1-based; bytes after column 80 stand for the memory after the
 //! COMMON block (the Fortran can look a few columns past 80).
 
-use crate::endfio::Endf;
+use crate::prustpro::endfio::Endf;
 use crate::ffmt::i;
-use crate::fio::{self, Rd, L};
-use crate::linear::blank;
+use crate::prustpro::fio::{self, Rd, L};
+use crate::prustpro::linear::blank;
 
 const MAXLABEL: usize = 100000;
 const BLANK: u8 = b' ';
