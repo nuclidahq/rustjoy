@@ -47,6 +47,7 @@ pub(crate) struct MemContext {
     pub files: HashMap<String, Vec<u8>>,
     pub written: HashSet<String>,
     pub terminal: Vec<u8>,
+    pub worker_fpe: u32,
 }
 
 /// Typed unwind payload for PREPRO termination when running in memory.
@@ -62,6 +63,22 @@ thread_local! {
 
 pub(crate) fn mem_active() -> bool {
     MEM_CTX.with(|c| c.borrow().is_some())
+}
+
+/// Record floating-point exception flags raised by worker threads.
+/// In library API mode this updates the thread-local `MemContext` so concurrent
+/// runs never leak FPE flags into each other; in CLI mode it updates the
+/// process-global `WORKER_FPE`.
+pub(crate) fn record_worker_fpe(flags: u32) {
+    if mem_active() {
+        MEM_CTX.with(|c| {
+            if let Some(ctx) = c.borrow_mut().as_mut() {
+                ctx.worker_fpe |= flags;
+            }
+        });
+    } else {
+        WORKER_FPE.fetch_or(flags, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 pub(crate) fn mem_read_file(path: &str) -> Option<Vec<u8>> {

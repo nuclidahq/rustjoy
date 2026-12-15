@@ -206,6 +206,8 @@ pub struct Linear {
     pub tolerance: f64,
     /// Optional energy-dependent tolerance table `(energy_eV, tolerance)`.
     pub tolerance_table: Vec<(f64, f64)>,
+    /// Minimum cross section written in card 1 (default `1.0e-30`).
+    pub minimum_cross_section: f64,
     /// Keep original evaluated data points (default `true`).
     pub keep_evaluated: bool,
     /// Add LINEAR comment lines to MF=1/MT=451 (default `true`).
@@ -217,6 +219,7 @@ impl Default for Linear {
         Linear {
             tolerance: 0.001,
             tolerance_table: Vec::new(),
+            minimum_cross_section: 1.0e-30,
             keep_evaluated: true,
             add_comments: true,
         }
@@ -241,6 +244,9 @@ impl Process for Linear {
     }
     fn validate(&self) -> Valid {
         tolerance_ok(self.tolerance, "tolerance")?;
+        if !self.minimum_cross_section.is_finite() || self.minimum_cross_section < 0.0 {
+            return Err(format!("minimum_cross_section must be non-negative, not {}", self.minimum_cross_section));
+        }
         for &(e, tol) in &self.tolerance_table {
             if !e.is_finite() || e < 0.0 {
                 return Err(format!("energy in tolerance_table must be non-negative, not {}", e));
@@ -258,6 +264,7 @@ impl Process for Linear {
         let opts = LinearOpts {
             tolerance: self.tolerance,
             tolerance_table: self.tolerance_table.clone(),
+            minimum_cross_section: self.minimum_cross_section,
             keep_evaluated: self.keep_evaluated,
             add_comments: self.add_comments,
             ..Default::default()
@@ -281,10 +288,14 @@ pub struct Recent {
     pub tolerance: f64,
     /// Optional energy-dependent tolerance table `(energy_eV, tolerance)`.
     pub tolerance_table: Vec<(f64, f64)>,
+    /// Minimum cross section written in card 1 (default `1.0e-30`).
+    pub minimum_cross_section: f64,
     /// Output reactions that have no MF=3 background (default `true`).
     pub output_no_background: bool,
     /// Clamp negative cross sections to 0 (default `true`).
     pub make_non_negative: bool,
+    /// Calculate/edit mode (`0` = minimum listing, `1` = list resonance parameters; default `0`).
+    pub edit_mode: i32,
 }
 
 impl Default for Recent {
@@ -292,8 +303,10 @@ impl Default for Recent {
         Recent {
             tolerance: 0.001,
             tolerance_table: Vec::new(),
+            minimum_cross_section: 1.0e-30,
             output_no_background: true,
             make_non_negative: true,
+            edit_mode: 0,
         }
     }
 }
@@ -316,6 +329,12 @@ impl Process for Recent {
     }
     fn validate(&self) -> Valid {
         tolerance_ok(self.tolerance, "tolerance")?;
+        if !self.minimum_cross_section.is_finite() || self.minimum_cross_section < 0.0 {
+            return Err(format!("minimum_cross_section must be non-negative, not {}", self.minimum_cross_section));
+        }
+        if !(0..=1).contains(&self.edit_mode) {
+            return Err(format!("edit_mode must be 0 or 1, not {}", self.edit_mode));
+        }
         for &(e, tol) in &self.tolerance_table {
             if !e.is_finite() || e < 0.0 {
                 return Err(format!("energy in tolerance_table must be non-negative, not {}", e));
@@ -332,8 +351,10 @@ impl Process for Recent {
         let opts = RecentOpts {
             tolerance: self.tolerance,
             tolerance_table: self.tolerance_table.clone(),
+            minimum_cross_section: self.minimum_cross_section,
             output_no_background: self.output_no_background,
             make_non_negative: self.make_non_negative,
+            edit_mode: self.edit_mode,
             ..Default::default()
         };
         let out = prepro::recent(input.tape(), &opts)?;
@@ -359,6 +380,8 @@ pub struct Sigma1 {
     pub tolerance: f64,
     /// Optional energy-dependent tolerance table `(energy_eV, tolerance)`.
     pub tolerance_table: Vec<(f64, f64)>,
+    /// Minimum cross section written in card 1 (default `1.0e-30`).
+    pub minimum_cross_section: f64,
     /// Clamp negative cross sections to 0 (default `true`).
     pub make_non_negative: bool,
     /// Broaden the unresolved resonance region instead of copying it (default `false`).
@@ -371,6 +394,7 @@ impl Default for Sigma1 {
             temperature: 293.6,
             tolerance: 0.001,
             tolerance_table: Vec::new(),
+            minimum_cross_section: 1.0e-30,
             make_non_negative: true,
             broaden_unresolved: false,
         }
@@ -396,6 +420,9 @@ impl Process for Sigma1 {
     fn validate(&self) -> Valid {
         temperature_ok(self.temperature)?;
         tolerance_ok(self.tolerance, "tolerance")?;
+        if !self.minimum_cross_section.is_finite() || self.minimum_cross_section < 0.0 {
+            return Err(format!("minimum_cross_section must be non-negative, not {}", self.minimum_cross_section));
+        }
         for &(e, tol) in &self.tolerance_table {
             if !e.is_finite() || e < 0.0 {
                 return Err(format!("energy in tolerance_table must be non-negative, not {}", e));
@@ -420,6 +447,7 @@ impl Process for Sigma1 {
             temperature: self.temperature,
             tolerance: self.tolerance,
             tolerance_table: self.tolerance_table.clone(),
+            minimum_cross_section: self.minimum_cross_section,
             make_non_negative: self.make_non_negative,
             broaden_unresolved: self.broaden_unresolved,
             ..Default::default()
@@ -547,35 +575,44 @@ impl Process for Legend {
 }
 
 /// Test and correct ENDF/B data (`FIXUP`).
+///
+/// Covers all 14 FIXUP flags (`imops[1..=14]`): flag 1 (ZA/AWR) is always `1`
+/// and flags 2–3 (thresholds / 20 MeV extension) are always `0` in PREPRO 2026-1;
+/// flags 4–14 map 1-to-1 to the fields below.
 #[derive(Clone, Debug)]
 pub struct Fixup {
-    /// Allow deletion of redundant reactions using built-in rules (default `false`).
-    pub delete_reactions: bool,
-    /// Make all cross sections non-negative (default `true`).
+    /// Flag 4: Allow cross-section deletion (`0` = no, `1` = custom `rules`, `2` = built-in; default `0`).
+    pub delete_mode: i32,
+    /// Flag 5: Allow cross-section reconstruction (`1` = custom `rules` / none if empty, `2` = built-in; default `2`).
+    pub reconstruct_mode: i32,
+    /// Flag 6: Make all cross sections non-negative (default `true`).
     pub make_non_negative: bool,
-    /// Delete energies not in ascending order (default `true`).
+    /// Flag 7: Delete energies not in ascending order (default `true`).
     pub delete_out_of_order: bool,
-    /// Delete duplicate energy points (default `true`).
+    /// Flag 8: Delete duplicate energy points (default `true`).
     pub delete_duplicates: bool,
-    /// Check for ascending MAT/MF/MT order (default `true`).
+    /// Flag 9: Check for ascending MAT/MF/MT order (default `true`).
     pub check_order: bool,
-    /// Check for legal MF/MT numbers (default `true`).
+    /// Flag 10: Check for legal MF/MT numbers (default `true`).
     pub check_legal_mf_mt: bool,
-    /// Allow creation of missing summed sections (default `true`).
+    /// Flag 11: Allow creation of missing summed sections (default `true`).
     pub create_missing: bool,
-    /// Allow insertion of energy points (default `false`).
+    /// Flag 12: Allow insertion of energy points (default `false`).
     pub insert_points: bool,
-    /// Build a uniform energy grid for all MTs (default `false`).
+    /// Flag 13: Build a uniform energy grid for all MTs (default `false`).
     pub uniform_grid: bool,
-    /// Delete sections whose cross section is identically 0 (default `true`).
+    /// Flag 14: Delete sections whose cross section is identically 0 (default `true`).
     pub delete_zero_sections: bool,
+    /// Custom summation/deletion rule lines read when `delete_mode == 1` or `reconstruct_mode == 1`.
+    pub rules: Vec<String>,
 }
 
 impl Default for Fixup {
     fn default() -> Self {
         let d = FixupOpts::default();
         Fixup {
-            delete_reactions: d.delete_reactions,
+            delete_mode: d.delete_mode,
+            reconstruct_mode: d.reconstruct_mode,
             make_non_negative: d.make_non_negative,
             delete_out_of_order: d.delete_out_of_order,
             delete_duplicates: d.delete_duplicates,
@@ -585,6 +622,7 @@ impl Default for Fixup {
             insert_points: d.insert_points,
             uniform_grid: d.uniform_grid,
             delete_zero_sections: d.delete_zero_sections,
+            rules: d.rules,
         }
     }
 }
@@ -595,12 +633,22 @@ impl Process for Fixup {
     fn name(&self) -> &'static str {
         "Fixup"
     }
+    fn validate(&self) -> Valid {
+        if !(0..=2).contains(&self.delete_mode) {
+            return Err(format!("delete_mode must be 0, 1, or 2, not {}", self.delete_mode));
+        }
+        if !(1..=2).contains(&self.reconstruct_mode) {
+            return Err(format!("reconstruct_mode must be 1 or 2, not {}", self.reconstruct_mode));
+        }
+        Ok(())
+    }
     fn check_state(&self, _state: &mut State) -> Check {
         Ok(Vec::new())
     }
     fn apply(&self, input: &Pointwise, _options: &Options) -> Applied<Pointwise> {
         let opts = FixupOpts {
-            delete_reactions: self.delete_reactions,
+            delete_mode: self.delete_mode,
+            reconstruct_mode: self.reconstruct_mode,
             make_non_negative: self.make_non_negative,
             delete_out_of_order: self.delete_out_of_order,
             delete_duplicates: self.delete_duplicates,
@@ -610,6 +658,7 @@ impl Process for Fixup {
             insert_points: self.insert_points,
             uniform_grid: self.uniform_grid,
             delete_zero_sections: self.delete_zero_sections,
+            rules: self.rules.clone(),
             raw_input: None,
         };
         let out = prepro::fixup(input.tape(), &opts)?;
@@ -689,26 +738,47 @@ impl Process for Spectra {
 /// parameters (`GROUPIE`).
 #[derive(Clone, Debug)]
 pub struct Groupie {
-    /// PREPRO group structure selector (default `-11`: ABBN 28-group).
+    /// PREPRO built-in group structure selector (default `-11`: ABBN 28-group).
+    /// Ignored when `group_bounds` is non-empty.
     pub group_structure: i32,
-    /// Multi-band method: `1` or `2` (default `2`).
+    /// Optional custom group energy boundaries in eV (strictly increasing,
+    /// length `N + 1` for `N` groups).
+    pub group_bounds: Vec<f64>,
+    /// Multi-band method: `0` = none, `1` or `2` (default `2`).
     pub band_method: i32,
-    /// Weighting spectrum: `0` = Maxwellian-1/E-Fission-Constant, `1` = 1/E, `2` = flat (default `0`).
+    /// Weighting spectrum: `-2` = Maxwellian-1/E-Fission-Constant, `-1` = 1/E,
+    /// `0` = flat (default `0`).
     pub weight_spectrum: i32,
     /// Allowable uncertainty (default `0.001`).
     pub tolerance: f64,
-    /// Extend cross sections to low energy (default `false`).
+    /// Sigma-0 option: `0` = multiples of unshielded total, `1` = fixed barns (default `0`).
+    pub sigma0_option: i32,
+    /// High-energy extension flag on card 1 (default `false`).
     pub extend_low: bool,
+    /// Output option flags on card 4 (`ops[1..=5]`, default `[1, 1, 1, 1, 1]`).
+    pub output_options: [i32; 5],
+    /// Maxwellian temperature in eV for `weight_spectrum == -2` (`0.0` -> 0.0253 eV).
+    pub maxwellian_temp: f64,
+    /// Optional 72-character library ID line (card 5).
+    pub library_id: String,
+    /// Optional `(mat1, mf1, mt1, mat2, mf2, mt2)` selection ranges.
+    pub ranges: Vec<(i32, i32, i32, i32, i32, i32)>,
 }
 
 impl Default for Groupie {
     fn default() -> Self {
         Groupie {
             group_structure: -11,
+            group_bounds: Vec::new(),
             band_method: 2,
             weight_spectrum: 0,
             tolerance: 0.001,
+            sigma0_option: 0,
             extend_low: false,
+            output_options: [1, 1, 1, 1, 1],
+            maxwellian_temp: 0.0,
+            library_id: String::new(),
+            ranges: Vec::new(),
         }
     }
 }
@@ -720,15 +790,27 @@ impl Process for Groupie {
         "Groupie"
     }
     fn describe(&self) -> String {
-        format!("Groupie(groups {})", self.group_structure)
+        if self.group_bounds.len() >= 2 {
+            format!("Groupie({} groups)", self.group_bounds.len() - 1)
+        } else {
+            format!("Groupie(groups {})", self.group_structure)
+        }
     }
     fn validate(&self) -> Valid {
         tolerance_ok(self.tolerance, "tolerance")?;
-        if !(1..=2).contains(&self.band_method) {
-            return Err(format!("band_method must be 1 or 2, not {}", self.band_method));
+        if !(0..=2).contains(&self.band_method) {
+            return Err(format!("band_method must be 0, 1, or 2, not {}", self.band_method));
         }
-        if !(0..=2).contains(&self.weight_spectrum) {
-            return Err(format!("weight_spectrum must be 0, 1, or 2, not {}", self.weight_spectrum));
+        if !(-2..=0).contains(&self.weight_spectrum) {
+            return Err(format!("weight_spectrum must be -2, -1, or 0, not {}", self.weight_spectrum));
+        }
+        if !self.group_bounds.is_empty() {
+            if self.group_bounds.len() < 2 {
+                return Err("group_bounds requires at least 2 energy boundaries".into());
+            }
+            if self.group_bounds.windows(2).any(|w| !(w[0].is_finite() && w[1].is_finite() && w[0] < w[1])) {
+                return Err("group_bounds must be finite and strictly increasing".into());
+            }
         }
         Ok(())
     }
@@ -738,10 +820,16 @@ impl Process for Groupie {
     fn apply(&self, input: &Pointwise, _options: &Options) -> Applied<Product> {
         let opts = GroupieOpts {
             group_structure: self.group_structure,
+            group_bounds: self.group_bounds.clone(),
             band_method: self.band_method,
             weight_spectrum: self.weight_spectrum,
             tolerance: self.tolerance,
+            sigma0_option: self.sigma0_option,
             extend_low: self.extend_low,
+            output_options: self.output_options,
+            maxwellian_temp: self.maxwellian_temp,
+            library_id: self.library_id.clone(),
+            ranges: self.ranges.clone(),
             ..Default::default()
         };
         let out = prepro::groupie(input.tape(), &opts)?;
@@ -849,9 +937,19 @@ pipe!(Endf2c, Linear, Recent, Sigma1, Activate, Legend, Fixup, Dictin, Spectra, 
 
 /// Merge two or more evaluations into a single [`Library`] in MAT/MF/MT order (`MERGER`).
 pub fn prepro_merge(evaluations: &[&Evaluation], label: &str) -> Result<Library> {
+    prepro_merge_with(evaluations, label, &[])
+}
+
+/// Merge one or more evaluations with optional MAT/MF/MT request ranges (`MERGER`).
+pub fn prepro_merge_with(
+    evaluations: &[&Evaluation],
+    label: &str,
+    requests: &[(i32, i32, i32, i32, i32, i32)],
+) -> Result<Library> {
     let tapes: Vec<&Tape> = evaluations.iter().map(|e| e.tape()).collect();
     let opts = MergerOpts {
         label: if label.is_empty() { "MERGED ENDF TAPE".into() } else { label.to_string() },
+        requests: requests.to_vec(),
         ..Default::default()
     };
     let out = prepro::merger(&tapes, &opts).map_err(|e| FlowError::Prepro {
@@ -964,6 +1062,29 @@ pub struct SixpakResult {
     pub mf14: Option<Tape>,
     pub mf15: Option<Tape>,
     pub record: Record,
+}
+
+impl SixpakResult {
+    /// Linearize the extracted `MF=9` tape (if present and non-empty) using `LINEAR`.
+    pub fn linearize_mf9(&self, opts: &LinearOpts) -> Result<Option<Tape>> {
+        let Some(mf9) = &self.mf9 else {
+            return Ok(None);
+        };
+        let has_mat = mf9.records.iter().skip(1).any(|r| {
+            r.get(66..70)
+                .and_then(|f| std::str::from_utf8(f).ok()?.trim().parse::<i32>().ok())
+                .is_some_and(|m| m > 0)
+        });
+        if !has_mat {
+            return Ok(None);
+        }
+        let out = prepro::linear(mf9, opts).map_err(|e| FlowError::Prepro {
+            position: 1,
+            step: "Linear(MF9)".into(),
+            error: Box::new(e),
+        })?;
+        Ok(Some(out.tape))
+    }
 }
 
 /// Translate MF=6 double-differential data into MF=3, 4, 5, 9, 12, 14, 15 (`SIXPAK`).

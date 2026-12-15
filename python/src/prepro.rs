@@ -97,14 +97,15 @@ fn prepro_dictin(py: Python<'_>, endf: &Bound<'_, Tape>) -> PyResult<Tape> {
 }
 
 #[pyfunction]
-#[pyo3(signature = (endf, *, tolerance=0.001, tolerance_table=Vec::new(), keep_evaluated=true,
-                    add_comments=true, monitor=false, ranges=Vec::new(), by_za=false))]
+#[pyo3(signature = (endf, *, tolerance=0.001, tolerance_table=Vec::new(), minimum_cross_section=1.0e-30,
+                    keep_evaluated=true, add_comments=true, monitor=false, ranges=Vec::new(), by_za=false))]
 #[allow(clippy::too_many_arguments)]
 fn prepro_linear(
     py: Python<'_>,
     endf: &Bound<'_, Tape>,
     tolerance: f64,
     tolerance_table: Vec<(f64, f64)>,
+    minimum_cross_section: f64,
     keep_evaluated: bool,
     add_comments: bool,
     monitor: bool,
@@ -112,19 +113,30 @@ fn prepro_linear(
     by_za: bool,
 ) -> PyResult<Tape> {
     let t = get(endf);
-    let opts = LinearOpts { tolerance, tolerance_table, keep_evaluated, add_comments, monitor, ranges, by_za };
+    let opts = LinearOpts {
+        tolerance,
+        tolerance_table,
+        minimum_cross_section,
+        keep_evaluated,
+        add_comments,
+        monitor,
+        ranges,
+        by_za,
+    };
     run(py, || prepro::linear(&t, &opts)).map(tape_from_prepro)
 }
 
 #[pyfunction]
-#[pyo3(signature = (endf, *, tolerance=0.001, tolerance_table=Vec::new(), output_no_background=true,
-                    make_non_negative=true, edit_mode=0, monitor=false, ranges=Vec::new(), by_za=false))]
+#[pyo3(signature = (endf, *, tolerance=0.001, tolerance_table=Vec::new(), minimum_cross_section=1.0e-30,
+                    output_no_background=true, make_non_negative=true, edit_mode=0, monitor=false,
+                    ranges=Vec::new(), by_za=false))]
 #[allow(clippy::too_many_arguments)]
 fn prepro_recent(
     py: Python<'_>,
     endf: &Bound<'_, Tape>,
     tolerance: f64,
     tolerance_table: Vec<(f64, f64)>,
+    minimum_cross_section: f64,
     output_no_background: bool,
     make_non_negative: bool,
     edit_mode: i32,
@@ -136,6 +148,7 @@ fn prepro_recent(
     let opts = RecentOpts {
         tolerance,
         tolerance_table,
+        minimum_cross_section,
         output_no_background,
         make_non_negative,
         edit_mode,
@@ -148,8 +161,8 @@ fn prepro_recent(
 
 #[pyfunction]
 #[pyo3(signature = (endf, *, temperature=293.6, tolerance=0.001, tolerance_table=Vec::new(),
-                    make_non_negative=true, broaden_unresolved=false, monitor=false,
-                    ranges=Vec::new(), by_za=false))]
+                    minimum_cross_section=1.0e-30, make_non_negative=true, broaden_unresolved=false,
+                    monitor=false, ranges=Vec::new(), by_za=false))]
 #[allow(clippy::too_many_arguments)]
 fn prepro_sigma1(
     py: Python<'_>,
@@ -157,6 +170,7 @@ fn prepro_sigma1(
     temperature: f64,
     tolerance: f64,
     tolerance_table: Vec<(f64, f64)>,
+    minimum_cross_section: f64,
     make_non_negative: bool,
     broaden_unresolved: bool,
     monitor: bool,
@@ -168,6 +182,7 @@ fn prepro_sigma1(
         temperature,
         tolerance,
         tolerance_table,
+        minimum_cross_section,
         make_non_negative,
         broaden_unresolved,
         monitor,
@@ -197,15 +212,16 @@ fn prepro_legend(
 }
 
 #[pyfunction]
-#[pyo3(signature = (endf, *, delete_reactions=false, make_non_negative=true, delete_out_of_order=true,
-                    delete_duplicates=true, check_order=true, check_legal_mf_mt=true,
-                    create_missing=true, insert_points=false, uniform_grid=false,
-                    delete_zero_sections=true, raw_input=None))]
+#[pyo3(signature = (endf, *, delete_mode=0, reconstruct_mode=2, make_non_negative=true,
+                    delete_out_of_order=true, delete_duplicates=true, check_order=true,
+                    check_legal_mf_mt=true, create_missing=true, insert_points=false,
+                    uniform_grid=false, delete_zero_sections=true, rules=Vec::new(), raw_input=None))]
 #[allow(clippy::too_many_arguments)]
 fn prepro_fixup(
     py: Python<'_>,
     endf: &Bound<'_, Tape>,
-    delete_reactions: bool,
+    delete_mode: i32,
+    reconstruct_mode: i32,
     make_non_negative: bool,
     delete_out_of_order: bool,
     delete_duplicates: bool,
@@ -215,11 +231,13 @@ fn prepro_fixup(
     insert_points: bool,
     uniform_grid: bool,
     delete_zero_sections: bool,
+    rules: Vec<String>,
     raw_input: Option<String>,
 ) -> PyResult<Tape> {
     let t = get(endf);
     let opts = FixupOpts {
-        delete_reactions,
+        delete_mode,
+        reconstruct_mode,
         make_non_negative,
         delete_out_of_order,
         delete_duplicates,
@@ -229,6 +247,7 @@ fn prepro_fixup(
         insert_points,
         uniform_grid,
         delete_zero_sections,
+        rules,
         raw_input,
     };
     run(py, || prepro::fixup(&t, &opts)).map(tape_from_prepro)
@@ -284,30 +303,42 @@ fn prepro_sixpak<'py>(
 }
 
 #[pyfunction]
-#[pyo3(signature = (endf, *, group_structure=-11, band_method=2, weight_spectrum=0,
-                    tolerance=0.001, sigma0_option=0, extend_low=false, by_za=false, raw_input=None))]
+#[pyo3(signature = (endf, *, group_structure=-11, group_bounds=Vec::new(), band_method=2,
+                    weight_spectrum=0, tolerance=0.001, sigma0_option=0, extend_low=false,
+                    by_za=false, output_options=[1, 1, 1, 1, 1], maxwellian_temp=0.0,
+                    library_id="", ranges=Vec::new(), raw_input=None))]
 #[allow(clippy::too_many_arguments)]
 fn prepro_groupie<'py>(
     py: Python<'py>,
     endf: &Bound<'py, Tape>,
     group_structure: i32,
+    group_bounds: Vec<f64>,
     band_method: i32,
     weight_spectrum: i32,
     tolerance: f64,
     sigma0_option: i32,
     extend_low: bool,
     by_za: bool,
+    output_options: [i32; 5],
+    maxwellian_temp: f64,
+    library_id: &str,
+    ranges: Vec<(i32, i32, i32, i32, i32, i32)>,
     raw_input: Option<String>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let t = get(endf);
     let opts = GroupieOpts {
         group_structure,
+        group_bounds,
         band_method,
         weight_spectrum,
         tolerance,
         sigma0_option,
         extend_low,
         by_za,
+        output_options,
+        maxwellian_temp,
+        library_id: library_id.to_string(),
+        ranges,
         raw_input,
     };
     let out = run(py, || prepro::groupie(&t, &opts))?;
@@ -376,16 +407,17 @@ fn prepro_virgin<'py>(
 }
 
 #[pyfunction]
-#[pyo3(signature = (tapes, *, label="MERGED ENDF TAPE", tape_number=1, by_za=false))]
+#[pyo3(signature = (tapes, *, label="MERGED ENDF TAPE", tape_number=1, by_za=false, requests=Vec::new()))]
 fn prepro_merger(
     py: Python<'_>,
     tapes: Vec<Bound<'_, Tape>>,
     label: &str,
     tape_number: i32,
     by_za: bool,
+    requests: Vec<(i32, i32, i32, i32, i32, i32)>,
 ) -> PyResult<Tape> {
     let ts: Vec<njoy::tape::Tape> = tapes.iter().map(get).collect();
-    let opts = MergerOpts { label: label.to_string(), tape_number, by_za };
+    let opts = MergerOpts { label: label.to_string(), tape_number, by_za, requests };
     run(py, move || {
         let refs: Vec<&njoy::tape::Tape> = ts.iter().collect();
         prepro::merger(&refs, &opts)

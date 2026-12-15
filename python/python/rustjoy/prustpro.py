@@ -70,6 +70,7 @@ __all__ = [
     "merge",
     "mix",
     "sixpak",
+    "linearize_mf9",
     # Low-level Tape functions (mirroring rustjoy.njoy)
     "Tape",
     "PreproError",
@@ -111,6 +112,7 @@ class Linear(Step[Evaluation, Pointwise]):
 
     tolerance: float = 0.001
     tolerance_table: Sequence[tuple[float, float]] = ()
+    minimum_cross_section: float = 1.0e-30
     keep_evaluated: bool = True
     add_comments: bool = True
 
@@ -124,8 +126,10 @@ class Recent(Step[Pointwise, Pointwise]):
 
     tolerance: float = 0.001
     tolerance_table: Sequence[tuple[float, float]] = ()
+    minimum_cross_section: float = 1.0e-30
     output_no_background: bool = True
     make_non_negative: bool = True
+    edit_mode: int = 0
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -138,6 +142,7 @@ class Sigma1(Step[Pointwise, Pointwise]):
     temperature: float = 293.6
     tolerance: float = 0.001
     tolerance_table: Sequence[tuple[float, float]] = ()
+    minimum_cross_section: float = 1.0e-30
     make_non_negative: bool = True
     broaden_unresolved: bool = False
 
@@ -175,12 +180,18 @@ class Legend(Step[Pointwise, Pointwise]):
 
 @dataclass(frozen=True, kw_only=True)
 class Fixup(Step[Pointwise, Pointwise]):
-    """Test and correct ENDF/B data (FIXUP)."""
+    """Test and correct ENDF/B data (FIXUP).
+
+    Maps all 14 FIXUP flags (``imops[1..=14]``): flag 1 (ZA/AWR) is always ``1``
+    and flags 2–3 (thresholds / 20 MeV extension) are always ``0`` in PREPRO 2026-1;
+    flags 4–14 map 1-to-1 to the fields below.
+    """
 
     _input: ClassVar[Optional[str]] = "Pointwise"
     _output: ClassVar[Optional[str]] = "Pointwise"
 
-    delete_reactions: bool = False
+    delete_mode: int = 0
+    reconstruct_mode: int = 2
     make_non_negative: bool = True
     delete_out_of_order: bool = True
     delete_duplicates: bool = True
@@ -190,6 +201,7 @@ class Fixup(Step[Pointwise, Pointwise]):
     insert_points: bool = False
     uniform_grid: bool = False
     delete_zero_sections: bool = True
+    rules: Sequence[str] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -213,10 +225,16 @@ class Groupie(Step[Pointwise, Product]):
     _output: ClassVar[Optional[str]] = "Product"
 
     group_structure: int = -11
+    group_bounds: Sequence[float] = ()
     band_method: int = 2
     weight_spectrum: int = 0
     tolerance: float = 0.001
+    sigma0_option: int = 0
     extend_low: bool = False
+    output_options: tuple[int, int, int, int, int] = (1, 1, 1, 1, 1)
+    maxwellian_temp: float = 0.0
+    library_id: str = ""
+    ranges: Sequence[tuple[int, int, int, int, int, int]] = ()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -241,9 +259,18 @@ class Virgin(Step[Pointwise, Product]):
 # Multi-material / multi-output flow functions
 
 
-def merge(evaluations: Sequence[Evaluation], *, label: str = "") -> Library:
-    """Merge two or more evaluations into a ``Library`` in MAT/MF/MT order (MERGER)."""
-    return _core.prepro_merge(list(evaluations), label=label)
+def merge(
+    evaluations: Sequence[Evaluation],
+    *,
+    label: str = "",
+    requests: Sequence[tuple[int, int, int, int, int, int]] = (),
+) -> Library:
+    """Merge one or more evaluations into a ``Library`` in MAT/MF/MT order (MERGER).
+
+    ``requests`` is an optional sequence of ``(mat1, mf1, mt1, mat2, mf2, mt2)``
+    selection ranges (up to 100).
+    """
+    return _core.prepro_merge(list(evaluations), label=label, requests=list(requests))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -279,3 +306,24 @@ def sixpak(
     if isinstance(data, Tape):
         return _core.prepro_sixpak(data, ranges=list(ranges))
     return _core.sixpak(data)
+
+
+def linearize_mf9(
+    data: Union[Pointwise, Tape],
+    *,
+    tolerance: float = 1.0e-2,
+    minimum_cross_section: float = 1.0e-30,
+    keep_evaluated: bool = True,
+    add_comments: bool = True,
+) -> Optional[Tape]:
+    """Extract MF=9 via ``SIXPAK`` and linearize it via ``LINEAR`` (returns ``None`` if no MF=9 was produced)."""
+    mf9 = sixpak(data)["mf9"]
+    if mf9 is None or not mf9.materials():
+        return None
+    return linear(
+        mf9,
+        tolerance=tolerance,
+        minimum_cross_section=minimum_cross_section,
+        keep_evaluated=keep_evaluated,
+        add_comments=add_comments,
+    )

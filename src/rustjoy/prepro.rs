@@ -89,25 +89,9 @@ fn i11(n: i32) -> String {
 }
 
 /// Format a floating-point number into an 11-column ENDF/PREPRO field (`11A1`)
-/// readable by PREPRO's `IN9`.
+/// using PREPRO's own `OUT9` representation, readable by `IN9`.
 fn f11(x: f64) -> String {
-    if x == 0.0 {
-        return " 0.0       ".to_string();
-    }
-    let ax = x.abs();
-    if ax >= 1e-3 && ax < 1e7 {
-        let s = format!("{:.6}", x);
-        if s.len() <= 11 {
-            return format!("{:>11}", s);
-        }
-    }
-    let s = format!("{:>11.4E}", x);
-    if s.len() == 11 {
-        s
-    } else {
-        // Handle 3-digit exponents or wider strings cleanly
-        format!("{:>11.3E}", x)
-    }
+    crate::prustpro::format_en11(x)
 }
 
 /// Format a 6-field MAT/MF/MT range line `(I6,I2,I3,I6,I2,I3)`.
@@ -190,6 +174,8 @@ pub struct LinearOpts {
     /// Optional energy-dependent tolerance table `(energy_eV, tolerance)`.
     /// When non-empty, overrides `tolerance`.
     pub tolerance_table: Vec<(f64, f64)>,
+    /// Minimum cross section written in card 1 (default `1.0e-30`).
+    pub minimum_cross_section: f64,
     /// Keep original evaluated data points (PREPRO `nothin = 1`, default `true`).
     pub keep_evaluated: bool,
     /// Add LINEAR comment lines to MF=1/MT=451 (default `true`).
@@ -207,6 +193,7 @@ impl Default for LinearOpts {
         LinearOpts {
             tolerance: 0.001,
             tolerance_table: Vec::new(),
+            minimum_cross_section: 1.0e-30,
             keep_evaluated: true,
             add_comments: true,
             monitor: false,
@@ -224,7 +211,7 @@ pub fn linear(endf: &Tape, opts: &LinearOpts) -> Result<PreproTapeOutput, Prepro
         "{}{}{}{}{}\n",
         i11(i32::from(opts.by_za)),
         i11(i32::from(opts.monitor)),
-        f11(1.0e-30),
+        f11(opts.minimum_cross_section),
         i11(i32::from(opts.keep_evaluated)),
         i11(i32::from(!opts.add_comments)),
     ));
@@ -257,6 +244,8 @@ pub struct RecentOpts {
     pub tolerance: f64,
     /// Optional energy-dependent tolerance table `(energy_eV, tolerance)`.
     pub tolerance_table: Vec<(f64, f64)>,
+    /// Minimum cross section written in card 1 (default `1.0e-30`).
+    pub minimum_cross_section: f64,
     /// Output reactions that have no MF=3 background (default `true`).
     pub output_no_background: bool,
     /// Clamp negative cross sections to 0 (default `true`).
@@ -277,6 +266,7 @@ impl Default for RecentOpts {
         RecentOpts {
             tolerance: 0.001,
             tolerance_table: Vec::new(),
+            minimum_cross_section: 1.0e-30,
             output_no_background: true,
             make_non_negative: true,
             edit_mode: 0,
@@ -294,7 +284,7 @@ pub fn recent(endf: &Tape, opts: &RecentOpts) -> Result<PreproTapeOutput, Prepro
     inp.push_str(&format!(
         "{}{}{}{}{}{}\n",
         i11(i32::from(opts.by_za)),
-        f11(1.0e-30),
+        f11(opts.minimum_cross_section),
         i11(i32::from(opts.output_no_background)),
         i11(opts.edit_mode),
         i11(i32::from(opts.make_non_negative)),
@@ -330,6 +320,8 @@ pub struct Sigma1Opts {
     pub tolerance: f64,
     /// Optional energy-dependent tolerance table `(energy_eV, tolerance)`.
     pub tolerance_table: Vec<(f64, f64)>,
+    /// Minimum cross section written in card 1 (default `1.0e-30`).
+    pub minimum_cross_section: f64,
     /// Clamp negative cross sections to 0 (default `true`).
     pub make_non_negative: bool,
     /// Broaden the unresolved resonance region instead of copying it (default `false`).
@@ -348,6 +340,7 @@ impl Default for Sigma1Opts {
             temperature: 293.6,
             tolerance: 0.001,
             tolerance_table: Vec::new(),
+            minimum_cross_section: 1.0e-30,
             make_non_negative: true,
             broaden_unresolved: false,
             monitor: false,
@@ -366,7 +359,7 @@ pub fn sigma1(endf: &Tape, opts: &Sigma1Opts) -> Result<PreproTapeOutput, Prepro
         i11(i32::from(opts.by_za)),
         i11(i32::from(opts.monitor)),
         f11(opts.temperature),
-        f11(1.0e-30),
+        f11(opts.minimum_cross_section),
         i11(i32::from(opts.make_non_negative)),
         i11(i32::from(opts.broaden_unresolved)),
     ));
@@ -447,28 +440,38 @@ pub fn legend(endf: &Tape, opts: &LegendOpts) -> Result<PreproTapeOutput, Prepro
 // fixup
 
 /// Options for [`fixup`] (`FIXUP`).
+///
+/// FIXUP reads a 14-flag string `(14I1)` (`imops[1..=14]`):
+/// - Flag 1 (`imops[1]`): Correct ZA/AWR in all sections — mandatory in PREPRO 2026-1 (always `1`).
+/// - Flag 2 (`imops[2]`): Correct thresholds — disabled in PREPRO 2026-1 (always `0`).
+/// - Flag 3 (`imops[3]`): Extend cross sections to 20 MeV — disabled in PREPRO 2026-1 (always `0`).
+/// - Flags 4–14 (`imops[4..=14]`): mapped 1-to-1 to the fields below.
 #[derive(Clone, Debug)]
 pub struct FixupOpts {
-    /// Allow deletion of redundant reactions using built-in rules (default `false`).
-    pub delete_reactions: bool,
-    /// Make all cross sections non-negative (default `true`).
+    /// Flag 4: Allow cross-section deletion (`0` = no, `1` = custom `rules`, `2` = built-in table; default `0`).
+    pub delete_mode: i32,
+    /// Flag 5: Allow cross-section reconstruction (`1` = custom `rules` / none if empty, `2` = built-in table; default `2`).
+    pub reconstruct_mode: i32,
+    /// Flag 6: Make all cross sections non-negative (default `true`).
     pub make_non_negative: bool,
-    /// Delete energies not in ascending order (default `true`).
+    /// Flag 7: Delete energies not in ascending order (default `true`).
     pub delete_out_of_order: bool,
-    /// Delete duplicate energy points (default `true`).
+    /// Flag 8: Delete duplicate energy points (default `true`).
     pub delete_duplicates: bool,
-    /// Check for ascending MAT/MF/MT order (default `true`).
+    /// Flag 9: Check for ascending MAT/MF/MT order (default `true`).
     pub check_order: bool,
-    /// Check for legal MF/MT numbers (default `true`).
+    /// Flag 10: Check for legal MF/MT numbers (default `true`).
     pub check_legal_mf_mt: bool,
-    /// Allow creation of missing summed sections (default `true`).
+    /// Flag 11: Allow creation of missing summed sections (default `true`).
     pub create_missing: bool,
-    /// Allow insertion of energy points (default `false`).
+    /// Flag 12: Allow insertion of energy points (default `false`).
     pub insert_points: bool,
-    /// Build a uniform energy grid for all MTs (default `false`).
+    /// Flag 13: Build a uniform energy grid for all MTs (default `false`).
     pub uniform_grid: bool,
-    /// Delete sections whose cross section is identically 0 (default `true`).
+    /// Flag 14: Delete sections whose cross section is identically 0 (default `true`).
     pub delete_zero_sections: bool,
+    /// Custom summation/deletion rule lines read when `delete_mode == 1` or `reconstruct_mode == 1`.
+    pub rules: Vec<String>,
     /// Optional raw `FIXUP.INP` text (overrides the structured options when set).
     pub raw_input: Option<String>,
 }
@@ -477,7 +480,8 @@ impl Default for FixupOpts {
     fn default() -> Self {
         // Matches FIXUP's built-in defaults: imops = [1,0,0,0,2,1,1,1,1,1,1,0,0,1]
         FixupOpts {
-            delete_reactions: false,
+            delete_mode: 0,
+            reconstruct_mode: 2,
             make_non_negative: true,
             delete_out_of_order: true,
             delete_duplicates: true,
@@ -487,6 +491,7 @@ impl Default for FixupOpts {
             insert_points: false,
             uniform_grid: false,
             delete_zero_sections: true,
+            rules: Vec::new(),
             raw_input: None,
         }
     }
@@ -494,13 +499,34 @@ impl Default for FixupOpts {
 
 /// Test and correct ENDF/B data (`FIXUP`).
 pub fn fixup(endf: &Tape, opts: &FixupOpts) -> Result<PreproTapeOutput, PreproError> {
+    if !(0..=2).contains(&opts.delete_mode) {
+        return Err(PreproError {
+            program: "fixup".into(),
+            message: format!("fixup delete_mode must be 0, 1, or 2, not {}", opts.delete_mode),
+            exit_code: 1,
+            listing: Vec::new(),
+            terminal: Vec::new(),
+            files: Default::default(),
+        });
+    }
+    if !(1..=2).contains(&opts.reconstruct_mode) {
+        return Err(PreproError {
+            program: "fixup".into(),
+            message: format!("fixup reconstruct_mode must be 1 or 2, not {}", opts.reconstruct_mode),
+            exit_code: 1,
+            listing: Vec::new(),
+            terminal: Vec::new(),
+            files: Default::default(),
+        });
+    }
     let data = tape_text_bytes(endf, "fixup")?;
     let inp = match &opts.raw_input {
         Some(raw) => raw.clone(),
         None => {
-            let flags = format!(
-                "100{}2{}{}{}{}{}{}{}{}{}\nENDFB.IN\nENDFB.OUT\n",
-                if opts.delete_reactions { 2 } else { 0 },
+            let mut s = format!(
+                "100{}{}{}{}{}{}{}{}{}{}{}\nENDFB.IN\nENDFB.OUT\n",
+                opts.delete_mode,
+                opts.reconstruct_mode,
                 i32::from(opts.make_non_negative),
                 i32::from(opts.delete_out_of_order),
                 i32::from(opts.delete_duplicates),
@@ -511,7 +537,14 @@ pub fn fixup(endf: &Tape, opts: &FixupOpts) -> Result<PreproTapeOutput, PreproEr
                 i32::from(opts.uniform_grid),
                 i32::from(opts.delete_zero_sections),
             );
-            flags
+            if opts.delete_mode == 1 || opts.reconstruct_mode == 1 {
+                for r in &opts.rules {
+                    s.push_str(r);
+                    s.push('\n');
+                }
+                s.push('\n');
+            }
+            s
         }
     };
     let out = run_program(
@@ -631,20 +664,37 @@ pub fn sixpak(endf: &Tape, opts: &SixpakOpts) -> Result<SixpakOutput, PreproErro
 pub struct GroupieOpts {
     /// Group structure selector: negative selects a PREPRO built-in group
     /// structure (default `-11`: ABBN 28-group; `-1`: TART 175-group;
-    /// `-7`: WIMS 69-group; etc.).
+    /// `-7`: WIMS 69-group; `-19`: UKAEA 1102-group; etc.). Ignored when
+    /// `group_bounds` is non-empty.
     pub group_structure: i32,
-    /// Multi-band method: `1` = conserve 1/Total^2, `2` = conserve 1/[Total+<Total>] (default `2`).
+    /// Optional custom group energy boundaries in eV (strictly increasing,
+    /// length `N + 1` for `N` groups). When non-empty, writes `N` as the group
+    /// count on card 1 and appends the bounds in PREPRO 6-per-line `OUT9` format.
+    pub group_bounds: Vec<f64>,
+    /// Multi-band method: `0` = none (unshielded/self-shielded only), `1` = conserve 1/Total^2,
+    /// `2` = conserve 1/[Total+<Total>] (default `2`).
     pub band_method: i32,
-    /// Weighting spectrum: `0` = Maxwellian-1/E-Fission-Constant, `1` = 1/E, `2` = flat (default `0`).
+    /// Weighting spectrum: `-2` = Maxwellian-1/E-Fission-Constant, `-1` = 1/E,
+    /// `0` = flat (default `0`).
     pub weight_spectrum: i32,
     /// Allowable uncertainty (default `0.001`).
     pub tolerance: f64,
-    /// Sigma-0 option: `0` = built-in sigma-0 table (default `0`).
+    /// Sigma-0 option: `0` = multiples of unshielded total, `1` = fixed barns (default `0`).
     pub sigma0_option: i32,
-    /// Extend cross sections to low energy (default `false`).
+    /// High-energy extension flag on card 1 (`myxtend`, default `false`).
     pub extend_low: bool,
     /// Select ranges by ZA instead of MAT (default `false`).
     pub by_za: bool,
+    /// Output option flags on card 4 (`ops[1..=5]`: self-shielded listing,
+    /// multi-band listing, multi-band library, unshielded ENDF/B output law,
+    /// unshielded listing; default `[1, 1, 1, 1, 1]`).
+    pub output_options: [i32; 5],
+    /// Maxwellian temperature in eV for `weight_spectrum == -2` (`0.0` -> 0.0253 eV).
+    pub maxwellian_temp: f64,
+    /// Optional 72-character library ID line (card 5).
+    pub library_id: String,
+    /// Optional `(mat1, mf1, mt1, mat2, mf2, mt2)` selection ranges.
+    pub ranges: Vec<(i32, i32, i32, i32, i32, i32)>,
     /// Optional raw `GROUPIE.INP` text (overrides structured fields when set).
     pub raw_input: Option<String>,
 }
@@ -653,12 +703,17 @@ impl Default for GroupieOpts {
     fn default() -> Self {
         GroupieOpts {
             group_structure: -11,
+            group_bounds: Vec::new(),
             band_method: 2,
             weight_spectrum: 0,
             tolerance: 0.001,
             sigma0_option: 0,
             extend_low: false,
             by_za: false,
+            output_options: [1, 1, 1, 1, 1],
+            maxwellian_temp: 0.0,
+            library_id: String::new(),
+            ranges: Vec::new(),
             raw_input: None,
         }
     }
@@ -667,19 +722,86 @@ impl Default for GroupieOpts {
 /// Compute multi-group averages, self-shielded cross sections and multi-band
 /// parameters (`GROUPIE`).
 pub fn groupie(endf: &Tape, opts: &GroupieOpts) -> Result<GroupieOutput, PreproError> {
+    if !opts.group_bounds.is_empty() {
+        if opts.group_bounds.len() < 2 {
+            return Err(PreproError {
+                program: "groupie".into(),
+                message: "groupie group_bounds requires at least 2 energy boundaries".into(),
+                exit_code: 1,
+                listing: Vec::new(),
+                terminal: Vec::new(),
+                files: Default::default(),
+            });
+        }
+        if opts.group_bounds.windows(2).any(|w| !(w[0].is_finite() && w[1].is_finite() && w[0] < w[1])) {
+            return Err(PreproError {
+                program: "groupie".into(),
+                message: "groupie group_bounds must be finite and strictly increasing".into(),
+                exit_code: 1,
+                listing: Vec::new(),
+                terminal: Vec::new(),
+                files: Default::default(),
+            });
+        }
+    }
     let data = tape_text_bytes(endf, "groupie")?;
     let inp = match &opts.raw_input {
         Some(raw) => raw.clone(),
-        None => format!(
-            "{}{}{}{}{}{}{:>4}\nENDFB.IN\nENDFB.OUT\n",
-            i11(i32::from(opts.by_za)),
-            i11(opts.group_structure),
-            i11(opts.band_method),
-            i11(opts.weight_spectrum),
-            f11(opts.tolerance),
-            i11(opts.sigma0_option),
-            i32::from(opts.extend_low),
-        ),
+        None => {
+            let mgroup = if opts.group_bounds.is_empty() {
+                opts.group_structure
+            } else {
+                (opts.group_bounds.len() - 1) as i32
+            };
+            let mut s = format!(
+                "{}{}{}{}{}{}{:>4}\nENDFB.IN\nENDFB.OUT\n",
+                i11(i32::from(opts.by_za)),
+                i11(mgroup),
+                i11(opts.band_method),
+                i11(opts.weight_spectrum),
+                f11(opts.tolerance),
+                i11(opts.sigma0_option),
+                i32::from(opts.extend_low),
+            );
+            let need_extra = !opts.group_bounds.is_empty()
+                || opts.output_options != [1, 1, 1, 1, 1]
+                || opts.maxwellian_temp != 0.0
+                || !opts.library_id.is_empty()
+                || !opts.ranges.is_empty();
+            if need_extra {
+                s.push_str(&format!(
+                    "{}{}{}{}{}{}\n",
+                    i11(opts.output_options[0]),
+                    i11(opts.output_options[1]),
+                    i11(opts.output_options[2]),
+                    i11(opts.output_options[3]),
+                    i11(opts.output_options[4]),
+                    f11(opts.maxwellian_temp),
+                ));
+                let mut libid = opts.library_id.clone();
+                if libid.len() > 72 {
+                    libid.truncate(72);
+                }
+                s.push_str(&libid);
+                s.push('\n');
+                if opts.ranges.is_empty() {
+                    s.push('\n');
+                } else {
+                    for &r in &opts.ranges {
+                        s.push_str(&range6(r));
+                        s.push('\n');
+                    }
+                    s.push('\n');
+                }
+                for chunk in opts.group_bounds.chunks(6) {
+                    for &e in chunk {
+                        s.push_str(&f11(e));
+                    }
+                    s.push('\n');
+                }
+            }
+            s
+        }
     };
     let out = run_program(
         "groupie",
@@ -818,6 +940,11 @@ pub struct MergerOpts {
     pub tape_number: i32,
     /// Retrieve by ZA instead of MAT (default `false`).
     pub by_za: bool,
+    /// Optional global MAT/MF/MT (or ZA/MF/MT) request ranges
+    /// `(mat1, mf1, mt1, mat2, mf2, mt2)` (up to 100 ranges).
+    /// When non-empty, MERGER extracts only the requested ranges (and allows
+    /// a single input tape).
+    pub requests: Vec<(i32, i32, i32, i32, i32, i32)>,
 }
 
 impl Default for MergerOpts {
@@ -826,16 +953,27 @@ impl Default for MergerOpts {
             label: "MERGED ENDF TAPE".into(),
             tape_number: 1,
             by_za: false,
+            requests: Vec::new(),
         }
     }
 }
 
-/// Merge ENDF/B data from several tapes into one tape in MAT/MF/MT order (`MERGER`).
+/// Merge ENDF/B data from one or more tapes into one tape in MAT/MF/MT order (`MERGER`).
 pub fn merger(tapes: &[&Tape], opts: &MergerOpts) -> Result<PreproTapeOutput, PreproError> {
-    if tapes.len() < 2 {
+    if tapes.is_empty() || (tapes.len() == 1 && opts.requests.is_empty()) {
         return Err(PreproError {
             program: "merger".into(),
-            message: "merger requires at least 2 input tapes".into(),
+            message: "merger requires at least 2 input tapes (or 1 tape with request ranges)".into(),
+            exit_code: 1,
+            listing: Vec::new(),
+            terminal: Vec::new(),
+            files: Default::default(),
+        });
+    }
+    if opts.requests.len() > 100 {
+        return Err(PreproError {
+            program: "merger".into(),
+            message: format!("merger allows at most 100 request ranges, got {}", opts.requests.len()),
             exit_code: 1,
             listing: Vec::new(),
             terminal: Vec::new(),
@@ -856,7 +994,12 @@ pub fn merger(tapes: &[&Tape], opts: &MergerOpts) -> Result<PreproTapeOutput, Pr
         inp.push('\n');
         files.push((fname, tape_text_bytes(t, "merger")?));
     }
-    inp.push_str("END\n\n");
+    inp.push_str("END\n");
+    for &r in &opts.requests {
+        inp.push_str(&range6(r));
+        inp.push('\n');
+    }
+    inp.push('\n');
     files.push(("MERGER.INP".into(), inp.into_bytes()));
 
     let out = run_program("merger", &files)?;

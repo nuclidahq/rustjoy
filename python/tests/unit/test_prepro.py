@@ -67,3 +67,50 @@ def test_mixed_prepro_and_njoy_run_in_memory_without_writing_files(tmp_path: Pat
 
     # Confirm zero files were written to disk in the working directory
     assert list(tmp_path.iterdir()) == []
+
+
+def test_nis_prepro_options_in_python(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    h2 = rj.Evaluation.from_file(EXAMPLES / "h2-reconr" / "tape20")
+    tol_table = [(0.0, 1e-3), (1e2, 1e-3), (1e4, 1e-3), (2e7, 1e-3)]
+    bounds = [1e-5, 1e-2, 1.0, 1e2, 1e4, 1e6, 2e7]
+
+    # Pipeline with minimum_cross_section=1e-10, nis FIXUP flags (10001100110001),
+    # and GROUPIE custom group_bounds
+    prod = (
+        h2
+        | pp.Linear(tolerance=1e-4, minimum_cross_section=1e-10)
+        | pp.Recent(tolerance_table=tol_table, minimum_cross_section=1e-10, edit_mode=1)
+        | pp.Sigma1(temperature=293.6, tolerance_table=tol_table, minimum_cross_section=1e-10)
+        | pp.Fixup(
+            delete_mode=0,
+            reconstruct_mode=1,
+            make_non_negative=True,
+            delete_out_of_order=False,
+            delete_duplicates=False,
+            check_order=True,
+            check_legal_mf_mt=True,
+            create_missing=False,
+            insert_points=False,
+            uniform_grid=False,
+            delete_zero_sections=True,
+        )
+        | pp.Dictin()
+        | pp.Groupie(group_bounds=bounds, band_method=0, weight_spectrum=-1, tolerance=1e-3, extend_low=True)
+    )
+    assert prod.what == "groupie"
+    assert len(prod.to_bytes()) > 0
+
+    # Selective MERGER with request ranges (single-tape extraction)
+    tape = pp.Tape.from_file(EXAMPLES / "h2-reconr" / "tape20")
+    selected = pp.merger(
+        [tape],
+        requests=[(1, 1, 1, 9999, 2, 999), (1, 3, 1, 9999, 3, 2)],
+    )
+    assert len(selected) > 0
+
+    # SIXPAK + linearize_mf9 helper (H2 has no MF6, so returns None cleanly)
+    assert pp.linearize_mf9(tape, tolerance=1e-2, minimum_cross_section=1e-10) is None
+
+    # Still zero files written to disk
+    assert list(tmp_path.iterdir()) == []

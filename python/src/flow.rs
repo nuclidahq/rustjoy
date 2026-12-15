@@ -970,6 +970,7 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
             Arc::new(flow::prustpro::Linear {
                 tolerance: s.get("tolerance", d.tolerance)?,
                 tolerance_table: s.get("tolerance_table", d.tolerance_table)?,
+                minimum_cross_section: s.get("minimum_cross_section", d.minimum_cross_section)?,
                 keep_evaluated: s.get("keep_evaluated", d.keep_evaluated)?,
                 add_comments: s.get("add_comments", d.add_comments)?,
             })
@@ -979,8 +980,10 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
             Arc::new(flow::prustpro::Recent {
                 tolerance: s.get("tolerance", d.tolerance)?,
                 tolerance_table: s.get("tolerance_table", d.tolerance_table)?,
+                minimum_cross_section: s.get("minimum_cross_section", d.minimum_cross_section)?,
                 output_no_background: s.get("output_no_background", d.output_no_background)?,
                 make_non_negative: s.get("make_non_negative", d.make_non_negative)?,
+                edit_mode: s.get("edit_mode", d.edit_mode)?,
             })
         }
         "Sigma1" => {
@@ -989,6 +992,7 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
                 temperature: s.get("temperature", d.temperature)?,
                 tolerance: s.get("tolerance", d.tolerance)?,
                 tolerance_table: s.get("tolerance_table", d.tolerance_table)?,
+                minimum_cross_section: s.get("minimum_cross_section", d.minimum_cross_section)?,
                 make_non_negative: s.get("make_non_negative", d.make_non_negative)?,
                 broaden_unresolved: s.get("broaden_unresolved", d.broaden_unresolved)?,
             })
@@ -1009,7 +1013,8 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
         "Fixup" => {
             let d = flow::prustpro::Fixup::default();
             Arc::new(flow::prustpro::Fixup {
-                delete_reactions: s.get("delete_reactions", d.delete_reactions)?,
+                delete_mode: s.get("delete_mode", d.delete_mode)?,
+                reconstruct_mode: s.get("reconstruct_mode", d.reconstruct_mode)?,
                 make_non_negative: s.get("make_non_negative", d.make_non_negative)?,
                 delete_out_of_order: s.get("delete_out_of_order", d.delete_out_of_order)?,
                 delete_duplicates: s.get("delete_duplicates", d.delete_duplicates)?,
@@ -1019,6 +1024,7 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
                 insert_points: s.get("insert_points", d.insert_points)?,
                 uniform_grid: s.get("uniform_grid", d.uniform_grid)?,
                 delete_zero_sections: s.get("delete_zero_sections", d.delete_zero_sections)?,
+                rules: s.get("rules", d.rules)?,
             })
         }
         "Spectra" => {
@@ -1034,10 +1040,16 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
             let d = flow::prustpro::Groupie::default();
             Arc::new(flow::prustpro::Groupie {
                 group_structure: s.get("group_structure", d.group_structure)?,
+                group_bounds: s.get("group_bounds", d.group_bounds)?,
                 band_method: s.get("band_method", d.band_method)?,
                 weight_spectrum: s.get("weight_spectrum", d.weight_spectrum)?,
                 tolerance: s.get("tolerance", d.tolerance)?,
+                sigma0_option: s.get("sigma0_option", d.sigma0_option)?,
                 extend_low: s.get("extend_low", d.extend_low)?,
+                output_options: s.get("output_options", d.output_options)?,
+                maxwellian_temp: s.get("maxwellian_temp", d.maxwellian_temp)?,
+                library_id: s.get("library_id", d.library_id)?,
+                ranges: s.get("ranges", d.ranges)?,
             })
         }
         "Virgin" => {
@@ -1582,17 +1594,18 @@ pub(crate) fn names(py: Python<'_>) -> PyResult<Py<PyDict>> {
 }
 
 #[pyfunction]
-#[pyo3(signature = (evaluations, *, label=""))]
+#[pyo3(signature = (evaluations, *, label="", requests=Vec::new()))]
 fn prepro_merge(
     py: Python<'_>,
     evaluations: Vec<Bound<'_, PyEvaluation>>,
     label: &str,
+    requests: Vec<(i32, i32, i32, i32, i32, i32)>,
 ) -> PyResult<PyLibrary> {
     let evals: Vec<flow::Evaluation> = evaluations.iter().map(|e| e.get().0.clone()).collect();
     let lbl = label.to_string();
     py.detach(move || {
         let refs: Vec<&flow::Evaluation> = evals.iter().collect();
-        flow::prustpro::prepro_merge(&refs, &lbl)
+        flow::prustpro::prepro_merge_with(&refs, &lbl, &requests)
     })
     .py(py)
     .map(PyLibrary)

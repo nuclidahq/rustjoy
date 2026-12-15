@@ -130,6 +130,13 @@ fn extract_error_message(listing: &[u8], terminal: &[u8], program: &str) -> Stri
     format!("{} stopped with an error", program)
 }
 
+/// Format a floating-point value into PREPRO's 11-column ENDF representation (`OUT9`).
+pub(crate) fn format_en11(x: f64) -> String {
+    let mut buf = [b' '; 11];
+    endfio::out9(x, &mut buf);
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
 /// Run a PREPRO program completely in memory with the given virtual input files.
 ///
 /// `name` is the program name (case-insensitive, e.g. `"linear"`, `"recent"`, `"sigma1"`).
@@ -159,6 +166,7 @@ pub fn run_program(name: &str, files: &[(String, Vec<u8>)]) -> Result<PreproOutp
         files: map,
         written: HashSet::new(),
         terminal: Vec::with_capacity(4096),
+        worker_fpe: 0,
     };
 
     let (outcome, mut ctx) = fio::run_with_mem_context(ctx, prog);
