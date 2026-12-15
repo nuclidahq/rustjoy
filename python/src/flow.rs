@@ -964,10 +964,10 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
                 detailed_listing: s.get("detailed_listing", false)?,
             })
         }
-        "Endf2c" => Arc::new(flow::Endf2c),
+        "Endf2c" => Arc::new(flow::prustpro::Endf2c),
         "Linear" => {
-            let d = flow::Linear::default();
-            Arc::new(flow::Linear {
+            let d = flow::prustpro::Linear::default();
+            Arc::new(flow::prustpro::Linear {
                 tolerance: s.get("tolerance", d.tolerance)?,
                 tolerance_table: s.get("tolerance_table", d.tolerance_table)?,
                 keep_evaluated: s.get("keep_evaluated", d.keep_evaluated)?,
@@ -975,8 +975,8 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
             })
         }
         "Recent" => {
-            let d = flow::Recent::default();
-            Arc::new(flow::Recent {
+            let d = flow::prustpro::Recent::default();
+            Arc::new(flow::prustpro::Recent {
                 tolerance: s.get("tolerance", d.tolerance)?,
                 tolerance_table: s.get("tolerance_table", d.tolerance_table)?,
                 output_no_background: s.get("output_no_background", d.output_no_background)?,
@@ -984,8 +984,8 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
             })
         }
         "Sigma1" => {
-            let d = flow::Sigma1::default();
-            Arc::new(flow::Sigma1 {
+            let d = flow::prustpro::Sigma1::default();
+            Arc::new(flow::prustpro::Sigma1 {
                 temperature: s.get("temperature", d.temperature)?,
                 tolerance: s.get("tolerance", d.tolerance)?,
                 tolerance_table: s.get("tolerance_table", d.tolerance_table)?,
@@ -993,11 +993,11 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
                 broaden_unresolved: s.get("broaden_unresolved", d.broaden_unresolved)?,
             })
         }
-        "Activate" => Arc::new(flow::Activate),
-        "Dictin" => Arc::new(flow::Dictin),
+        "Activate" => Arc::new(flow::prustpro::Activate),
+        "Dictin" => Arc::new(flow::prustpro::Dictin),
         "Legend" => {
-            let d = flow::Legend::default();
-            Arc::new(flow::Legend {
+            let d = flow::prustpro::Legend::default();
+            Arc::new(flow::prustpro::Legend {
                 tolerance: s.get("tolerance", d.tolerance)?,
                 max_cosines: s.get("max_cosines", d.max_cosines)?,
                 tabulated_mode: s.get("tabulated_mode", d.tabulated_mode)?,
@@ -1007,8 +1007,8 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
             })
         }
         "Fixup" => {
-            let d = flow::Fixup::default();
-            Arc::new(flow::Fixup {
+            let d = flow::prustpro::Fixup::default();
+            Arc::new(flow::prustpro::Fixup {
                 delete_reactions: s.get("delete_reactions", d.delete_reactions)?,
                 make_non_negative: s.get("make_non_negative", d.make_non_negative)?,
                 delete_out_of_order: s.get("delete_out_of_order", d.delete_out_of_order)?,
@@ -1022,8 +1022,8 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
             })
         }
         "Spectra" => {
-            let d = flow::Spectra::default();
-            Arc::new(flow::Spectra {
+            let d = flow::prustpro::Spectra::default();
+            Arc::new(flow::prustpro::Spectra {
                 tolerance: s.get("tolerance", d.tolerance)?,
                 tolerance_table: s.get("tolerance_table", d.tolerance_table)?,
                 min_spectrum: s.get("min_spectrum", d.min_spectrum)?,
@@ -1031,8 +1031,8 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
             })
         }
         "Groupie" => {
-            let d = flow::Groupie::default();
-            Arc::new(flow::Groupie {
+            let d = flow::prustpro::Groupie::default();
+            Arc::new(flow::prustpro::Groupie {
                 group_structure: s.get("group_structure", d.group_structure)?,
                 band_method: s.get("band_method", d.band_method)?,
                 weight_spectrum: s.get("weight_spectrum", d.weight_spectrum)?,
@@ -1041,9 +1041,9 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
             })
         }
         "Virgin" => {
-            let d = flow::Virgin::default();
+            let d = flow::prustpro::Virgin::default();
             let title: (String, String) = s.get("title", (d.title[0].clone(), d.title[1].clone()))?;
-            Arc::new(flow::Virgin {
+            Arc::new(flow::prustpro::Virgin {
                 title: [title.0, title.1],
                 mt_total: s.get("mt_total", d.mt_total)?,
                 density_total: s.get("density_total", d.density_total)?,
@@ -1592,7 +1592,7 @@ fn prepro_merge(
     let lbl = label.to_string();
     py.detach(move || {
         let refs: Vec<&flow::Evaluation> = evals.iter().collect();
-        flow::prepro_merge(&refs, &lbl)
+        flow::prustpro::prepro_merge(&refs, &lbl)
     })
     .py(py)
     .map(PyLibrary)
@@ -1606,9 +1606,9 @@ fn prepro_mix(
     settings: &Bound<'_, PyAny>,
 ) -> PyResult<PyPointwise> {
     let mut s = Settings::new("PreproMix", settings)?;
-    let d = flow::PreproMix::default();
+    let d = flow::prustpro::PreproMix::default();
     let title: (String, String) = s.get("title", (d.title[0].clone(), d.title[1].clone()))?;
-    let cfg = flow::PreproMix {
+    let cfg = flow::prustpro::PreproMix {
         title: [title.0, title.1],
         za: s.get("za", d.za)?,
         mat: s.get("mat", d.mat)?,
@@ -1621,7 +1621,7 @@ fn prepro_mix(
         parts.iter().map(|(p, mt, density)| (p.get().0.clone(), *mt, *density)).collect();
     py.detach(move || {
         let refs: Vec<(&flow::Pointwise, i32, f64)> = items.iter().map(|(p, mt, w)| (p, *mt, *w)).collect();
-        flow::prepro_mix(&refs, &cfg)
+        flow::prustpro::prepro_mix(&refs, &cfg)
     })
     .py(py)
     .map(PyPointwise)
@@ -1630,7 +1630,7 @@ fn prepro_mix(
 #[pyfunction]
 fn sixpak<'py>(py: Python<'py>, data: &Bound<'py, PyPointwise>) -> PyResult<Bound<'py, PyDict>> {
     let pw = data.get().0.clone();
-    let out = py.detach(move || flow::sixpak(&pw)).py(py)?;
+    let out = py.detach(move || flow::prustpro::sixpak(&pw)).py(py)?;
     let d = PyDict::new(py);
     let set = |key: &str, opt: Option<njoy::tape::Tape>| -> PyResult<()> {
         match opt {

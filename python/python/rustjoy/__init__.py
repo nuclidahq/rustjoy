@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional, Sequence
 
-from . import hooks, njoy, prepro
+from . import hooks, njoy, prustpro
 from ._core import Evaluation, Groupwise, Library, Pointwise, Product, Record, StepEvent
 from ._core import __version__ as __version__
 from ._core import formats as formats
@@ -65,15 +65,11 @@ __all__ = [
     "ScatteringTemperature",
     "SecondaryScatterer",
     "scattering_law",
-    "PreproMix",
-    "prepro_merge",
-    "prepro_mix",
-    "sixpak",
     "formats",
     "names",
     "hooks",
     "njoy",
-    "prepro",
+    "prustpro",
     *_steps_all,
 ]
 
@@ -202,34 +198,3 @@ def scattering_law(law: ScatteringLaw, *, threads: Optional[int] = None) -> Eval
     """A thermal scattering law (LEAPR), as an ``Evaluation`` for
     ``Thermal``."""
     return _core.scattering_law(_plain(law), threads=threads)
-
-
-def prepro_merge(evaluations: Sequence[Evaluation], *, label: str = "") -> Library:
-    """Merge two or more evaluations into a ``Library`` in MAT/MF/MT order (MERGER)."""
-    return _core.prepro_merge(list(evaluations), label=label)
-
-
-@dataclass(frozen=True, kw_only=True)
-class PreproMix:
-    """The settings of ``prepro_mix`` (MIXER)."""
-
-    title: tuple[str, str] = ("MIXER composite material", "")
-    za: int = 1
-    mat: int = 9999
-    mf: int = 3
-    mt: int = 1
-    by_atoms: bool = True
-
-
-def prepro_mix(
-    parts: Sequence[tuple[Pointwise, int, float]],
-    settings: PreproMix = PreproMix(),
-) -> Pointwise:
-    """Mix cross sections from one or more ``Pointwise`` materials (MIXER):
-    ``parts`` is a sequence of ``(data, mt, density)`` tuples."""
-    return _core.prepro_mix(list(parts), _plain(settings))
-
-
-def sixpak(data: Pointwise) -> dict[str, object]:
-    """Translate MF=6 double-differential data into MF=3, 4, 5, 9, 12, 14, 15 (SIXPAK)."""
-    return _core.sixpak(data)

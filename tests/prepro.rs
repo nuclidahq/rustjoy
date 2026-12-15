@@ -4,6 +4,7 @@
 use std::path::Path;
 use std::thread;
 
+use rustjoy::flow::prustpro as pp;
 use rustjoy::flow::*;
 use rustjoy::prepro;
 use rustjoy::tape::{Mode, Tape};
@@ -68,13 +69,13 @@ fn prepro_concurrent_threads_are_deterministic() {
 #[test]
 fn pure_prepro_pipeline_flow() {
     let h2 = example_eval("h2-reconr");
-    let pipe = Endf2c
-        | Linear::default()
-        | Recent::default()
-        | Sigma1::new(293.6)
-        | Legend::default()
-        | Fixup::default()
-        | Dictin;
+    let pipe = pp::Endf2c
+        | pp::Linear::default()
+        | pp::Recent::default()
+        | pp::Sigma1::new(293.6)
+        | pp::Legend::default()
+        | pp::Fixup::default()
+        | pp::Dictin;
     let pw = pipe.run(&h2).expect("pure PREPRO pipeline");
     assert_eq!(pw.name(), "H2");
     assert_eq!(pw.temperatures().len(), 1);
@@ -82,7 +83,7 @@ fn pure_prepro_pipeline_flow() {
     assert_eq!(pw.history().len(), 6);
 
     // Pipe into Groupie -> Product
-    let prod = Groupie::default().run(&pw).expect("Groupie");
+    let prod = pp::Groupie::default().run(&pw).expect("Groupie");
     assert_eq!(prod.what(), "groupie");
     assert!(!prod.log().is_empty());
 }
@@ -91,9 +92,9 @@ fn pure_prepro_pipeline_flow() {
 fn mixed_prepro_to_njoy_pipeline() {
     // PREPRO Endf2c + Linear + Recent -> NJOY Broaden + Heating + GroupAverage
     let h2 = example_eval("h2-reconr");
-    let pipe = Endf2c
-        | Linear::default()
-        | Recent::default()
+    let pipe = pp::Endf2c
+        | pp::Linear::default()
+        | pp::Recent::default()
         | Broaden::new([296.0])
         | Heating::default()
         | GroupAverage::new("lanl-30");
@@ -107,9 +108,9 @@ fn mixed_prepro_to_njoy_pipeline() {
 fn mixed_prepro_sigma1_to_njoy_heating_and_groupr() {
     // PREPRO Linear + Recent + Sigma1 -> NJOY Heating + GroupAverage
     let h2 = example_eval("h2-reconr");
-    let pipe = Linear::default()
-        | Recent::default()
-        | Sigma1::new(296.0)
+    let pipe = pp::Linear::default()
+        | pp::Recent::default()
+        | pp::Sigma1::new(296.0)
         | Heating::default()
         | GroupAverage::new("lanl-30");
     let gendf = pipe.run(&h2).expect("PREPRO Sigma1 -> NJOY Heating + GroupAverage");
@@ -122,7 +123,7 @@ fn mixed_njoy_reconstruct_to_prepro_sigma1_to_njoy_heating() {
     // NJOY Reconstruct -> PREPRO Sigma1 (auto-splices MF=2) -> NJOY Heating + GroupAverage
     let h2 = example_eval("h2-reconr");
     let pipe = Reconstruct::default()
-        | Sigma1::new(296.0)
+        | pp::Sigma1::new(296.0)
         | Heating::default()
         | GroupAverage::new("lanl-30");
     let gendf = pipe.run(&h2).expect("NJOY Reconstruct -> PREPRO Sigma1 -> NJOY");
@@ -134,7 +135,7 @@ fn mixed_njoy_reconstruct_to_prepro_sigma1_to_njoy_heating() {
 fn mixed_njoy_to_prepro_groupie() {
     // NJOY Reconstruct + Broaden (binary PENDF) -> PREPRO Groupie (auto text conversion)
     let h2 = example_eval("h2-reconr");
-    let pipe = Reconstruct::default() | Broaden::new([296.0]) | Groupie::default();
+    let pipe = Reconstruct::default() | Broaden::new([296.0]) | pp::Groupie::default();
     let prod = pipe.run(&h2).expect("NJOY -> PREPRO Groupie");
     assert_eq!(prod.what(), "groupie");
     assert!(!prod.log().is_empty());
@@ -144,13 +145,13 @@ fn mixed_njoy_to_prepro_groupie() {
 fn prepro_merge_and_error_handling() {
     let h2 = example_eval("h2-reconr");
     let b10 = example_eval("b10-gaspr");
-    let lib = prepro_merge(&[&h2, &b10], "H2 + B10").expect("prepro_merge");
+    let lib = pp::prepro_merge(&[&h2, &b10], "H2 + B10").expect("prepro_merge");
     assert_eq!(lib.len(), 2);
     assert!(lib.contains("H2"));
     assert!(lib.contains("B10"));
 
     // Invalid setting caught before running
-    let bad = Linear::with_tolerance(-0.5);
+    let bad = pp::Linear::with_tolerance(-0.5);
     let err = bad.run(&h2).unwrap_err();
     assert!(matches!(err, FlowError::Setting { .. }), "unexpected: {:?}", err);
 
