@@ -21,12 +21,13 @@
 //!
 //! ```no_run
 //! use rustjoy::flow::*;
+//! use rustjoy::flow::prustpro as pp;
 //!
 //! # fn main() -> rustjoy::flow::Result<()> {
 //! let sn119 = Evaluation::from_file("n-050_Sn_119.endf")?;
 //! // PREPRO reconstruction + NJOY broadening, heating, and grouping:
-//! let gendf = (Linear::default()
-//!     | Recent::default()
+//! let gendf = (pp::Linear::default()
+//!     | pp::Recent::default()
 //!     | Broaden::new([293.6])
 //!     | Heating::new([Kerma::Damage])
 //!     | GroupAverage::new("lanl-30"))
@@ -34,7 +35,7 @@
 //!
 //! // Or NJOY reconstruction + PREPRO Doppler broadening + NJOY heating:
 //! let pendf = (Reconstruct::default()
-//!     | Sigma1::new(293.6)
+//!     | pp::Sigma1::new(293.6)
 //!     | Heating::new([Kerma::Damage]))
 //!     .run(&sn119)?;
 //! # Ok(()) }
