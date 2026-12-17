@@ -37,7 +37,7 @@ impl Unit {
     }
 
     /// The records, to be changed (copied first if they are shared).
-    fn recs_mut(&mut self) -> &mut Vec<Vec<u8>> {
+    fn recs_mut(&mut self) -> &mut crate::tape::RecordBuf {
         Arc::make_mut(&mut self.recs)
     }
 }
@@ -218,6 +218,11 @@ impl Io {
         for (_, u) in self.units.iter_mut() {
             if u.dirty {
                 if let Some(p) = &u.path {
+                    // the store gets a copy of the Arc, so trim the records
+                    // here: a stored tape needs no room to grow
+                    if let Some(r) = Arc::get_mut(&mut u.recs) {
+                        r.shrink_to_fit();
+                    }
                     self.tapes.write(p, Mode::from_formatted(u.formatted), Arc::clone(&u.recs));
                 }
                 u.dirty = false;
@@ -313,7 +318,7 @@ impl Io {
         if u.pos >= u.recs.len() {
             fatal_runtime(&format!("Fortran runtime error: End of file (unit {})", nun));
         }
-        let r = u.recs[u.pos].clone();
+        let r = u.recs[u.pos].to_vec();
         u.pos += 1;
         r
     }
@@ -325,7 +330,7 @@ impl Io {
         let pos = u.pos;
         let recs = u.recs_mut();
         recs.truncate(pos);
-        recs.push(s.to_vec());
+        recs.push(s);
         u.pos += 1;
         u.dirty = true;
     }
@@ -335,7 +340,7 @@ impl Io {
         let pos = u.pos;
         let recs = u.recs_mut();
         recs.truncate(pos);
-        recs.push(s.as_bytes().to_vec());
+        recs.push(s.as_bytes());
         u.pos += 1;
         u.dirty = true;
     }
@@ -346,7 +351,7 @@ impl Io {
         if u.pos >= u.recs.len() {
             fatal_runtime(&format!("Fortran runtime error: End of file (unit {})", nun));
         }
-        let r = u.recs[u.pos].clone();
+        let r = u.recs[u.pos].to_vec();
         u.pos += 1;
         r
     }
@@ -382,7 +387,7 @@ impl Io {
         let pos = u.pos;
         let recs = u.recs_mut();
         recs.truncate(pos);
-        recs.push(rec.b);
+        recs.push(&rec.b);
         u.pos += 1;
         u.dirty = true;
     }

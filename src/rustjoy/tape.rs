@@ -40,7 +40,124 @@ impl Mode {
 
 /// The records of a tape. They are shared and copied only on a change, so a
 /// tape given to a run is never changed by it.
-pub type Records = Arc<Vec<Vec<u8>>>;
+pub type Records = Arc<RecordBuf>;
+
+/// Records one after another in one buffer, with where each ends.
+///
+/// A tape holds millions of records of 80 bytes or so. One allocation for
+/// all of them costs 8 bytes more per record (its end); a `Vec` per record
+/// cost its 24-byte header, the allocator's own header and its rounding,
+/// about half again the bytes of the record, and an allocation for every
+/// record written or read.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct RecordBuf {
+    data: Vec<u8>,
+    ends: Vec<usize>,
+}
+
+impl RecordBuf {
+    pub fn new() -> RecordBuf {
+        RecordBuf::default()
+    }
+
+    /// The number of records.
+    pub fn len(&self) -> usize {
+        self.ends.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.ends.is_empty()
+    }
+
+    fn start(&self, i: usize) -> usize {
+        if i == 0 {
+            0
+        } else {
+            self.ends[i - 1]
+        }
+    }
+
+    /// Record `i` (from 0).
+    pub fn get(&self, i: usize) -> Option<&[u8]> {
+        (i < self.len()).then(|| &self.data[self.start(i)..self.ends[i]])
+    }
+
+    pub fn first(&self) -> Option<&[u8]> {
+        self.get(0)
+    }
+
+    /// The records in order.
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &[u8]> + ExactSizeIterator + Clone + '_ {
+        (0..self.len()).map(move |i| &self.data[self.start(i)..self.ends[i]])
+    }
+
+    /// Add a record at the end.
+    pub fn push(&mut self, record: &[u8]) {
+        let need = self.data.len() + record.len();
+        if need > self.data.capacity() {
+            // grow by a quarter, not double: a tape is written once, and
+            // doubling would leave up to its size again unused
+            let more = (self.data.capacity() / 4).max(record.len()).max(4096);
+            self.data.reserve_exact(more);
+        }
+        self.data.extend_from_slice(record);
+        self.ends.push(self.data.len());
+    }
+
+    /// Keep the first `n` records.
+    pub fn truncate(&mut self, n: usize) {
+        if n < self.len() {
+            self.data.truncate(self.start(n));
+            self.ends.truncate(n);
+        }
+    }
+
+    /// Give back the memory that the records do not use.
+    pub fn shrink_to_fit(&mut self) {
+        self.data.shrink_to_fit();
+        self.ends.shrink_to_fit();
+    }
+
+    /// The records, each as its own `Vec`.
+    pub fn to_vec(&self) -> Vec<Vec<u8>> {
+        self.iter().map(<[u8]>::to_vec).collect()
+    }
+}
+
+impl std::ops::Index<usize> for RecordBuf {
+    type Output = [u8];
+    fn index(&self, i: usize) -> &[u8] {
+        match self.get(i) {
+            Some(r) => r,
+            None => panic!("record {} of {}", i, self.len()),
+        }
+    }
+}
+
+impl<R: AsRef<[u8]>> FromIterator<R> for RecordBuf {
+    fn from_iter<I: IntoIterator<Item = R>>(records: I) -> RecordBuf {
+        let records = records.into_iter();
+        let mut b = RecordBuf::new();
+        b.ends.reserve(records.size_hint().0);
+        for r in records {
+            b.push(r.as_ref());
+        }
+        b.shrink_to_fit();
+        b
+    }
+}
+
+impl From<Vec<Vec<u8>>> for RecordBuf {
+    fn from(records: Vec<Vec<u8>>) -> RecordBuf {
+        records.iter().collect()
+    }
+}
+
+impl std::fmt::Debug for RecordBuf {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.iter()).finish()
+    }
+}
 
 /// One tape: its mode and its records.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,17 +169,21 @@ pub struct Tape {
 impl Tape {
     /// An empty tape.
     pub fn new(mode: Mode) -> Tape {
-        Tape { mode, records: Arc::new(Vec::new()) }
+        Tape { mode, records: Arc::new(RecordBuf::new()) }
     }
 
-    pub fn from_records(mode: Mode, records: Vec<Vec<u8>>) -> Tape {
-        Tape { mode, records: Arc::new(records) }
+    pub fn from_records(mode: Mode, records: impl Into<RecordBuf>) -> Tape {
+        Tape { mode, records: Arc::new(records.into()) }
     }
 
     /// The records of a file's bytes, read in the given mode, as gfortran
     /// reads them.
     pub fn from_bytes(mode: Mode, bytes: &[u8]) -> Tape {
-        let mut recs = Vec::new();
+        let mut recs = RecordBuf::new();
+        // a text record is a line of the file less its newline, a binary
+        // record the file less its length markers: their bytes are at most
+        // the file's
+        recs.data.reserve_exact(bytes.len());
         match mode {
             Mode::Text => {
                 let mut start = 0;
@@ -70,12 +191,12 @@ impl Tape {
                     if *b == b'\n' {
                         // libgfortran treats CR-LF as a record terminator
                         let end = if i > start && bytes[i - 1] == b'\r' { i - 1 } else { i };
-                        recs.push(bytes[start..end].to_vec());
+                        recs.push(&bytes[start..end]);
                         start = i + 1;
                     }
                 }
                 if start < bytes.len() {
-                    recs.push(bytes[start..].to_vec());
+                    recs.push(&bytes[start..]);
                 }
             }
             Mode::Binary => {
@@ -89,41 +210,51 @@ impl Tape {
                     if n > bytes.len() - off - 4 {
                         break;
                     }
-                    let rec = bytes[off + 4..off + 4 + n].to_vec();
-                    recs.push(rec);
+                    recs.push(&bytes[off + 4..off + 4 + n]);
                     off += 8 + n;
                 }
             }
         }
+        recs.shrink_to_fit();
         Tape::from_records(mode, recs)
     }
 
     /// The bytes of the file that gfortran would write for this tape.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = Vec::new();
+        let per_record = if self.mode == Mode::Text { 1 } else { 8 };
+        let mut out = Vec::with_capacity(self.records.data.len() + per_record * self.records.len());
+        self.write_to(&mut out).expect("writing to a Vec does not fail");
+        out
+    }
+
+    /// Write the bytes of [`Tape::to_bytes`] to `w`, a record at a time.
+    fn write_to(&self, w: &mut impl std::io::Write) -> std::io::Result<()> {
         for r in self.records.iter() {
             match self.mode {
                 Mode::Text => {
-                    out.extend_from_slice(r);
-                    out.push(b'\n');
+                    w.write_all(r)?;
+                    w.write_all(b"\n")?;
                 }
                 Mode::Binary => {
                     let n = (r.len() as i32).to_le_bytes();
-                    out.extend_from_slice(&n);
-                    out.extend_from_slice(r);
-                    out.extend_from_slice(&n);
+                    w.write_all(&n)?;
+                    w.write_all(r)?;
+                    w.write_all(&n)?;
                 }
             }
         }
-        out
+        Ok(())
     }
 
     pub fn from_file(path: impl AsRef<Path>, mode: Mode) -> std::io::Result<Tape> {
         Ok(Tape::from_bytes(mode, &std::fs::read(path)?))
     }
 
+    /// Write the tape's file, without making a copy of its bytes first.
     pub fn to_file(&self, path: impl AsRef<Path>) -> std::io::Result<()> {
-        std::fs::write(path, self.to_bytes())
+        let mut w = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(path)?);
+        self.write_to(&mut w)?;
+        std::io::Write::flush(&mut w)
     }
 
     /// True when the file bytes of this tape, read back in its own mode,
@@ -207,7 +338,11 @@ impl TapeStore {
     }
 
     /// Store the records of a unit (the unit is closed or the run ends).
-    pub fn write(&mut self, name: &str, mode: Mode, records: Records) {
+    pub fn write(&mut self, name: &str, mode: Mode, mut records: Records) {
+        // a unit's records keep room to grow; a stored tape needs none
+        if let Some(r) = Arc::get_mut(&mut records) {
+            r.shrink_to_fit();
+        }
         let tape = Tape { mode, records };
         let same = tape.reads_back_same();
         let replaced = match self.entries.get(name) {
@@ -272,6 +407,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn record_buf_truncate_and_growth() {
+        // records of 0 to 89 bytes, 9000 bytes in all: past the first 4096
+        let rec = |i: usize| vec![i as u8; i % 90];
+        let mut b = RecordBuf::new();
+        for i in 0..200 {
+            b.push(&rec(i));
+        }
+        assert_eq!(b.len(), 200);
+        assert!(b.iter().enumerate().all(|(i, r)| r == rec(i).as_slice()));
+        // grown by a quarter at a time, not doubled
+        assert!(b.data.capacity() <= b.data.len() + (b.data.len() / 4).max(4096));
+        b.truncate(100);
+        assert_eq!(b.len(), 100);
+        assert_eq!(b.data.len(), (0..100).map(|i| i % 90).sum::<usize>());
+        assert_eq!(&b[99], rec(99).as_slice());
+        b.push(b"next");
+        assert_eq!((b.len(), &b[100]), (101, &b"next"[..]));
+        b.truncate(0);
+        assert!(b.is_empty() && b.data.is_empty() && b.get(0).is_none());
+    }
+
+    #[test]
     fn bytes_round_trip() {
         let t = Tape::from_records(Mode::Binary, vec![vec![1, 2, 3], vec![], vec![9; 10]]);
         assert_eq!(Tape::from_bytes(Mode::Binary, &t.to_bytes()), t);
@@ -295,7 +452,7 @@ mod tests {
         let mut s = TapeStore::new();
         s.write("tape20", Mode::Text, t.records.clone());
         let r = s.read("tape20", Mode::Text).unwrap();
-        assert_eq!(*r, Tape::from_bytes(Mode::Text, &t.to_bytes()).records.to_vec());
+        assert_eq!(r.to_vec(), Tape::from_bytes(Mode::Text, &t.to_bytes()).records.to_vec());
         assert_eq!(r.len(), 3);
     }
 
@@ -306,7 +463,7 @@ mod tests {
         let mut s = TapeStore::new();
         s.write("tape20", Mode::Text, t.records.clone());
         let r = s.read("tape20", Mode::Binary).unwrap();
-        assert_eq!(*r, vec![b"A".to_vec()]);
+        assert_eq!(r.to_vec(), vec![b"A".to_vec()]);
     }
 
     #[test]

@@ -150,16 +150,16 @@ fn ensure_mf2_for_sigma1(pointwise: &Pointwise) -> Applied<Tape> {
         format::in_mode(eval.tape(), Mode::Text)?
     };
     // Collect MF=2 records from eval_text (including the FEND that closes MF=2).
-    let mut mf2_recs: Vec<Vec<u8>> = Vec::new();
+    let mut mf2_recs: Vec<&[u8]> = Vec::new();
     let mut in_mf2 = false;
     for r in eval_text.records.iter().skip(1) {
         match record_mf(r) {
             Some(2) => {
                 in_mf2 = true;
-                mf2_recs.push(r.clone());
+                mf2_recs.push(r);
             }
             Some(0) if in_mf2 => {
-                mf2_recs.push(r.clone());
+                mf2_recs.push(r);
                 break;
             }
             _ if in_mf2 => break,
@@ -170,19 +170,22 @@ fn ensure_mf2_for_sigma1(pointwise: &Pointwise) -> Applied<Tape> {
         return Ok(text_tape);
     }
     // Insert mf2_recs right before the first MF >= 3 record.
-    let mut out = Vec::with_capacity(text_tape.records.len() + mf2_recs.len());
+    let mut out = crate::tape::RecordBuf::new();
     let mut inserted = false;
     for (idx, r) in text_tape.records.iter().enumerate() {
         if !inserted && idx > 0 {
             if let Some(mf) = record_mf(r) {
                 if mf >= 3 {
-                    out.extend(mf2_recs.iter().cloned());
+                    for m in &mf2_recs {
+                        out.push(m);
+                    }
                     inserted = true;
                 }
             }
         }
-        out.push(r.clone());
+        out.push(r);
     }
+    out.shrink_to_fit();
     Ok(Tape { mode: Mode::Text, records: Arc::new(out) })
 }
 
