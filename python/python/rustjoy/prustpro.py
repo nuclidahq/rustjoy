@@ -63,6 +63,7 @@ __all__ = [
     "Legend",
     "Fixup",
     "Spectra",
+    "Select",
     "Groupie",
     "Virgin",
     # Flow functions (multi-material / multi-output)
@@ -218,6 +219,19 @@ class Spectra(Step[Pointwise, Pointwise]):
 
 
 @dataclass(frozen=True, kw_only=True)
+class Select(Step[Pointwise, Pointwise]):
+    """Select MAT/MF/MT (or ZA/MF/MT) section ranges from a ``Pointwise`` tape (MERGER)."""
+
+    _input: ClassVar[Optional[str]] = "Pointwise"
+    _output: ClassVar[Optional[str]] = "Pointwise"
+
+    requests: Sequence[tuple[int, int, int, int, int, int]]
+    label: str = ""
+    tape_number: int = 0
+    by_za: bool = False
+
+
+@dataclass(frozen=True, kw_only=True)
 class Groupie(Step[Pointwise, Product]):
     """Multi-group averages, self-shielded cross sections and multi-band parameters (GROUPIE)."""
 
@@ -260,17 +274,29 @@ class Virgin(Step[Pointwise, Product]):
 
 
 def merge(
-    evaluations: Sequence[Evaluation],
+    inputs: Sequence[Union[Pointwise, Evaluation, Tape]],
     *,
     label: str = "",
+    tape_number: int = 1,
+    by_za: bool = False,
     requests: Sequence[tuple[int, int, int, int, int, int]] = (),
-) -> Library:
-    """Merge one or more evaluations into a ``Library`` in MAT/MF/MT order (MERGER).
+) -> Union[Library, Pointwise]:
+    """Merge one or more ``Pointwise``, ``Evaluation``, or ``Tape`` objects in MAT/MF/MT order (MERGER).
+
+    Returns a ``Library`` when all inputs are ``Evaluation`` or when the merged
+    tape contains multiple materials, and a ``Pointwise`` when merging
+    ``Pointwise``/``Tape`` inputs for a single material.
 
     ``requests`` is an optional sequence of ``(mat1, mf1, mt1, mat2, mf2, mt2)``
     selection ranges (up to 100).
     """
-    return _core.prepro_merge(list(evaluations), label=label, requests=list(requests))
+    return _core.prepro_merge(
+        list(inputs),
+        label=label,
+        tape_number=tape_number,
+        by_za=by_za,
+        requests=list(requests),
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -337,6 +337,11 @@ impl Library {
             .map_err(|e| FlowError::Data(format!("select MAT {}: {}", mat, e)))?;
         Evaluation::from_tape(out.tape)
     }
+
+    /// Convert a single-material library into [`Pointwise`] data.
+    pub fn to_pointwise(&self) -> Result<Pointwise> {
+        Pointwise::from_tape(self.tape.clone())
+    }
 }
 
 // ---------------------------------------------------------------------------

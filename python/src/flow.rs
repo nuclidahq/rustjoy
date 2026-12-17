@@ -242,6 +242,11 @@ macro_rules! io_methods {
             fn from_bytes(py: Python<'_>, data: &[u8], format: Option<&str>) -> PyResult<Self> {
                 <$inner>::from_bytes(data, format).py(py).map(Self)
             }
+            /// Build from an in-memory NJOY/PREPRO Tape.
+            #[staticmethod]
+            fn from_tape(py: Python<'_>, tape: &Bound<'_, Tape>) -> PyResult<Self> {
+                <$inner>::from_tape(crate::get(tape)).py(py).map(Self)
+            }
             /// Write a file. With no format: from the file name extension,
             /// else ENDF.
             #[pyo3(signature = (path, format=None))]
@@ -372,6 +377,10 @@ impl PyLibrary {
             .map(|i| slf.0.at(i).map(PyEvaluation).map_err(|e| flow_error(py, e)))
             .collect::<PyResult<_>>()?;
         Ok(PyList::new(py, v)?.try_iter()?.into_any().unbind())
+    }
+    /// Convert a single-material library into Pointwise data.
+    fn to_pointwise(&self, py: Python<'_>) -> PyResult<PyPointwise> {
+        self.0.to_pointwise().py(py).map(PyPointwise)
     }
 }
 
@@ -1036,6 +1045,15 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
                 keep_evaluated: s.get("keep_evaluated", d.keep_evaluated)?,
             })
         }
+        "Select" => {
+            let d = flow::prustpro::Select::default();
+            Arc::new(flow::prustpro::Select {
+                requests: s.req("requests")?,
+                label: s.get("label", d.label)?,
+                tape_number: s.get("tape_number", d.tape_number)?,
+                by_za: s.get("by_za", d.by_za)?,
+            })
+        }
         "Groupie" => {
             let d = flow::prustpro::Groupie::default();
             Arc::new(flow::prustpro::Groupie {
@@ -1594,21 +1612,53 @@ pub(crate) fn names(py: Python<'_>) -> PyResult<Py<PyDict>> {
 }
 
 #[pyfunction]
-#[pyo3(signature = (evaluations, *, label="", requests=Vec::new()))]
+#[pyo3(signature = (inputs, *, label="", tape_number=1, by_za=false, requests=Vec::new()))]
 fn prepro_merge(
     py: Python<'_>,
-    evaluations: Vec<Bound<'_, PyEvaluation>>,
+    inputs: Vec<Bound<'_, PyAny>>,
     label: &str,
+    tape_number: i32,
+    by_za: bool,
     requests: Vec<(i32, i32, i32, i32, i32, i32)>,
-) -> PyResult<PyLibrary> {
-    let evals: Vec<flow::Evaluation> = evaluations.iter().map(|e| e.get().0.clone()).collect();
-    let lbl = label.to_string();
-    py.detach(move || {
-        let refs: Vec<&flow::Evaluation> = evals.iter().collect();
-        flow::prustpro::prepro_merge_with(&refs, &lbl, &requests)
-    })
-    .py(py)
-    .map(PyLibrary)
+) -> PyResult<Py<PyAny>> {
+    let mut tapes = Vec::with_capacity(inputs.len());
+    let mut all_eval = true;
+    let mut first_eval: Option<flow::Evaluation> = None;
+    for item in &inputs {
+        if let Ok(e) = item.cast::<PyEvaluation>() {
+            tapes.push(e.get().0.tape().clone());
+        } else if let Ok(p) = item.cast::<PyPointwise>() {
+            all_eval = false;
+            if first_eval.is_none() {
+                first_eval = p.get().0.evaluation().cloned();
+            }
+            tapes.push(p.get().0.tape().clone());
+        } else if let Ok(t) = item.cast::<Tape>() {
+            all_eval = false;
+            tapes.push(crate::get(t));
+        } else {
+            return Err(PyTypeError::new_err(format!(
+                "merge inputs must be Pointwise, Evaluation, or Tape, not {}",
+                item.get_type().name()?
+            )));
+        }
+    }
+    let opts = njoy::prepro::MergerOpts {
+        label: label.to_string(),
+        tape_number,
+        by_za,
+        requests,
+    };
+    let merged = py
+        .detach(move || {
+            let refs: Vec<&njoy::tape::Tape> = tapes.iter().collect();
+            flow::prustpro::prepro_merge_tapes(&refs, &opts, !all_eval, first_eval.as_ref())
+        })
+        .py(py)?;
+    match merged {
+        flow::prustpro::Merged::Pointwise(pw) => Ok(Py::new(py, PyPointwise(pw))?.into_any()),
+        flow::prustpro::Merged::Library(lib) => Ok(Py::new(py, PyLibrary(lib))?.into_any()),
+    }
 }
 
 #[pyfunction]

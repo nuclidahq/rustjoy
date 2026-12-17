@@ -297,7 +297,8 @@ pub fn recent(endf: &Tape, opts: &RecentOpts) -> Result<PreproTapeOutput, Prepro
     ));
     inp.push_str("ENDFB.IN\nENDFB.OUT\n");
     if opts.ranges.is_empty() {
-        inp.push('\n');
+        let hi = if opts.by_za { 999999 } else { 9999 };
+        inp.push_str(&format!("{}{}\n\n", i11(1), i11(hi)));
     } else {
         for &(lo, hi) in &opts.ranges {
             inp.push_str(&format!("{}{}\n", i11(lo), i11(hi)));

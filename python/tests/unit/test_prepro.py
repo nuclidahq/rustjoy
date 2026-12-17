@@ -114,3 +114,75 @@ def test_nis_prepro_options_in_python(tmp_path: Path, monkeypatch: pytest.Monkey
 
     # Still zero files written to disk
     assert list(tmp_path.iterdir()) == []
+
+
+def test_recent_honors_tolerance_and_tolerance_table() -> None:
+    sn119 = rj.Evaluation.from_file(EXAMPLES / "sn119-heatr" / "tape20")
+    lin = sn119 | pp.Linear()
+
+    fine = lin | pp.Recent(tolerance=1e-4)
+    coarse = lin | pp.Recent(tolerance=1e-2)
+    assert fine.to_bytes() != coarse.to_bytes()
+
+    fine_ref = pp.recent(lin.tape, tolerance=1e-4, ranges=[(1, 9999)])
+    coarse_ref = pp.recent(lin.tape, tolerance=1e-2, ranges=[(1, 9999)])
+    assert fine.to_bytes() == fine_ref.to_bytes()
+    assert coarse.to_bytes() == coarse_ref.to_bytes()
+
+    table = [(0.0, 1e-2), (1e3, 1e-4)]
+    tabled = lin | pp.Recent(tolerance_table=table)
+    tabled_ref = pp.recent(lin.tape, tolerance_table=table, ranges=[(1, 9999)])
+    assert tabled.to_bytes() == tabled_ref.to_bytes()
+    assert tabled.to_bytes() != coarse.to_bytes()
+
+
+def test_select_step_and_pointwise_merge() -> None:
+    h2 = rj.Evaluation.from_file(EXAMPLES / "h2-reconr" / "tape20")
+    b10 = rj.Evaluation.from_file(EXAMPLES / "b10-gaspr" / "tape20")
+
+    # Select validates non-empty requests
+    with pytest.raises(rj.SettingError):
+        pp.Select(requests=[])
+
+    # Pipeable Select chaining on Pointwise (including binary NJOY PENDF)
+    pendf = h2 | rj.Reconstruct() | rj.Broaden(temperatures=[296.0])
+    req_njoy = [(1, 1, 1, 9999, 1, 999), (1, 3, 1, 9999, 3, 2)]
+    njoy_filtered = pendf | pp.Select(requests=req_njoy)
+    assert isinstance(njoy_filtered, rj.Pointwise)
+    assert njoy_filtered.evaluation is not None
+
+    ref = pp.merger([pendf.tape], label="", tape_number=0, requests=req_njoy)
+    assert njoy_filtered.to_bytes() == ref.to_bytes()
+
+    # Pointwise.from_tape and Library.to_pointwise
+    pw_from_tape = rj.Pointwise.from_tape(ref)
+    assert pw_from_tape.name == "H2"
+    assert pw_from_tape.to_bytes() == ref.to_bytes()
+
+    lib_single = pp.merge([h2], requests=req_njoy)
+    assert isinstance(lib_single, rj.Library)
+    assert lib_single.to_pointwise().name == "H2"
+
+    lib_multi = pp.merge([h2, b10], label="H2 + B10")
+    assert isinstance(lib_multi, rj.Library)
+    assert len(lib_multi) == 2
+
+    # Pointwise-aware merge([Pointwise, Tape]) and merge([Pointwise, Pointwise])
+    # return Pointwise and pipe directly into Activate() and Select()
+    sigma1 = h2 | pp.Linear() | pp.Recent() | pp.Sigma1(temperature=296.0)
+    merged_pw_tape = pp.merge([sigma1, ref], label="", tape_number=0)
+    assert isinstance(merged_pw_tape, rj.Pointwise)
+    assert merged_pw_tape.evaluation is not None
+    activated = merged_pw_tape | pp.Activate()
+    assert isinstance(activated, rj.Pointwise)
+
+    merged_both = pp.merge([activated, njoy_filtered], label="", tape_number=0)
+    assert isinstance(merged_both, rj.Pointwise)
+    final = (
+        merged_both
+        | pp.Select(requests=req_njoy)
+        | pp.Select(requests=[(1, 1, 451, 9999, 1, 451), (1, 3, 1, 9999, 3, 1)])
+    )
+    assert isinstance(final, rj.Pointwise)
+    assert final.name == "H2"
+

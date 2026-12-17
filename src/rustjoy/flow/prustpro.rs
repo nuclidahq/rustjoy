@@ -12,6 +12,7 @@
 //! | [`Fixup`] | FIXUP | [`Pointwise`] | [`Pointwise`] |
 //! | [`Dictin`] | DICTIN | [`Pointwise`] | [`Pointwise`] |
 //! | [`Spectra`] | SPECTRA | [`Pointwise`] | [`Pointwise`] |
+//! | [`Select`] | MERGER | [`Pointwise`] | [`Pointwise`] |
 //! | [`Groupie`] | GROUPIE | [`Pointwise`] | [`Product`] |
 //! | [`Virgin`] | VIRGIN | [`Pointwise`] | [`Product`] |
 //!
@@ -721,6 +722,71 @@ impl Process for Spectra {
     }
 }
 
+/// Select MAT/MF/MT (or ZA/MF/MT) section ranges from a [`Pointwise`] tape (`MERGER`).
+#[derive(Clone, Debug)]
+pub struct Select {
+    /// MAT/MF/MT (or ZA/MF/MT) request ranges `(mat1, mf1, mt1, mat2, mf2, mt2)` (1 to 100 ranges).
+    pub requests: Vec<(i32, i32, i32, i32, i32, i32)>,
+    /// Output tape label (up to 66 chars; default `""`).
+    pub label: String,
+    /// Tape number on the label card (default `0`).
+    pub tape_number: i32,
+    /// Retrieve by ZA instead of MAT (default `false`).
+    pub by_za: bool,
+}
+
+impl Default for Select {
+    fn default() -> Self {
+        Select {
+            requests: Vec::new(),
+            label: String::new(),
+            tape_number: 0,
+            by_za: false,
+        }
+    }
+}
+
+impl Select {
+    /// Select the given `(mat1, mf1, mt1, mat2, mf2, mt2)` request ranges.
+    pub fn new(requests: impl Into<Vec<(i32, i32, i32, i32, i32, i32)>>) -> Select {
+        Select { requests: requests.into(), ..Default::default() }
+    }
+}
+
+impl Process for Select {
+    type Input = Pointwise;
+    type Output = Pointwise;
+    fn name(&self) -> &'static str {
+        "Select"
+    }
+    fn describe(&self) -> String {
+        format!("Select({} ranges)", self.requests.len())
+    }
+    fn validate(&self) -> Valid {
+        if self.requests.is_empty() {
+            return Err("Select needs at least one request range".into());
+        }
+        if self.requests.len() > 100 {
+            return Err(format!("Select allows at most 100 request ranges, got {}", self.requests.len()));
+        }
+        Ok(())
+    }
+    fn check_state(&self, _state: &mut State) -> Check {
+        Ok(Vec::new())
+    }
+    fn apply(&self, input: &Pointwise, _options: &Options) -> Applied<Pointwise> {
+        let opts = MergerOpts {
+            label: self.label.clone(),
+            tape_number: self.tape_number,
+            by_za: self.by_za,
+            requests: self.requests.clone(),
+        };
+        let out = prepro::merger(&[input.tape()], &opts)?;
+        let rec = record(self.describe(), &out.listing, &out.terminal);
+        next_pointwise(input, out.tape, rec)
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Groupie, Virgin (Pointwise -> Product)
 
@@ -930,7 +996,7 @@ impl Process for Virgin {
     }
 }
 
-pipe!(Endf2c, Linear, Recent, Sigma1, Activate, Legend, Fixup, Dictin, Spectra, Groupie, Virgin);
+pipe!(Endf2c, Linear, Recent, Sigma1, Activate, Legend, Fixup, Dictin, Spectra, Select, Groupie, Virgin);
 
 // ---------------------------------------------------------------------------
 // Multi-material / multi-output functions: prepro_merge, prepro_mix, sixpak
@@ -958,6 +1024,55 @@ pub fn prepro_merge_with(
         error: Box::new(e),
     })?;
     Library::from_tape(out.tape)
+}
+
+/// Merge one or more tapes (e.g. from [`Pointwise`], [`Evaluation`], or raw [`Tape`])
+/// into a single-material [`Pointwise`] (`MERGER`).
+pub fn prepro_merge_pointwise(tapes: &[&Tape], opts: &MergerOpts) -> Result<Pointwise> {
+    let out = prepro::merger(tapes, opts).map_err(|e| FlowError::Prepro {
+        position: 1,
+        step: "Merger".into(),
+        error: Box::new(e),
+    })?;
+    let rec = record("Merger".into(), &out.listing, &out.terminal);
+    Ok(Pointwise {
+        p: Processed::first(out.tape, rec, Vec::new(), "pointwise")?,
+        evaluation: None,
+    })
+}
+
+/// Output of [`prepro_merge_tapes`]: [`Pointwise`] for a single material or [`Library`] for multiple materials.
+#[derive(Clone, Debug)]
+pub enum Merged {
+    Pointwise(Pointwise),
+    Library(Library),
+}
+
+/// Merge one or more tapes (`MERGER`), returning [`Merged::Pointwise`] when
+/// `prefer_pointwise` is true and the merged tape has one material, or
+/// [`Merged::Library`] otherwise.
+pub fn prepro_merge_tapes(
+    tapes: &[&Tape],
+    opts: &MergerOpts,
+    prefer_pointwise: bool,
+    evaluation: Option<&Evaluation>,
+) -> Result<Merged> {
+    let out = prepro::merger(tapes, opts).map_err(|e| FlowError::Prepro {
+        position: 1,
+        step: "Merger".into(),
+        error: Box::new(e),
+    })?;
+    if prefer_pointwise {
+        let blocks = super::header::blocks(&out.tape);
+        let mats = super::header::materials(&blocks);
+        if mats.len() == 1 {
+            let rec = record("Merger".into(), &out.listing, &out.terminal);
+            let p = Processed::first(out.tape, rec, Vec::new(), "pointwise")?;
+            let eval = evaluation.filter(|e| e.material().mat == p.material.mat).cloned();
+            return Ok(Merged::Pointwise(Pointwise { p, evaluation: eval }));
+        }
+    }
+    Ok(Merged::Library(Library::from_tape(out.tape)?))
 }
 
 /// Settings for [`prepro_mix`] (`MIXER`).
