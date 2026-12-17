@@ -1,14 +1,13 @@
 //! `rustjoy`: a Rust port of the MODER, RECONR, BROADR, HEATR, THERMR,
-//! UNRESR, GASPR, PURR, LEAPR, MIXR, RESXSR, DTFR, GAMINR, GROUPR and
-//! POWR modules of NJOY2016.
+//! UNRESR, GASPR, PURR, LEAPR, MIXR, RESXSR, DTFR, GAMINR, GROUPR, POWR,
+//! ERRORR, COVR, PLOTR, VIEWR and ACER modules of NJOY2016.
 //!
 //! Usage is the same as `njoy`: the input deck is read from standard input,
 //! the listing is written to the file `output`, terminal messages go to
 //! standard output, and ENDF/PENDF tapes are `tapeNN` files in the current
-//! directory. Only the `moder`, `reconr`, `broadr`, `heatr`, `thermr`,
-//! `unresr`, `gaspr`, `purr`, `leapr`, `mixr`, `resxsr`,
-//! `dtfr`, `gaminr`, `groupr` and `powr` modules (and `--` comment cards)
-//! are supported.
+//! directory. Only those modules (and `--` comment cards) are supported.
+//! `rustjoy --version` prints the version of rustjoy and of the NJOY2016 it
+//! ports.
 
 use rustjoy::deck::{DeckState, Options};
 use rustjoy::{ffmt, fio, tape, util};
@@ -23,6 +22,10 @@ const LAB: &str = "lanl t2 ";
 const MX: &str = "        ";
 
 fn main() {
+    if std::env::args().skip(1).any(|a| a == "--version" || a == "-V") {
+        println!("rustjoy {} (NJOY2016 {}, {})", rustjoy::VERSION, rustjoy::NJOY_VERSION, rustjoy::NJOY_COMMIT);
+        return;
+    }
     let mut input = Vec::new();
     std::io::stdin().read_to_end(&mut input).expect("reading standard input");
     // A tape is read from its file the first time a unit opens it.

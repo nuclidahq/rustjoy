@@ -1,4 +1,12 @@
 //! Rust port of NJOY2016 modules (RECONR, BROADR).
+
+/// The version of rustjoy.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The NJOY2016 version that rustjoy ports.
+pub const NJOY_VERSION: &str = "2016.80";
+/// The NJOY2016 commit that rustjoy ports.
+pub const NJOY_COMMIT: &str = "ab27c64";
+
 pub mod api;
 pub mod broadr;
 pub mod covr;
