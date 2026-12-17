@@ -431,6 +431,9 @@ impl Process for Sigma1 {
                 state.temperatures.len()
             ));
         }
+        if !state.sections.is_empty() && !state.sections.iter().any(|&(mf, _)| mf == 3) {
+            return Err("Sigma1 needs MF=3 cross sections".into());
+        }
         state.temperatures = vec![self.temperature];
         Ok(Vec::new())
     }
@@ -771,7 +774,23 @@ impl Process for Select {
         }
         Ok(())
     }
-    fn check_state(&self, _state: &mut State) -> Check {
+    fn check_state(&self, state: &mut State) -> Check {
+        if !self.by_za && !state.sections.is_empty() {
+            let mat = state.mat;
+            state.sections.retain(|&(mf, mt)| {
+                self.requests.iter().any(|&(m1, f1, t1, m2, f2, t2)| {
+                    let m2 = if m2 <= 0 { 9999 } else { m2.max(m1) };
+                    let f2 = if f2 <= 0 { 99 } else { f2 };
+                    let t2 = if t2 <= 0 { 999 } else { t2 };
+                    (mat == 0 || (m1..=m2).contains(&mat))
+                        && (f1..=f2).contains(&mf)
+                        && (t1..=t2).contains(&mt)
+                })
+            });
+            if state.sections.is_empty() {
+                return Err("Select removes all sections from the data".into());
+            }
+        }
         Ok(Vec::new())
     }
     fn apply(&self, input: &Pointwise, _options: &Options) -> Applied<Pointwise> {
@@ -1001,6 +1020,24 @@ pipe!(Endf2c, Linear, Recent, Sigma1, Activate, Legend, Fixup, Dictin, Spectra, 
 // ---------------------------------------------------------------------------
 // Multi-material / multi-output functions: prepro_merge, prepro_mix, sixpak
 
+/// An input to [`prepro_merge_library`] or [`prepro_merge_pointwise`].
+#[derive(Clone, Copy)]
+pub enum MergeInput<'a> {
+    Pointwise(&'a Pointwise),
+    Evaluation(&'a Evaluation),
+    Tape(&'a Tape),
+}
+
+impl<'a> MergeInput<'a> {
+    fn tape(self) -> &'a Tape {
+        match self {
+            MergeInput::Pointwise(p) => p.tape(),
+            MergeInput::Evaluation(e) => e.tape(),
+            MergeInput::Tape(t) => t,
+        }
+    }
+}
+
 /// Merge two or more evaluations into a single [`Library`] in MAT/MF/MT order (`MERGER`).
 pub fn prepro_merge(evaluations: &[&Evaluation], label: &str) -> Result<Library> {
     prepro_merge_with(evaluations, label, &[])
@@ -1012,13 +1049,20 @@ pub fn prepro_merge_with(
     label: &str,
     requests: &[(i32, i32, i32, i32, i32, i32)],
 ) -> Result<Library> {
-    let tapes: Vec<&Tape> = evaluations.iter().map(|e| e.tape()).collect();
+    let inputs: Vec<MergeInput<'_>> = evaluations.iter().map(|e| MergeInput::Evaluation(e)).collect();
     let opts = MergerOpts {
-        label: if label.is_empty() { "MERGED ENDF TAPE".into() } else { label.to_string() },
+        label: label.to_string(),
+        tape_number: 0,
+        by_za: false,
         requests: requests.to_vec(),
-        ..Default::default()
     };
-    let out = prepro::merger(&tapes, &opts).map_err(|e| FlowError::Prepro {
+    prepro_merge_library(&inputs, &opts)
+}
+
+/// Merge one or more [`Pointwise`], [`Evaluation`], or [`Tape`] inputs into a [`Library`] (`MERGER`).
+pub fn prepro_merge_library(inputs: &[MergeInput<'_>], opts: &MergerOpts) -> Result<Library> {
+    let tapes: Vec<&Tape> = inputs.iter().map(|i| i.tape()).collect();
+    let out = prepro::merger(&tapes, opts).map_err(|e| FlowError::Prepro {
         position: 1,
         step: "Merger".into(),
         error: Box::new(e),
@@ -1026,53 +1070,59 @@ pub fn prepro_merge_with(
     Library::from_tape(out.tape)
 }
 
-/// Merge one or more tapes (e.g. from [`Pointwise`], [`Evaluation`], or raw [`Tape`])
-/// into a single-material [`Pointwise`] (`MERGER`).
-pub fn prepro_merge_pointwise(tapes: &[&Tape], opts: &MergerOpts) -> Result<Pointwise> {
-    let out = prepro::merger(tapes, opts).map_err(|e| FlowError::Prepro {
+/// Merge one or more [`Pointwise`], [`Evaluation`], or [`Tape`] inputs into a
+/// single-material [`Pointwise`] (`MERGER`).
+///
+/// Preserves the combined `history` and `plots` of all [`Pointwise`] inputs (in
+/// order, deduplicating shared step records) and appends the `Merger` record.
+/// Carries over the first [`Evaluation`] whose MAT matches the merged material
+/// (checking `Pointwise::evaluation()` first, then direct `Evaluation` inputs),
+/// or `None` if no matching evaluation is present.
+///
+/// Returns [`FlowError::Data`] if the merged tape does not contain exactly one material.
+pub fn prepro_merge_pointwise(inputs: &[MergeInput<'_>], opts: &MergerOpts) -> Result<Pointwise> {
+    let tapes: Vec<&Tape> = inputs.iter().map(|i| i.tape()).collect();
+    let out = prepro::merger(&tapes, opts).map_err(|e| FlowError::Prepro {
         position: 1,
         step: "Merger".into(),
         error: Box::new(e),
     })?;
-    let rec = record("Merger".into(), &out.listing, &out.terminal);
-    Ok(Pointwise {
-        p: Processed::first(out.tape, rec, Vec::new(), "pointwise")?,
-        evaluation: None,
-    })
-}
 
-/// Output of [`prepro_merge_tapes`]: [`Pointwise`] for a single material or [`Library`] for multiple materials.
-#[derive(Clone, Debug)]
-pub enum Merged {
-    Pointwise(Pointwise),
-    Library(Library),
-}
-
-/// Merge one or more tapes (`MERGER`), returning [`Merged::Pointwise`] when
-/// `prefer_pointwise` is true and the merged tape has one material, or
-/// [`Merged::Library`] otherwise.
-pub fn prepro_merge_tapes(
-    tapes: &[&Tape],
-    opts: &MergerOpts,
-    prefer_pointwise: bool,
-    evaluation: Option<&Evaluation>,
-) -> Result<Merged> {
-    let out = prepro::merger(tapes, opts).map_err(|e| FlowError::Prepro {
-        position: 1,
-        step: "Merger".into(),
-        error: Box::new(e),
-    })?;
-    if prefer_pointwise {
-        let blocks = super::header::blocks(&out.tape);
-        let mats = super::header::materials(&blocks);
-        if mats.len() == 1 {
-            let rec = record("Merger".into(), &out.listing, &out.terminal);
-            let p = Processed::first(out.tape, rec, Vec::new(), "pointwise")?;
-            let eval = evaluation.filter(|e| e.material().mat == p.material.mat).cloned();
-            return Ok(Merged::Pointwise(Pointwise { p, evaluation: eval }));
+    let mut history: Vec<Arc<Record>> = Vec::new();
+    let mut plots: Vec<(String, Tape)> = Vec::new();
+    for item in inputs {
+        if let MergeInput::Pointwise(pw) = item {
+            for r in pw.history() {
+                if !history.iter().any(|existing| Arc::ptr_eq(existing, r)) {
+                    history.push(r.clone());
+                }
+            }
+            for (name, tape) in pw.plots() {
+                if !plots.iter().any(|(n, t)| n == name && Arc::ptr_eq(&t.records, &tape.records)) {
+                    plots.push((name.clone(), tape.clone()));
+                }
+            }
         }
     }
-    Ok(Merged::Library(Library::from_tape(out.tape)?))
+    history.push(Arc::new(record("Merger".into(), &out.listing, &out.terminal)));
+
+    let p = Processed::with_history(out.tape, history, plots, "pointwise")?;
+    let mat = p.material.mat;
+    let evaluation = inputs
+        .iter()
+        .find_map(|item| match item {
+            MergeInput::Pointwise(pw) => pw.evaluation().filter(|e| e.material().mat == mat),
+            _ => None,
+        })
+        .or_else(|| {
+            inputs.iter().find_map(|item| match item {
+                MergeInput::Evaluation(e) if e.material().mat == mat => Some(*e),
+                _ => None,
+            })
+        })
+        .cloned();
+
+    Ok(Pointwise { p, evaluation })
 }
 
 /// Settings for [`prepro_mix`] (`MIXER`).

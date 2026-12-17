@@ -586,6 +586,7 @@ fn recent_honors_tolerance_and_tolerance_table_when_ranges_empty() {
 #[test]
 fn select_step_and_pointwise_merge() {
     let h2 = example_eval("h2-reconr");
+    let b10 = example_eval("b10-gaspr");
     let pendf = (Reconstruct::default() | Broaden::new([296.0])).run(&h2).expect("NJOY pendf");
 
     let reqs = vec![(1, 1, 1, 9999, 1, 999), (1, 3, 1, 9999, 3, 2)];
@@ -600,21 +601,47 @@ fn select_step_and_pointwise_merge() {
     let err = pp::Select::default().run(&pendf).unwrap_err();
     assert!(matches!(err, FlowError::Setting { .. }), "unexpected: {:?}", err);
 
-    // Library::to_pointwise
-    let lib = pp::prepro_merge_with(&[&h2], "", &reqs).expect("single-eval merge");
-    let pw_from_lib = lib.to_pointwise().expect("to_pointwise");
+    // Select::check_state catches stripping MF=3 before Sigma1 and empty selections
+    let no_mf3 = pp::Select::new(vec![(1, 1, 1, 9999, 1, 999)]) | pp::Sigma1::new(296.0);
+    let err = no_mf3.run(&pendf).unwrap_err();
+    assert!(matches!(err, FlowError::Pipeline { .. }), "expected PipelineError, got {:?}", err);
+
+    let empty_sel = pp::Select::new(vec![(9999, 3, 1, 9999, 3, 1)]);
+    let err = empty_sel.run(&pendf).unwrap_err();
+    assert!(matches!(err, FlowError::Pipeline { .. }), "expected PipelineError, got {:?}", err);
+
+    // Library::to_pointwise works on 1 material and errors on >1 material
+    let lib_single = pp::prepro_merge_with(&[&h2], "", &reqs).expect("single-eval merge");
+    let pw_from_lib = lib_single.to_pointwise().expect("to_pointwise");
     assert_eq!(pw_from_lib.name(), "H2");
 
-    // prepro_merge_tapes returns Pointwise for single material and preserves evaluation
+    let lib_multi = pp::prepro_merge(&[&h2, &b10], "H2 + B10").expect("multi-eval merge");
+    let err = lib_multi.to_pointwise().unwrap_err();
+    assert!(matches!(err, FlowError::Data(_)), "expected DataError, got {:?}", err);
+
+    // prepro_merge_pointwise preserves combined history, plots, and matching evaluation
     let opts = prepro::MergerOpts { label: String::new(), tape_number: 0, by_za: false, requests: Vec::new() };
-    let merged = pp::prepro_merge_tapes(&[filtered.tape(), pendf.tape()], &opts, true, filtered.evaluation())
-        .expect("prepro_merge_tapes single material");
-    match merged {
-        pp::Merged::Pointwise(pw) => {
-            assert_eq!(pw.name(), "H2");
-            assert!(pw.evaluation().is_some());
-            assert!(!pw.log().is_empty());
-        }
-        pp::Merged::Library(_) => panic!("expected Pointwise for single-material merge"),
-    }
+    let sigma1 = (pp::Linear::default() | pp::Recent::default() | pp::Sigma1::new(296.0))
+        .run(&h2)
+        .expect("sigma1");
+    let merged = pp::prepro_merge_pointwise(
+        &[pp::MergeInput::Pointwise(&sigma1), pp::MergeInput::Pointwise(&filtered)],
+        &opts,
+    )
+    .expect("prepro_merge_pointwise single material");
+    assert_eq!(merged.name(), "H2");
+    assert!(merged.evaluation().is_some());
+    let steps: Vec<&str> = merged.history().iter().map(|r| r.step.as_str()).collect();
+    assert!(steps.iter().any(|s| s.starts_with("Linear")), "missing Linear in {:?}", steps);
+    assert!(steps.iter().any(|s| s.starts_with("Sigma1")), "missing Sigma1 in {:?}", steps);
+    assert!(steps.iter().any(|s| s.starts_with("Select")), "missing Select in {:?}", steps);
+    assert_eq!(steps.last().copied(), Some("Merger"));
+
+    // prepro_merge_pointwise errors on multi-material output
+    let err = pp::prepro_merge_pointwise(
+        &[pp::MergeInput::Evaluation(&h2), pp::MergeInput::Evaluation(&b10)],
+        &opts,
+    )
+    .unwrap_err();
+    assert!(matches!(err, FlowError::Data(_)), "expected DataError, got {:?}", err);
 }

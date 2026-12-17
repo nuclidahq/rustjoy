@@ -69,6 +69,7 @@ __all__ = [
     # Flow functions (multi-material / multi-output)
     "Mix",
     "merge",
+    "merge_pointwise",
     "mix",
     "sixpak",
     "linearize_mf9",
@@ -274,23 +275,45 @@ class Virgin(Step[Pointwise, Product]):
 
 
 def merge(
-    inputs: Sequence[Union[Pointwise, Evaluation, Tape]],
+    inputs: Sequence[Union[Evaluation, Pointwise, Tape]],
     *,
     label: str = "",
-    tape_number: int = 1,
+    tape_number: int = 0,
     by_za: bool = False,
     requests: Sequence[tuple[int, int, int, int, int, int]] = (),
-) -> Union[Library, Pointwise]:
-    """Merge one or more ``Pointwise``, ``Evaluation``, or ``Tape`` objects in MAT/MF/MT order (MERGER).
-
-    Returns a ``Library`` when all inputs are ``Evaluation`` or when the merged
-    tape contains multiple materials, and a ``Pointwise`` when merging
-    ``Pointwise``/``Tape`` inputs for a single material.
+) -> Library:
+    """Merge one or more ``Evaluation``, ``Pointwise``, or ``Tape`` objects into a ``Library`` in MAT/MF/MT order (MERGER).
 
     ``requests`` is an optional sequence of ``(mat1, mf1, mt1, mat2, mf2, mt2)``
     selection ranges (up to 100).
     """
     return _core.prepro_merge(
+        list(inputs),
+        label=label,
+        tape_number=tape_number,
+        by_za=by_za,
+        requests=list(requests),
+    )
+
+
+def merge_pointwise(
+    inputs: Sequence[Union[Pointwise, Evaluation, Tape]],
+    *,
+    label: str = "",
+    tape_number: int = 0,
+    by_za: bool = False,
+    requests: Sequence[tuple[int, int, int, int, int, int]] = (),
+) -> Pointwise:
+    """Merge one or more ``Pointwise``, ``Evaluation``, or ``Tape`` objects into a single-material ``Pointwise`` (MERGER).
+
+    Preserves the combined ``history`` and ``plots`` of all ``Pointwise`` inputs
+    and appends the ``Merger`` record. Carries over the first ``Evaluation`` whose
+    MAT matches the merged material (checking ``Pointwise.evaluation`` first, then
+    direct ``Evaluation`` inputs), or ``None`` if no matching evaluation is present.
+
+    Raises ``DataError`` if the merged tape does not contain exactly one material.
+    """
+    return _core.prepro_merge_pointwise(
         list(inputs),
         label=label,
         tape_number=tape_number,

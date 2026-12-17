@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Optional, Sequence, Union, overload
+from typing import Any, Optional, Sequence, Union
 
 from ._core import Evaluation, Library, Pointwise, Product
 from .errors import PreproError as PreproError
@@ -116,33 +116,22 @@ class Mix:
     mt: int = ...
     by_atoms: bool = ...
 
-@overload
 def merge(
-    inputs: Sequence[Evaluation],
+    inputs: Sequence[Union[Evaluation, Pointwise, Tape]],
     *,
     label: str = "",
-    tape_number: int = 1,
+    tape_number: int = 0,
     by_za: bool = False,
     requests: Sequence[tuple[int, int, int, int, int, int]] = (),
 ) -> Library: ...
-@overload
-def merge(
-    inputs: Sequence[Union[Pointwise, Tape]],
-    *,
-    label: str = "",
-    tape_number: int = 1,
-    by_za: bool = False,
-    requests: Sequence[tuple[int, int, int, int, int, int]] = (),
-) -> Pointwise: ...
-@overload
-def merge(
+def merge_pointwise(
     inputs: Sequence[Union[Pointwise, Evaluation, Tape]],
     *,
     label: str = "",
-    tape_number: int = 1,
+    tape_number: int = 0,
     by_za: bool = False,
     requests: Sequence[tuple[int, int, int, int, int, int]] = (),
-) -> Union[Library, Pointwise]: ...
+) -> Pointwise: ...
 def mix(parts: Sequence[tuple[Pointwise, int, float]], settings: Mix = ...) -> Pointwise: ...
 def sixpak(data: Union[Pointwise, Tape], *, ranges: Sequence[tuple[int, int, int, int]] = ()) -> dict[str, Any]: ...
 def linearize_mf9(

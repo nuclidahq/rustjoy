@@ -339,6 +339,8 @@ impl Library {
     }
 
     /// Convert a single-material library into [`Pointwise`] data.
+    ///
+    /// Returns [`FlowError::Data`] if the library contains zero or more than one material.
     pub fn to_pointwise(&self) -> Result<Pointwise> {
         Pointwise::from_tape(self.tape.clone())
     }
@@ -391,8 +393,17 @@ impl Processed {
     }
 
     pub fn first(tape: Tape, record: Record, plots: Vec<(String, Tape)>, what: &str) -> Result<Processed> {
+        Self::with_history(tape, vec![Arc::new(record)], plots, what)
+    }
+
+    pub fn with_history(
+        tape: Tape,
+        history: Vec<Arc<Record>>,
+        plots: Vec<(String, Tape)>,
+        what: &str,
+    ) -> Result<Processed> {
         let mut p = Processed::new(tape, what)?;
-        p.history = Arc::new(vec![Arc::new(record)]);
+        p.history = Arc::new(history);
         p.plots = Arc::new(plots);
         Ok(p)
     }

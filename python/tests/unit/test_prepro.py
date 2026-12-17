@@ -140,7 +140,7 @@ def test_select_step_and_pointwise_merge() -> None:
     h2 = rj.Evaluation.from_file(EXAMPLES / "h2-reconr" / "tape20")
     b10 = rj.Evaluation.from_file(EXAMPLES / "b10-gaspr" / "tape20")
 
-    # Select validates non-empty requests
+    # Select validates non-empty requests at construction
     with pytest.raises(rj.SettingError):
         pp.Select(requests=[])
 
@@ -154,7 +154,13 @@ def test_select_step_and_pointwise_merge() -> None:
     ref = pp.merger([pendf.tape], label="", tape_number=0, requests=req_njoy)
     assert njoy_filtered.to_bytes() == ref.to_bytes()
 
-    # Pointwise.from_tape and Library.to_pointwise
+    # Select::check_state catches stripping MF=3 before Sigma1 and empty selections
+    with pytest.raises(rj.PipelineError, match="MF=3"):
+        (pp.Select(requests=[(1, 1, 1, 9999, 1, 999)]) | pp.Sigma1(temperature=296.0)).check(pendf)
+    with pytest.raises(rj.PipelineError, match="removes all sections"):
+        pp.Select(requests=[(9999, 3, 1, 9999, 3, 1)]).check(pendf)
+
+    # Pointwise.from_tape and Library.to_pointwise (single vs multi-material)
     pw_from_tape = rj.Pointwise.from_tape(ref)
     assert pw_from_tape.name == "H2"
     assert pw_from_tape.to_bytes() == ref.to_bytes()
@@ -166,18 +172,31 @@ def test_select_step_and_pointwise_merge() -> None:
     lib_multi = pp.merge([h2, b10], label="H2 + B10")
     assert isinstance(lib_multi, rj.Library)
     assert len(lib_multi) == 2
+    with pytest.raises(rj.DataError, match="2 materials"):
+        lib_multi.to_pointwise()
 
-    # Pointwise-aware merge([Pointwise, Tape]) and merge([Pointwise, Pointwise])
-    # return Pointwise and pipe directly into Activate() and Select()
+    # merge_pointwise always returns Pointwise, preserves history/evaluation,
+    # defaults tape_number=0, and pipes directly into Activate() and Select()
     sigma1 = h2 | pp.Linear() | pp.Recent() | pp.Sigma1(temperature=296.0)
-    merged_pw_tape = pp.merge([sigma1, ref], label="", tape_number=0)
+    merged_pw_tape = pp.merge_pointwise([sigma1, ref])
     assert isinstance(merged_pw_tape, rj.Pointwise)
     assert merged_pw_tape.evaluation is not None
+    step_names = [r.step for r in merged_pw_tape.history]
+    assert any(s.startswith("Linear") for s in step_names)
+    assert any(s.startswith("Recent") for s in step_names)
+    assert any(s.startswith("Sigma1") for s in step_names)
+    assert step_names[-1] == "Merger"
+
     activated = merged_pw_tape | pp.Activate()
     assert isinstance(activated, rj.Pointwise)
 
-    merged_both = pp.merge([activated, njoy_filtered], label="", tape_number=0)
+    merged_both = pp.merge_pointwise([activated, njoy_filtered])
     assert isinstance(merged_both, rj.Pointwise)
+    both_steps = [r.step for r in merged_both.history]
+    assert any(s.startswith("Activate") for s in both_steps)
+    assert any(s.startswith("Select") for s in both_steps)
+    assert both_steps[-1] == "Merger"
+
     final = (
         merged_both
         | pp.Select(requests=req_njoy)
@@ -185,4 +204,13 @@ def test_select_step_and_pointwise_merge() -> None:
     )
     assert isinstance(final, rj.Pointwise)
     assert final.name == "H2"
+
+    # merge_pointwise carries evaluation from direct Evaluation inputs too,
+    # and raises DataError when the merged tape has multiple materials
+    merged_with_eval = pp.merge_pointwise([pw_from_tape, h2])
+    assert merged_with_eval.evaluation is not None
+    assert merged_with_eval.evaluation.mat == h2.mat
+
+    with pytest.raises(rj.DataError, match="2 materials"):
+        pp.merge_pointwise([h2, b10])
 
