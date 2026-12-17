@@ -7,6 +7,9 @@
 //! inputs give the same bytes. Calls on different threads at the same time
 //! do not change each other.
 //!
+//! [`run_deck`] does the same for a whole deck: the modules that the input
+//! names, up to `stop`, as the `rustjoy` command runs them.
+//!
 //! A [`DeckState`] is the state of a whole deck: the input cards, the units
 //! and tapes, the listing, the variables of the `endf` module and the saved
 //! state of each module. NJOY2016 keeps some module state from one call of a
@@ -23,7 +26,7 @@ use std::fmt;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
 use crate::endf::Ctx;
-use crate::fio::{Exit, Io};
+use crate::fio::{Exit, Io, Kind};
 use crate::samm::Samm;
 use crate::tape::{Tape, TapeStore};
 use crate::{
@@ -46,7 +49,7 @@ impl Default for Options {
     }
 }
 
-/// The result of [`run_module`].
+/// The result of [`run_module`] or [`run_deck`].
 #[derive(Clone, Debug)]
 pub struct Output {
     /// The tapes that the module wrote, by file name (`tape21`, ...).
@@ -61,7 +64,9 @@ pub struct Output {
 /// fields hold what it would have written up to the stop.
 #[derive(Clone, Debug)]
 pub struct NjoyError {
-    /// The module that was running.
+    /// The module that was running: `njoy` (the main program of NJOY2016)
+    /// for an error between modules in a deck, such as the end of the input
+    /// before `stop`.
     pub module: String,
     /// What went wrong, on one line (for example
     /// `***error in reconr***mat not found`).
@@ -73,8 +78,8 @@ pub struct NjoyError {
     pub listing: Vec<u8>,
     /// The terminal output up to the error.
     pub terminal: Vec<u8>,
-    /// The tapes that the module wrote before the error, as NJOY2016 leaves
-    /// them on disk.
+    /// The tapes that the module (and, in a deck, the modules before it)
+    /// wrote before the error, as NJOY2016 leaves them on disk.
     pub tapes: BTreeMap<String, Tape>,
 }
 
@@ -96,6 +101,37 @@ pub fn run_module(
     tapes: impl IntoIterator<Item = (String, Tape)>,
     opts: &Options,
 ) -> Result<Output, NjoyError> {
+    // a module that reads past the end of `cards` stops with an error,
+    // as NJOY2016 does at the end of its input
+    run_in_memory(cards, tapes, opts, |deck| deck.run_module(name).map_err(|e| (name.to_string(), e)))
+}
+
+/// Run the deck `cards` (module names, each followed by its cards, up to
+/// `stop`) on the tapes `tapes` (by file name: `tape20`, ...), with one
+/// [`DeckState`] for the whole deck as the `rustjoy` command runs it. The
+/// tapes are the same as NJOY2016 writes for the deck, and
+/// [`Output::tapes`] holds every tape that the deck wrote. The listing and
+/// the terminal output are those of the modules: the banner that the
+/// `rustjoy` command writes first is not in them.
+///
+/// The first error stops the deck, as it stops NJOY2016: the end of the
+/// input before `stop` is an error of module `njoy`, with exit code 2.
+pub fn run_deck(
+    cards: &str,
+    tapes: impl IntoIterator<Item = (String, Tape)>,
+    opts: &Options,
+) -> Result<Output, NjoyError> {
+    run_in_memory(cards, tapes, opts, DeckState::run_deck)
+}
+
+/// Run `run` on a new [`DeckState`] that reads `cards` and has the tapes
+/// `tapes`, and collect what it wrote.
+fn run_in_memory(
+    cards: &str,
+    tapes: impl IntoIterator<Item = (String, Tape)>,
+    opts: &Options,
+    run: impl FnOnce(&mut DeckState) -> Result<(), (String, Exit)>,
+) -> Result<Output, NjoyError> {
     let mut store = TapeStore::new();
     for (n, t) in tapes {
         store.insert(&n, t);
@@ -103,9 +139,7 @@ pub fn run_module(
     let mut io = Io::new(cards.as_bytes().to_vec(), store);
     io.term = Some(Vec::new());
     let mut deck = DeckState::new(io, opts);
-    // a module that reads past the end of `cards` stops with an error,
-    // as NJOY2016 does at the end of its input
-    let r = deck.run_module(name);
+    let r = run(&mut deck);
     // the end of the program: the units that are still open are written
     deck.ctx.io.flush_all();
     let io = &mut deck.ctx.io;
@@ -116,8 +150,8 @@ pub fn run_module(
     };
     match r {
         Ok(()) => Ok(out),
-        Err(e) => Err(NjoyError {
-            module: name.to_string(),
+        Err((module, e)) => Err(NjoyError {
+            module,
             message: e.reason,
             exit_code: e.code,
             listing: out.listing,
@@ -199,6 +233,27 @@ impl DeckState {
     /// NJOY. An error gives the [`Exit`] value: the program stops there.
     pub fn run_module(&mut self, name: &str) -> Result<(), Exit> {
         catch_exit(|| self.run(name))
+    }
+
+    /// Run the modules that the deck input names, one after another, up to
+    /// `stop`, as NJOY2016 does: the modules share this state. The first
+    /// error stops the deck and gives the module that was running (`njoy`
+    /// for an error between modules, such as the end of the input) and the
+    /// [`Exit`] value.
+    pub fn run_deck(&mut self) -> Result<(), (String, Exit)> {
+        loop {
+            let v = catch_exit(|| self.ctx.io.input.read(&[Kind::Char(6)])).map_err(|e| ("njoy".to_string(), e))?;
+            // a null value leaves the variable unchanged (blank on first read)
+            let module = match &v[0] {
+                Some(x) => x.chars(),
+                None => "      ".to_string(),
+            };
+            let m = module.trim_end();
+            if m == "stop" {
+                return Ok(());
+            }
+            self.run_module(m).map_err(|e| (m.to_string(), e))?;
+        }
     }
 
     fn run(&mut self, name: &str) {
