@@ -82,6 +82,29 @@ registry (`rustjoy::flow::format`). To add a format, implement `Format`
 values (`api::reconr(&endf, &ReconrOpts::new(mat, err), &options)`). The
 steps call these functions.
 
+## NJOY input decks
+
+`rustjoy::deck` runs NJOY input decks in memory: the tapes go in and come
+out as data, by file name (`tape20`, ...), with no files on disk.
+
+* `deck::run_module(name, cards, tapes, &options)` runs one module, with
+  the cards that follow its name in a deck.
+* `deck::run_deck(cards, tapes, &options)` runs a whole deck, up to `stop`,
+  as the `rustjoy` command does.
+
+Both give the tapes written, the listing and the terminal output, or an
+`NjoyError` that names the module that stopped:
+
+```rust
+use rustjoy::deck::{run_deck, Options};
+use rustjoy::tape::{Mode, Tape};
+
+let endf = Tape::from_file("n-001_H_002.endf", Mode::Text)?;
+let cards = std::fs::read_to_string("input")?;
+let out = run_deck(&cards, [("tape20".to_string(), endf)], &Options::default())?;
+out.tapes["tape21"].to_file("tape21")?;
+```
+
 The full Rust reference is in the crate documentation:
 
 ```bash
