@@ -1569,5 +1569,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(acer_photonuclear, m)?)?;
     m.add_function(wrap_pyfunction!(acer_edit, m)?)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
+    m.add("NJOY_VERSION", njoy::NJOY_VERSION)?;
+    m.add("NJOY_COMMIT", njoy::NJOY_COMMIT)?;
     Ok(())
 }

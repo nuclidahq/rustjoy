@@ -1,4 +1,22 @@
-//! Rust port of NJOY2016 modules (RECONR, BROADR).
+//! Rust port of NJOY2016 (MODER, RECONR, BROADR, HEATR, THERMR, UNRESR,
+//! GASPR, PURR, LEAPR, MIXR, RESXSR, DTFR, GAMINR, GROUPR, POWR, ERRORR,
+//! COVR, PLOTR, VIEWR and ACER).
+//!
+//! [`VERSION`] is the version of rustjoy, and [`NJOY_VERSION`] and
+//! [`NJOY_COMMIT`] name the NJOY2016 that it ports: its output is the same
+//! as that NJOY2016 writes. The `rustjoy` command prints the NJOY2016 banner
+//! (so its listing stays the same as NJOY2016's); `rustjoy --version` prints
+//! all three.
+
+/// The version of rustjoy.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The NJOY2016 version that rustjoy ports, as NJOY2016 prints it (`vers`).
+pub const NJOY_VERSION: &str = "2016.80";
+/// The date of that NJOY2016 version, as NJOY2016 prints it (`vday`).
+pub const NJOY_DATE: &str = "08Oct26";
+/// The commit of NJOY2016 (github.com/njoy/NJOY2016) that rustjoy ports.
+pub const NJOY_COMMIT: &str = "ab27c64";
+
 pub mod api;
 pub mod broadr;
 pub mod covr;

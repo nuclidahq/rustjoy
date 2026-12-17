@@ -8,6 +8,8 @@ from typing import Any, Iterator, Literal, Optional, Sequence, Union, final
 from .njoy import Tape as Tape
 
 __version__: str
+NJOY_VERSION: str
+NJOY_COMMIT: str
 
 _Path = Union[str, os.PathLike[str]]
 

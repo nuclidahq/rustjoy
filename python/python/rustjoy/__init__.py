@@ -20,6 +20,8 @@ from typing import Optional, Sequence
 
 from . import hooks, njoy, prustpro
 from ._core import Evaluation, Groupwise, Library, Pointwise, Product, Record, StepEvent
+from ._core import NJOY_COMMIT as NJOY_COMMIT
+from ._core import NJOY_VERSION as NJOY_VERSION
 from ._core import __version__ as __version__
 from ._core import formats as formats
 from .errors import (

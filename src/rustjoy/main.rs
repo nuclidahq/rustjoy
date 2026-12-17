@@ -1,14 +1,14 @@
 //! `rustjoy`: a Rust port of the MODER, RECONR, BROADR, HEATR, THERMR,
-//! UNRESR, GASPR, PURR, LEAPR, MIXR, RESXSR, DTFR, GAMINR, GROUPR and
-//! POWR modules of NJOY2016.
+//! UNRESR, GASPR, PURR, LEAPR, MIXR, RESXSR, DTFR, GAMINR, GROUPR, POWR,
+//! ERRORR, COVR, PLOTR, VIEWR and ACER modules of NJOY2016.
 //!
 //! Usage is the same as `njoy`: the input deck is read from standard input,
 //! the listing is written to the file `output`, terminal messages go to
 //! standard output, and ENDF/PENDF tapes are `tapeNN` files in the current
-//! directory. Only the `moder`, `reconr`, `broadr`, `heatr`, `thermr`,
-//! `unresr`, `gaspr`, `purr`, `leapr`, `mixr`, `resxsr`,
-//! `dtfr`, `gaminr`, `groupr` and `powr` modules (and `--` comment cards)
-//! are supported.
+//! directory. Only those 20 modules (and `--` comment cards) are supported.
+//!
+//! `rustjoy --version` (or `-V`) prints the version of rustjoy and the
+//! NJOY2016 that it ports, and reads no deck.
 
 use rustjoy::deck::{DeckState, Options};
 use rustjoy::{ffmt, fio, tape, util};
@@ -17,12 +17,19 @@ use std::io::Read;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::path::Path;
 
-const VERS: &str = "2016.80 ";
-const VDAY: &str = "08Oct26 ";
 const LAB: &str = "lanl t2 ";
 const MX: &str = "        ";
 
 fn main() {
+    if std::env::args().skip(1).any(|a| a == "--version" || a == "-V") {
+        println!(
+            "rustjoy {} (NJOY2016 {}, commit {})",
+            rustjoy::VERSION,
+            rustjoy::NJOY_VERSION,
+            rustjoy::NJOY_COMMIT
+        );
+        return;
+    }
     let mut input = Vec::new();
     std::io::stdin().read_to_end(&mut input).expect("reading standard input");
     // A tape is read from its file the first time a unit opens it.
@@ -34,6 +41,9 @@ fn main() {
     let date = util::dater();
     let time = util::wclock();
     let star77 = "*".repeat(77);
+    // the banner of NJOY2016: `vers` and `vday` in 8 columns
+    let vers = format!("{:<8}", rustjoy::NJOY_VERSION);
+    let vday = format!("{:<8}", rustjoy::NJOY_DATE);
     let hdr = format!(
         "1{s}\n \
          *{b41}*{b14}*{b18}*\n \
@@ -49,15 +59,15 @@ fn main() {
         b41 = " ".repeat(41),
         b14 = " ".repeat(14),
         b18 = " ".repeat(18),
-        v = VERS,
-        vd = VDAY,
+        v = vers,
+        vd = vday,
         l = LAB,
         m = MX,
         d = date,
         t = time
     );
     deck.ctx.io.so(&hdr);
-    deck.ctx.io.se(&format!("\n njoy {} {}{}{} {}\n {}", VERS, VDAY, " ".repeat(38), date, time, star77));
+    deck.ctx.io.se(&format!("\n njoy {} {}{}{} {}\n {}", vers, vday, " ".repeat(38), date, time, star77));
 
     // An error stops the deck with its exit status. A panic is a bug: the
     // files of the units that were closed are written, as they were written
