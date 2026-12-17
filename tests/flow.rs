@@ -460,7 +460,7 @@ fn mix_and_resxs() {
     .tape;
     // The same records, but a blank tape label in place of the FEND record
     // that MIXR writes there, so that the result can be written as text.
-    assert_eq!(m.tape().records[1..], t.records[1..]);
+    assert_eq!(m.tape().records.to_vec()[1..], t.records.to_vec()[1..]);
     assert_eq!(t.records[0].len(), 20 + 48);
     assert_eq!(m.tape().records[0].len(), 20 + 136);
     let text = m.to_bytes(None).unwrap();

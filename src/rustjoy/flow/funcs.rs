@@ -337,8 +337,8 @@ fn with_tape_label(tape: &crate::tape::Tape) -> crate::tape::Tape {
     }
     label.extend_from_slice(&[b' '; 66]);
     label.resize(20 + 136, 0);
-    let mut records = (*tape.records).clone();
-    records[0] = label;
+    let records: crate::tape::RecordBuf =
+        std::iter::once(&label[..]).chain(tape.records.iter().skip(1)).collect();
     crate::tape::Tape::from_records(Mode::Binary, records)
 }
 
