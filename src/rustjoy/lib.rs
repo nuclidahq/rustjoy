@@ -1,4 +1,14 @@
-//! Rust port of NJOY2016 modules (RECONR, BROADR).
+//! Rust port of the MODER, RECONR, BROADR, HEATR, THERMR, UNRESR, GASPR,
+//! PURR, LEAPR, MIXR, RESXSR, DTFR, GAMINR, GROUPR, POWR, ERRORR, COVR,
+//! PLOTR, VIEWR and ACER modules of NJOY2016, and of PREPRO.
+
+/// The version of rustjoy.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The NJOY2016 version that rustjoy ports.
+pub const NJOY_VERSION: &str = "2016.80";
+/// The NJOY2016 commit that rustjoy ports.
+pub const NJOY_COMMIT: &str = "ab27c64";
+
 pub mod api;
 pub mod broadr;
 pub mod covr;
