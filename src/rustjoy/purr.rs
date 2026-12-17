@@ -2430,26 +2430,31 @@ fn accum_block(
     t: &Tabs, lads: &[Ladder], es: &[f64], ne: i32, ntemp: i32, nt: usize, rpi: f64, a: i32, b: i32,
     cap: &mut [f64], fis: &mut [f64], els: &mut [f64],
 ) {
+    // cap holds the temperatures of a point side by side. The sums are
+    // done with the points of a temperature side by side instead, so that
+    // the loops over points are stride 1: copied out of cap here and back at
+    // the end. Each sum starts from its value in cap and gets its terms in
+    // the same order.
+    let np = (b - a + 1) as usize;
+    assert_eq!(cap.len(), np * nt);
+    let by_temp = |x: &[f64]| -> Vec<f64> { (0..nt * np).map(|i| x[(i % np) * nt + i / np]).collect() };
+    let (mut c, mut f, mut l) = (by_temp(cap), by_temp(fis), by_temp(els));
     // A resonance at all the temperatures, then the next: its points are
-    // the same at each temperature and are side by side in memory. Each sum
-    // is over one temperature, so it gets its terms in the same order as
-    // with the temperatures outside.
-    let scr = &mut ([0.0; CHUNK], [0.0; CHUNK]);
+    // the same at each temperature. Each sum is over one temperature, so it
+    // gets its terms in the same order as with the temperatures outside.
     for lad in lads {
         for jr in 1..=lad.nr as usize {
             for itemp in 1..=ntemp {
                 let ctx = lad.ctx[(itemp - 1) as usize];
-                accum_one(t, lad, jr, es, ne, itemp, ctx, nt, rpi, a, b, cap, fis, els, scr);
+                accum_one(t, lad, jr, es, ne, itemp, ctx, np, rpi, a, b, &mut c, &mut f, &mut l);
             }
         }
     }
+    for i in 0..nt * np {
+        let j = (i % np) * nt + i / np;
+        (cap[j], fis[j], els[j]) = (c[i], f[i], l[i]);
+    }
 }
-
-/// The points [`Span::run`] works on at once.
-const CHUNK: usize = 64;
-
-/// Room for w at a chunk of points, real and imaginary parts.
-type Scratch = ([f64; CHUNK], [f64; CHUNK]);
 
 /// What a resonance adds at each point: the points of the block, the
 /// resonance, and its coefficients.
@@ -2460,7 +2465,6 @@ struct Span<'a> {
     a: i32,
     b: i32,
     base: usize,
-    nt: usize,
     ccg: f64,
     ccf: f64,
     cc2: f64,
@@ -2473,38 +2477,21 @@ impl Span<'_> {
     /// same, in the same order, as one point at a time with indices.
     #[inline(always)]
     #[allow(clippy::too_many_arguments)]
-    fn run(
-        &self, scr: &mut Scratch, lo: i32, hi: i32, cap: &mut [f64], fis: &mut [f64], els: &mut [f64],
-        w: impl Fn(f64) -> (f64, f64),
-    ) {
+    fn run(&self, lo: i32, hi: i32, cap: &mut [f64], fis: &mut [f64], els: &mut [f64], w: impl Fn(f64) -> (f64, f64)) {
         let (lo, hi) = (lo.max(self.a), hi.min(self.b));
         if lo > hi {
             return;
         }
-        // w for a chunk of points first, into arrays (a loop the compiler
-        // can vectorize: each point's arithmetic is unchanged), then the sums
-        let (rew, aimw) = (&mut scr.0, &mut scr.1);
-        let (nt, base) = (self.nt, self.base);
-        assert!(base < nt);
         let n = (hi - lo + 1) as usize;
         let es = &self.es[lo as usize..lo as usize + n];
-        // the row of the block that holds point lo
-        let mut row = (lo - self.a) as usize * nt;
-        for es in es.chunks(CHUNK) {
-            let m = es.len();
-            for ((&e, r), i) in es.iter().zip(&mut rew[..m]).zip(&mut aimw[..m]) {
-                (*r, *i) = w(self.ctx * (e - self.er));
-            }
-            let rows = row..row + m * nt;
-            let (c, f, l) = (&mut cap[rows.clone()], &mut fis[rows.clone()], &mut els[rows]);
-            for k in 0..m {
-                let j = k * nt + base;
-                let (r, i) = (rew[k], aimw[k]);
-                c[j] += self.ccg * r;
-                f[j] += self.ccf * r;
-                l[j] = l[j] + self.cc2 * r + self.cs2 * i;
-            }
-            row += m * nt;
+        // this temperature's sums for the points lo..=hi
+        let at = self.base + (lo - self.a) as usize;
+        let (c, f, l) = (&mut cap[at..at + n], &mut fis[at..at + n], &mut els[at..at + n]);
+        for (((&e, c), f), l) in es.iter().zip(c).zip(f).zip(l) {
+            let (r, i) = w(self.ctx * (e - self.er));
+            *c += self.ccg * r;
+            *f += self.ccf * r;
+            *l = *l + self.cc2 * r + self.cs2 * i;
         }
     }
 }
@@ -2516,8 +2503,8 @@ impl Span<'_> {
 #[allow(clippy::too_many_arguments)]
 #[inline]
 fn accum_one(
-    t: &Tabs, lad: &Ladder, jr: usize, es: &[f64], ne: i32, itemp: i32, ctx: f64, nt: usize, rpi: f64, a: i32,
-    b: i32, cap: &mut [f64], fis: &mut [f64], els: &mut [f64], scr: &mut Scratch,
+    t: &Tabs, lad: &Ladder, jr: usize, es: &[f64], ne: i32, itemp: i32, ctx: f64, np: usize, rpi: f64, a: i32,
+    b: i32, cap: &mut [f64], fis: &mut [f64], els: &mut [f64],
 ) {
     const CON1: f64 = 31.83e0;
     const CON2: f64 = 20.0e0;
@@ -2548,7 +2535,7 @@ fn accum_one(
     let ccg = szy * lad.ggr[jr];
     let ccf = szy * lad.gfr[jr];
     let xs = |ie: i32| ctx * (es[ie as usize] - er);
-    let sp = Span { es, er, ctx, a, b, base: (itemp - 1) as usize, nt, ccg, ccf, cc2, cs2 };
+    let sp = Span { es, er, ctx, a, b, base: (itemp - 1) as usize * np, ccg, ccf, cc2, cs2 };
     // search xs(i0:i0+it-1) and shift the result as the Fortran does
     let srch = |test: f64| -> i32 {
         let (mut i, mfl) = fsrch_by(test, |i| xs(i0 + i - 1), it);
@@ -2575,7 +2562,7 @@ fn accum_one(
                 if i1 <= i0 {
                     continue;
                 }
-                sp.run(scr, i0, i1, cap, fis, els, |x| wasym(x, y, yy));
+                sp.run(i0, i1, cap, fis, els, |x| wasym(x, y, yy));
                 if i1 >= i7 {
                     return;
                 }
@@ -2595,7 +2582,7 @@ fn accum_one(
                 if i2 <= i1 {
                     continue;
                 }
-                sp.run(scr, i1 + 1, i2, cap, fis, els, |x| wrat2(x, y, yy));
+                sp.run(i1 + 1, i2, cap, fis, els, |x| wrat2(x, y, yy));
                 if i2 >= i7 {
                     return;
                 }
@@ -2615,7 +2602,7 @@ fn accum_one(
                 if i3 <= i2 {
                     continue;
                 }
-                sp.run(scr, i2 + 1, i3, cap, fis, els, |x| wrat3(x, y, yy));
+                sp.run(i2 + 1, i3, cap, fis, els, |x| wrat3(x, y, yy));
                 if i3 >= i7 {
                     return;
                 }
@@ -2646,7 +2633,7 @@ fn accum_one(
                 let hq = 0.5 * q;
                 let hq2 = 0.5 * q2;
                 let a1 = hq2 - hq;
-                sp.run(scr, is, i4, cap, fis, els, |x| {
+                sp.run(is, i4, cap, fis, els, |x| {
                     let ax = x.abs();
                     let mut aki = 1.0;
                     if x < 0.0 {
@@ -2689,7 +2676,7 @@ fn accum_one(
                 if i5 <= i4 {
                     continue;
                 }
-                sp.run(scr, i4 + 1, i5, cap, fis, els, |x| wrat3(x, y, yy));
+                sp.run(i4 + 1, i5, cap, fis, els, |x| wrat3(x, y, yy));
                 if i5 >= i7 {
                     return;
                 }
@@ -2704,14 +2691,14 @@ fn accum_one(
                 if i6 <= i5 {
                     continue;
                 }
-                sp.run(scr, i5 + 1, i6, cap, fis, els, |x| wrat2(x, y, yy));
+                sp.run(i5 + 1, i6, cap, fis, els, |x| wrat2(x, y, yy));
                 if i6 >= i7 {
                     return;
                 }
             }
             _ => {
                 // asymptotic term for x.gt.100 or y.gt.100
-                sp.run(scr, i6 + 1, i7, cap, fis, els, |x| wasym(x, y, yy));
+                sp.run(i6 + 1, i7, cap, fis, els, |x| wasym(x, y, yy));
                 return;
             }
         }
