@@ -152,11 +152,21 @@ pub struct WorkerAbort;
 
 impl Io {
     pub fn new(input_text: Vec<u8>, tapes: TapeStore) -> Box<Io> {
+        Self::with_input(ListInput::new(input_text), tapes)
+    }
+
+    /// An `Io` whose input cards are read from `input` as the modules read
+    /// them (see [`ListInput::from_reader`]).
+    pub fn from_reader(input: Box<dyn std::io::BufRead + Send>, tapes: TapeStore) -> Box<Io> {
+        Self::with_input(ListInput::from_reader(input), tapes)
+    }
+
+    fn with_input(input: ListInput, tapes: TapeStore) -> Box<Io> {
         Box::new(Io {
             units: HashMap::new(),
             tapes,
             out: Vec::new(),
-            input: ListInput::new(input_text),
+            input,
             quiet: false,
             touched: false,
             term: None,
@@ -456,9 +466,18 @@ pub fn getc(v: &Option<Val>, n: usize, d: &str) -> String {
 }
 
 /// gfortran list-directed (`read(nsysi,*)`) input.
+///
+/// The records come from a text given whole ([`ListInput::new`]) or from a
+/// reader, a record at a time as the READs need them
+/// ([`ListInput::from_reader`]), as NJOY2016 reads standard input: a program
+/// that writes a deck to the pipe and waits for the run to end without
+/// closing the pipe (as OpenMC's `openmc.data.njoy` does) is not kept
+/// waiting.
 pub struct ListInput {
     lines: Vec<Vec<u8>>,
     rec: usize,
+    /// where the records not read yet come from (None: there are no more)
+    source: Option<Box<dyn std::io::BufRead + Send>>,
 }
 
 enum Tok {
@@ -480,7 +499,37 @@ impl ListInput {
         if start < text.len() {
             lines.push(text[start..].to_vec());
         }
-        ListInput { lines, rec: 0 }
+        ListInput { lines, rec: 0, source: None }
+    }
+
+    /// Input whose records are read from `source` when a READ needs them.
+    /// The records are the same as [`ListInput::new`] makes of the whole
+    /// text.
+    pub fn from_reader(source: Box<dyn std::io::BufRead + Send>) -> Self {
+        ListInput { lines: Vec::new(), rec: 0, source: Some(source) }
+    }
+
+    /// Whether record `i` (from 0) exists, reading records from the source
+    /// up to it if they are not read yet.
+    fn has_line(&mut self, i: usize) -> bool {
+        while i >= self.lines.len() {
+            let Some(source) = self.source.as_mut() else {
+                return false;
+            };
+            let mut l = Vec::new();
+            match source.read_until(b'\n', &mut l) {
+                Ok(n) if n > 0 => {
+                    if l.last() == Some(&b'\n') {
+                        l.pop();
+                    }
+                    self.lines.push(l);
+                }
+                // the end of the input (a read error ends it too, as for
+                // gfortran)
+                _ => self.source = None,
+            }
+        }
+        true
     }
 
     /// Perform one list-directed READ for the given item kinds. Items that
@@ -501,7 +550,7 @@ impl ListInput {
     /// list. A slash ends the READ early: the result is then shorter.
     pub fn read_dyn(&mut self, mut next: impl FnMut(&[Option<Val>]) -> Option<Kind>) -> Vec<Option<Val>> {
         let mut out: Vec<Option<Val>> = Vec::new();
-        if self.rec >= self.lines.len() {
+        if !self.has_line(self.rec) {
             fatal_runtime("Fortran runtime error: End of file (standard input)");
         }
         let mut line = self.rec;
@@ -609,7 +658,7 @@ impl ListInput {
         _kind: Kind,
     ) -> Tok {
         loop {
-            if *line >= self.lines.len() {
+            if !self.has_line(*line) {
                 fatal_runtime("Fortran runtime error: End of file (standard input)");
             }
             let l = &self.lines[*line];
@@ -650,7 +699,7 @@ impl ListInput {
                     if *p >= l.len() {
                         *line += 1;
                         *p = 0;
-                        if *line >= self.lines.len() {
+                        if !self.has_line(*line) {
                             fatal_runtime("Fortran runtime error: End of file (standard input)");
                         }
                         continue;
@@ -711,5 +760,76 @@ impl ListInput {
         } else {
             *after_comma = false;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, Read};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    /// A reader that counts the bytes read from it.
+    struct Counted {
+        text: std::io::Cursor<Vec<u8>>,
+        read: Arc<AtomicUsize>,
+    }
+
+    impl Read for Counted {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.text.read(buf)?;
+            self.read.fetch_add(n, Ordering::SeqCst);
+            Ok(n)
+        }
+    }
+
+    impl BufRead for Counted {
+        fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+            // one record at most, as a pipe that the writer fills a line at
+            // a time would give
+            let rest = &self.text.get_ref()[self.text.position() as usize..];
+            let n = rest.iter().position(|&b| b == b'\n').map_or(rest.len(), |i| i + 1);
+            Ok(&rest[..n])
+        }
+        fn consume(&mut self, n: usize) {
+            self.text.set_position(self.text.position() + n as u64);
+            self.read.fetch_add(n, Ordering::SeqCst);
+        }
+    }
+
+    fn values(inp: &mut ListInput) -> Vec<String> {
+        let kinds = [Kind::Char(8), Kind::Int, Kind::Real, Kind::Char(20)];
+        let mut out = Vec::new();
+        for _ in 0..3 {
+            out.push(format!("{:?}", inp.read(&kinds).iter().map(|v| format!("{:?}", v)).collect::<Vec<_>>()));
+        }
+        out
+    }
+
+    /// Records read from a reader give the same values as the whole text,
+    /// a string that runs on to the next record included.
+    #[test]
+    fn a_reader_gives_the_same_values_as_the_text() {
+        let text = b"reconr 20 1.5 'a title'\r\nmoder, 3*7 /\n'long\nstring' 2 2. x\n".to_vec();
+        let mut whole = ListInput::new(text.clone());
+        let read = Arc::new(AtomicUsize::new(0));
+        let source = Counted { text: std::io::Cursor::new(text), read: read.clone() };
+        let mut lazy = ListInput::from_reader(Box::new(source));
+        assert_eq!(values(&mut lazy), values(&mut whole));
+    }
+
+    /// A READ takes only the records that it needs: what follows is not
+    /// read (a program writing a deck to a pipe may not have written it
+    /// yet).
+    #[test]
+    fn a_read_takes_only_the_records_it_needs() {
+        let text = b"stop\nnot read\n".to_vec();
+        let read = Arc::new(AtomicUsize::new(0));
+        let source = Counted { text: std::io::Cursor::new(text), read: read.clone() };
+        let mut inp = ListInput::from_reader(Box::new(source));
+        let v = inp.read(&[Kind::Char(6)]);
+        assert_eq!(getc(&v[0], 6, ""), "stop  ");
+        assert_eq!(read.load(Ordering::SeqCst), "stop\n".len());
     }
 }
