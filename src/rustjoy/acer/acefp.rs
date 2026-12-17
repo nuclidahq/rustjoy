@@ -166,8 +166,8 @@ impl Acer {
         page(c, o, iwcol, hk);
         qt(c, o, "<p>rincipal cross sections");
         let xtag = 5.0 * xmin;
-        let ytag = 7.0 * ymin.log10() / 10.0 + 3.0 * ymax.log10() / 10.0;
-        let ytag = ten.powf(ytag);
+        let ytag = 7.0 * crate::fmath::log10(ymin) / 10.0 + 3.0 * crate::fmath::log10(ymax) / 10.0;
+        let ytag = crate::fmath::pow(ten, ytag);
         w(c, o, &tagl("4 0 2 1", xtag, ytag));
         w(c, o, &p3(xmin, xmax, one));
         qt(c, o, "<e>nergy (<m>e<v>)");
@@ -175,7 +175,7 @@ impl Acer {
         qt(c, o, "<c>ross section (barns)");
         w(c, o, "/");
         w(c, o, "/");
-        let thin = ten.powf((xmax / xmin).log10() / ndf);
+        let thin = crate::fmath::pow(ten, crate::fmath::log10(xmax / xmin) / ndf);
         let curve = |c: &mut Ctx, col: usize| {
             let mut xlast = small;
             for i in 1..=nes {
@@ -230,7 +230,7 @@ impl Acer {
                 while idone == 0 {
                     ii2 = ii1;
                     let mut e2 = 10.0 * e1;
-                    let iil = nint(e2.log10());
+                    let iil = nint(crate::fmath::log10(e2));
                     e2 = ten.powi(iil);
                     while ii2 < nes && xss[esz + ii2 - 1] < e2 + small * e2 {
                         ii2 += 1;
@@ -320,7 +320,7 @@ impl Acer {
                     w(c, o, "/");
                     qt(c, o, if pass == 0 { "total" } else { "capture" });
                     w(c, o, "0/");
-                    let thin = ten.powf((xmax / xmin).log10() / ndf);
+                    let thin = crate::fmath::pow(ten, crate::fmath::log10(xmax / xmin) / ndf);
                     let mut xlast = small;
                     for i in ii1..=ii2 {
                         let e = xss[esz - 1 + i];
@@ -657,7 +657,7 @@ impl Acer {
                 w(c, o, "/");
                 qt(c, o, if pass == 0 { "heating" } else { "damage" });
                 w(c, o, "0/");
-                let thin = ten.powf((xmax / xmin).log10() / ndf);
+                let thin = crate::fmath::pow(ten, crate::fmath::log10(xmax / xmin) / ndf);
                 let mut xlast = small;
                 for i in 1..=n {
                     let e = xss[iaa + i - 1];
@@ -722,7 +722,7 @@ impl Acer {
                     ymin = ymax / scale;
                 }
                 ascll(&mut ymin, &mut ymax, true);
-                let thin = ten.powf((xmax / xmin).log10() / ndf);
+                let thin = crate::fmath::pow(ten, crate::fmath::log10(xmax / xmin) / ndf);
                 page(c, o, iwcol, hk);
                 qt(c, o, "<n>on-threshold reactions");
                 w(c, o, "4 0 2 1/");

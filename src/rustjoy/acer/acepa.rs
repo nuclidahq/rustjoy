@@ -439,7 +439,7 @@ impl Acer {
         let col = |x: f64, logs: bool| -> String {
             let mut x = x;
             if logs && iverf == -1 && x != 0.0 {
-                x = x.exp();
+                x = crate::fmath::exp(x);
             }
             if x != 0.0 {
                 ffmt::e1p(x, 14, 4)
@@ -539,7 +539,7 @@ impl Acer {
             let mut l = eszg;
             for _ in 1..=5 * nes {
                 if xss[l] != 0.0 && c.iverf != -1 {
-                    xss[l] = xss[l].ln();
+                    xss[l] = crate::fmath::log(xss[l]);
                 }
                 self.typen(c, xss, l, nout, 2);
                 l += 1;

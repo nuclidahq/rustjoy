@@ -481,7 +481,7 @@ pub fn ascll(amin: &mut f64, amax: &mut f64, differ: bool) {
     let b4 = 1.0e0;
     let ohoh1 = 0.001e0;
     let ten = 10.0f64;
-    let top = amax.log10();
+    let top = crate::fmath::log10(*amax);
     let mut itop = top as i32;
     if top < 0.0 {
         itop -= 1;
@@ -497,8 +497,8 @@ pub fn ascll(amin: &mut f64, amax: &mut f64, differ: bool) {
     if top <= fi + ohoh1 {
         a = fi;
     }
-    *amax = ten.powf(a);
-    let bot = amin.log10();
+    *amax = crate::fmath::pow(ten, a);
+    let bot = crate::fmath::log10(*amin);
     let mut ibot = bot as i32;
     if bot < 0.0 {
         ibot -= 1;
@@ -514,7 +514,7 @@ pub fn ascll(amin: &mut f64, amax: &mut f64, differ: bool) {
     if bot >= fb + b4 - ohoh1 {
         a = fb + b4;
     }
-    *amin = ten.powf(a);
+    *amin = crate::fmath::pow(ten, a);
     // make sure amin and amax differ.
     if differ && *amin == *amax {
         *amin = 0.1f32 as f64 * *amin;
