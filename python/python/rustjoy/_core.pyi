@@ -11,6 +11,8 @@ __version__: str
 NJOY_VERSION: str
 NJOY_COMMIT: str
 
+def _cli(args: Sequence[str]) -> int: ...
+
 _Path = Union[str, os.PathLike[str]]
 
 class _Material:

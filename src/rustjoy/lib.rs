@@ -19,6 +19,7 @@ pub const NJOY_COMMIT: &str = "ab27c64";
 
 pub mod api;
 pub mod broadr;
+pub mod cli;
 pub mod covr;
 pub mod deck;
 pub mod dtfr;

@@ -225,6 +225,14 @@ pub(crate) fn njoy_error_with(py: Python<'_>, e: deck::NjoyError, step: Option<(
     make().unwrap_or_else(|e| e)
 }
 
+/// Run the ``rustjoy`` command with ``args`` (without the program name) and
+/// return its exit status; ``rustjoy._cli`` is the command itself.
+#[pyfunction]
+#[pyo3(name = "_cli")]
+fn cli(py: Python<'_>, args: Vec<String>) -> i32 {
+    py.detach(|| njoy::cli::run(&args))
+}
+
 fn njoy_error(py: Python<'_>, e: deck::NjoyError) -> PyErr {
     njoy_error_with(py, e, None)
 }
@@ -1568,6 +1576,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(acer_photoatomic, m)?)?;
     m.add_function(wrap_pyfunction!(acer_photonuclear, m)?)?;
     m.add_function(wrap_pyfunction!(acer_edit, m)?)?;
+    m.add_function(wrap_pyfunction!(cli, m)?)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add("NJOY_VERSION", njoy::NJOY_VERSION)?;
     m.add("NJOY_COMMIT", njoy::NJOY_COMMIT)?;

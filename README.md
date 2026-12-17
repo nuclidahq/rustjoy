@@ -117,6 +117,16 @@ with Cargo:
 cargo install --git https://github.com/nuclidahq/rustjoy rustjoy
 ```
 
+or with pip, which installs the same `rustjoy` command (and `python -m rustjoy`)
+with the Python package:
+
+```bash
+pip install rustjoy
+```
+
+Tools that run NJOY by its deck can run rustjoy instead, for example OpenMC:
+`openmc.data.njoy.make_ace("n-001_H_002.endf", njoy_exec="rustjoy")`.
+
 Then run your NJOY input deck as before. The deck comes from standard input,
 the listing goes to `output`, and the tapes are `tapeNN` files:
 
