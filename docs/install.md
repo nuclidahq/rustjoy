@@ -25,6 +25,9 @@ The crate has no dependencies.
 
 ## The `rustjoy` command
 
+`pip install rustjoy` installs the command too, as `rustjoy` and as
+`python -m rustjoy`. To build it from the source instead:
+
 ```bash
 git clone https://github.com/nuclidahq/rustjoy
 cd rustjoy

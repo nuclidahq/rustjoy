@@ -8,6 +8,11 @@ to `output` and reads and writes `tapeNN` files, as NJOY2016 does:
 rustjoy < input
 ```
 
+The command comes with the Python package (`pip install rustjoy`, see
+{doc}`install`), as `rustjoy` and as `python -m rustjoy`. Programs that run
+NJOY by its deck can run it instead, for example OpenMC:
+`openmc.data.njoy.make_ace("n-001_H_002.endf", njoy_exec="rustjoy")`.
+
 The modules are MODER, RECONR, BROADR, HEATR, THERMR, UNRESR, GASPR, PURR,
 LEAPR, MIXR, RESXSR, DTFR, GAMINR, GROUPR, POWR, ERRORR, COVR, PLOTR,
 VIEWR and ACER. Another module name
