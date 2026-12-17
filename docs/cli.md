@@ -23,5 +23,8 @@ checked, with the results for each module.
 `NJOY_THREADS=n` sets the number of threads (default: the number of CPUs).
 The output is the same for each number.
 
+`rustjoy --version` (or `-V`) prints the version of rustjoy and of the
+NJOY2016 it ports.
+
 The [`examples/`](https://github.com/nuclidahq/rustjoy/tree/main/examples)
 folder has 12 input decks with their ENDF files.

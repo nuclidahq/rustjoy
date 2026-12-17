@@ -22,7 +22,7 @@ const LAB: &str = "lanl t2 ";
 const MX: &str = "        ";
 
 fn main() {
-    if std::env::args().skip(1).any(|a| a == "--version" || a == "-V") {
+    if std::env::args_os().skip(1).any(|a| a == "--version" || a == "-V") {
         println!("rustjoy {} (NJOY2016 {}, {})", rustjoy::VERSION, rustjoy::NJOY_VERSION, rustjoy::NJOY_COMMIT);
         return;
     }
