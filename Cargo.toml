@@ -6,7 +6,6 @@ description = "Rust ports of NJOY2016 (rustjoy: MODER, RECONR, BROADR, HEATR, TH
 license = "MIT AND BSD-3-Clause"
 readme = "README.md"
 repository = "https://github.com/nuclidahq/rustjoy"
-homepage = "https://github.com/nuclidahq/rustjoy"
 keywords = ["njoy", "endf", "nuclear-data", "nuclear-physics", "prepro"]
 categories = ["science", "simulation"]
 exclude = [

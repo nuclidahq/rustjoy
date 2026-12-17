@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/logo.svg" alt="rustjoy" width="460">
+  <img src="https://raw.githubusercontent.com/nuclidahq/rustjoy/main/docs/assets/logo.svg" alt="rustjoy" width="460">
 </p>
 
 <p align="center">
@@ -225,7 +225,7 @@ checked](#how-equivalence-is-checked) describes the method.
 ## Speed
 
 <p align="center">
-  <img src="docs/assets/speedup.svg" alt="rustjoy is 2.7 to 8.0 times faster than an optimised NJOY2016 build" width="720">
+  <img src="https://raw.githubusercontent.com/nuclidahq/rustjoy/main/docs/assets/speedup.svg" alt="rustjoy is 2.7 to 8.0 times faster than an optimised NJOY2016 build" width="720">
 </p>
 
 | Case | NJOY2016 `-O3` | rustjoy, 1 thread | rustjoy, 4 threads | Speed-up |

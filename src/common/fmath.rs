@@ -24,7 +24,6 @@ mod c {
         pub fn atan(x: f64) -> f64;
         pub fn atan2(y: f64, x: f64) -> f64;
         pub fn atanh(x: f64) -> f64;
-        pub fn sqrt(x: f64) -> f64;
         pub fn hypot(x: f64, y: f64) -> f64;
         pub fn fmod(x: f64, y: f64) -> f64;
         pub fn sinh(x: f64) -> f64;
