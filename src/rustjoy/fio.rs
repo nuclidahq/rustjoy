@@ -218,6 +218,11 @@ impl Io {
         for (_, u) in self.units.iter_mut() {
             if u.dirty {
                 if let Some(p) = &u.path {
+                    // the store gets a copy of the Arc, so trim the records
+                    // here: a stored tape needs no room to grow
+                    if let Some(r) = Arc::get_mut(&mut u.recs) {
+                        r.shrink_to_fit();
+                    }
                     self.tapes.write(p, Mode::from_formatted(u.formatted), Arc::clone(&u.recs));
                 }
                 u.dirty = false;

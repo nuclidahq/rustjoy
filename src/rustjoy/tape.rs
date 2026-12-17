@@ -136,10 +136,11 @@ impl std::ops::Index<usize> for RecordBuf {
 
 impl<R: AsRef<[u8]>> FromIterator<R> for RecordBuf {
     fn from_iter<I: IntoIterator<Item = R>>(records: I) -> RecordBuf {
+        let records = records.into_iter();
         let mut b = RecordBuf::new();
+        b.ends.reserve(records.size_hint().0);
         for r in records {
-            b.data.extend_from_slice(r.as_ref());
-            b.ends.push(b.data.len());
+            b.push(r.as_ref());
         }
         b.shrink_to_fit();
         b
@@ -404,6 +405,28 @@ impl TapeStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn record_buf_truncate_and_growth() {
+        // records of 0 to 89 bytes, 9000 bytes in all: past the first 4096
+        let rec = |i: usize| vec![i as u8; i % 90];
+        let mut b = RecordBuf::new();
+        for i in 0..200 {
+            b.push(&rec(i));
+        }
+        assert_eq!(b.len(), 200);
+        assert!(b.iter().enumerate().all(|(i, r)| r == rec(i).as_slice()));
+        // grown by a quarter at a time, not doubled
+        assert!(b.data.capacity() <= b.data.len() + (b.data.len() / 4).max(4096));
+        b.truncate(100);
+        assert_eq!(b.len(), 100);
+        assert_eq!(b.data.len(), (0..100).map(|i| i % 90).sum::<usize>());
+        assert_eq!(&b[99], rec(99).as_slice());
+        b.push(b"next");
+        assert_eq!((b.len(), &b[100]), (101, &b"next"[..]));
+        b.truncate(0);
+        assert!(b.is_empty() && b.data.is_empty() && b.get(0).is_none());
+    }
 
     #[test]
     fn bytes_round_trip() {
