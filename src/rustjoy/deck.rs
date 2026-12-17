@@ -16,7 +16,8 @@
 //!
 //! An error in a module (`Ctx::error`, which stops NJOY2016 with status 77,
 //! or a run-time error of the Fortran library, status 2) gives an
-//! [`NjoyError`]. A panic (a bug in rustjoy) is not caught.
+//! [`NjoyError`]. A panic (a bug in rustjoy) is not caught. The error
+//! unwinds to the call, so it needs `panic = "unwind"` (the default).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -35,7 +36,7 @@ use crate::{
 #[derive(Clone, Debug)]
 pub struct Options {
     /// Number of threads for the work that runs ahead in parallel (1: none).
-    /// The results do not depend on it.
+    /// The results do not depend on it. Use 1 when running many decks at once.
     pub threads: usize,
 }
 
