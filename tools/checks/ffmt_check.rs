@@ -206,6 +206,38 @@ fn main() {
         }
         count += 1;
     }
+    // int without trunc against x.trunc(), at the ends of the i32 range too
+    let ends = [-2_147_483_649.0f64, -2_147_483_648.0, 2_147_483_647.0, 2_147_483_648.0, 0.0, 1.0, -1.0];
+    for e in ends {
+        for d in -3i64..=3 {
+            for x in [f64::from_bits((e.to_bits() as i64 + d) as u64), e + d as f64 * 0.25] {
+                let (a, b) = (rustjoy::fmath::int(x), rustjoy::fmath::int_ref(x));
+                if a != b {
+                    fail(&format!("int({:e})", x), &a.to_string(), &b.to_string());
+                }
+                count += 1;
+            }
+        }
+    }
+    for x in [f64::NAN, -f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.0, f64::MIN_POSITIVE] {
+        let (a, b) = (rustjoy::fmath::int(x), rustjoy::fmath::int_ref(x));
+        if a != b {
+            fail(&format!("int({:e})", x), &a.to_string(), &b.to_string());
+        }
+        count += 1;
+    }
+    for _ in 0..20_000_000u64 {
+        let x = match r.below(3) {
+            0 => value(&mut r),
+            1 => (r.below(2_000_001) as f64 - 1_000_000.0) / 4.0,
+            _ => f64::from_bits(r.next()),
+        };
+        let (a, b) = (rustjoy::fmath::int(x), rustjoy::fmath::int_ref(x));
+        if a != b {
+            fail(&format!("int({:e})", x), &a.to_string(), &b.to_string());
+        }
+        count += 1;
+    }
     // the values next to each power of ten, where log10 can round to it
     for k in -310..=310 {
         let p: f64 = format!("1e{}", k).parse().unwrap();
