@@ -192,6 +192,18 @@ pub fn nint_ref(x: f64) -> i32 {
 /// zero distribution).
 #[inline]
 pub fn int(x: f64) -> i32 {
+    // trunc(x) is in the i32 range exactly when x is in (-2^31-1, 2^31),
+    // and `as` truncates: one conversion, without the trunc call that x86-64
+    // makes without SSE4.1 (NaN fails both tests)
+    if x > -2_147_483_649.0 && x < 2_147_483_648.0 {
+        x as i32
+    } else {
+        i32::MIN
+    }
+}
+
+/// The original `int` (`x.trunc()`), the reference for `int`.
+pub fn int_ref(x: f64) -> i32 {
     let t = x.trunc();
     if (-2_147_483_648.0..=2_147_483_647.0).contains(&t) {
         t as i32

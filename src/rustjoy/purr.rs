@@ -134,11 +134,6 @@ impl Default for Purr {
     }
 }
 
-#[inline]
-fn t41(v: &[f64], i: i32, j: i32) -> f64 {
-    v[((i - 1) + (j - 1) * 41) as usize]
-}
-
 impl Purr {
     pub fn new() -> Self {
         Purr {
@@ -2435,12 +2430,68 @@ fn accum_block(
     t: &Tabs, lads: &[Ladder], es: &[f64], ne: i32, ntemp: i32, nt: usize, rpi: f64, a: i32, b: i32,
     cap: &mut [f64], fis: &mut [f64], els: &mut [f64],
 ) {
+    // cap holds the temperatures of a point side by side. The sums are
+    // done with the points of a temperature side by side instead, so that
+    // the loops over points are stride 1: copied out of cap here and back at
+    // the end. Each sum starts from its value in cap and gets its terms in
+    // the same order.
+    let np = (b - a + 1) as usize;
+    assert_eq!(cap.len(), np * nt);
+    let by_temp = |x: &[f64]| -> Vec<f64> { (0..nt * np).map(|i| x[(i % np) * nt + i / np]).collect() };
+    let (mut c, mut f, mut l) = (by_temp(cap), by_temp(fis), by_temp(els));
+    // A resonance at all the temperatures, then the next: its points are
+    // the same at each temperature. Each sum is over one temperature, so it
+    // gets its terms in the same order as with the temperatures outside.
     for lad in lads {
-        for itemp in 1..=ntemp {
-            let ctx = lad.ctx[(itemp - 1) as usize];
-            for jr in 1..=lad.nr as usize {
-                accum_one(t, lad, jr, es, ne, itemp, ctx, nt, rpi, a, b, cap, fis, els);
+        for jr in 1..=lad.nr as usize {
+            for itemp in 1..=ntemp {
+                let ctx = lad.ctx[(itemp - 1) as usize];
+                accum_one(t, lad, jr, es, ne, itemp, ctx, np, rpi, a, b, &mut c, &mut f, &mut l);
             }
+        }
+    }
+    for i in 0..nt * np {
+        let j = (i % np) * nt + i / np;
+        (cap[j], fis[j], els[j]) = (c[i], f[i], l[i]);
+    }
+}
+
+/// What a resonance adds at each point: the points of the block, the
+/// resonance, and its coefficients.
+struct Span<'a> {
+    es: &'a [f64],
+    er: f64,
+    ctx: f64,
+    a: i32,
+    b: i32,
+    base: usize,
+    ccg: f64,
+    ccf: f64,
+    cc2: f64,
+    cs2: f64,
+}
+
+impl Span<'_> {
+    /// Add the resonance's contribution at the points lo..=hi that are in
+    /// the block a..=b, with w(x) for x = ctx*(es(ie)-er). The sums are the
+    /// same, in the same order, as one point at a time with indices.
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn run(&self, lo: i32, hi: i32, cap: &mut [f64], fis: &mut [f64], els: &mut [f64], w: impl Fn(f64) -> (f64, f64)) {
+        let (lo, hi) = (lo.max(self.a), hi.min(self.b));
+        if lo > hi {
+            return;
+        }
+        let n = (hi - lo + 1) as usize;
+        let es = &self.es[lo as usize..lo as usize + n];
+        // this temperature's sums for the points lo..=hi
+        let at = self.base + (lo - self.a) as usize;
+        let (c, f, l) = (&mut cap[at..at + n], &mut fis[at..at + n], &mut els[at..at + n]);
+        for (((&e, c), f), l) in es.iter().zip(c).zip(f).zip(l) {
+            let (r, i) = w(self.ctx * (e - self.er));
+            *c += self.ccg * r;
+            *f += self.ccf * r;
+            *l = *l + self.cc2 * r + self.cs2 * i;
         }
     }
 }
@@ -2452,7 +2503,7 @@ fn accum_block(
 #[allow(clippy::too_many_arguments)]
 #[inline]
 fn accum_one(
-    t: &Tabs, lad: &Ladder, jr: usize, es: &[f64], ne: i32, itemp: i32, ctx: f64, nt: usize, rpi: f64, a: i32,
+    t: &Tabs, lad: &Ladder, jr: usize, es: &[f64], ne: i32, itemp: i32, ctx: f64, np: usize, rpi: f64, a: i32,
     b: i32, cap: &mut [f64], fis: &mut [f64], els: &mut [f64],
 ) {
     const CON1: f64 = 31.83e0;
@@ -2484,13 +2535,7 @@ fn accum_one(
     let ccg = szy * lad.ggr[jr];
     let ccf = szy * lad.gfr[jr];
     let xs = |ie: i32| ctx * (es[ie as usize] - er);
-    let base = (itemp - 1) as usize;
-    let mut add = |ie: i32, rew: f64, aimw: f64| {
-        let l = base + (ie - a) as usize * nt;
-        cap[l] += ccg * rew;
-        fis[l] += ccf * rew;
-        els[l] = els[l] + cc2 * rew + cs2 * aimw;
-    };
+    let sp = Span { es, er, ctx, a, b, base: (itemp - 1) as usize * np, ccg, ccf, cc2, cs2 };
     // search xs(i0:i0+it-1) and shift the result as the Fortran does
     let srch = |test: f64| -> i32 {
         let (mut i, mfl) = fsrch_by(test, |i| xs(i0 + i - 1), it);
@@ -2499,8 +2544,6 @@ fn accum_one(
         }
         i + i0 - 1
     };
-    // the points of lo..hi that are in this block
-    let part = |lo: i32, hi: i32| lo.max(a)..=hi.min(b);
 
     //--accumulate cross sections using an
     //--appropriate approximation in each range
@@ -2519,10 +2562,7 @@ fn accum_one(
                 if i1 <= i0 {
                     continue;
                 }
-                for ie in part(i0, i1) {
-                    let (rew, aimw) = wasym(xs(ie), y, yy);
-                    add(ie, rew, aimw);
-                }
+                sp.run(i0, i1, cap, fis, els, |x| wasym(x, y, yy));
                 if i1 >= i7 {
                     return;
                 }
@@ -2542,10 +2582,7 @@ fn accum_one(
                 if i2 <= i1 {
                     continue;
                 }
-                for ie in part(i1 + 1, i2) {
-                    let (rew, aimw) = wrat2(xs(ie), y, yy);
-                    add(ie, rew, aimw);
-                }
+                sp.run(i1 + 1, i2, cap, fis, els, |x| wrat2(x, y, yy));
                 if i2 >= i7 {
                     return;
                 }
@@ -2565,10 +2602,7 @@ fn accum_one(
                 if i3 <= i2 {
                     continue;
                 }
-                for ie in part(i2 + 1, i3) {
-                    let (rew, aimw) = wrat3(xs(ie), y, yy);
-                    add(ie, rew, aimw);
-                }
+                sp.run(i2 + 1, i3, cap, fis, els, |x| wrat3(x, y, yy));
                 if i3 >= i7 {
                     return;
                 }
@@ -2599,8 +2633,7 @@ fn accum_one(
                 let hq = 0.5 * q;
                 let hq2 = 0.5 * q2;
                 let a1 = hq2 - hq;
-                for ie in part(is, i4) {
-                    let x = xs(ie);
+                sp.run(is, i4, cap, fis, els, |x| {
                     let ax = x.abs();
                     let mut aki = 1.0;
                     if x < 0.0 {
@@ -2618,21 +2651,17 @@ fn accum_one(
                     let a3 = 1.0 + pq - p2 - q2;
                     let a4 = hp2 - pq + hp;
                     let a5 = hq2 - pq + hq;
-                    let rew = a1 * t41(tr, i, n)
-                        + a2 * t41(tr, i - 1, j)
-                        + a3 * t41(tr, i, j)
-                        + a4 * t41(tr, i + 1, j)
-                        + a5 * t41(tr, i, j + 1)
-                        + pq * t41(tr, i + 1, j + 1);
-                    let mut aimw = a1 * t41(ti, i, n)
-                        + a2 * t41(ti, i - 1, j)
-                        + a3 * t41(ti, i, j)
-                        + a4 * t41(ti, i + 1, j)
-                        + a5 * t41(ti, i, j + 1)
-                        + pq * t41(ti, i + 1, j + 1);
+                    // the six table entries, (i,n), (i-1,j), (i,j), (i+1,j),
+                    // (i,j+1) and (i+1,j+1), as offsets from (i,n) in the
+                    // 41-row tables
+                    let s0 = ((i - 1) + (n - 1) * 41) as usize;
+                    let r: &[f64; 84] = tr[s0..s0 + 84].try_into().unwrap();
+                    let m: &[f64; 84] = ti[s0..s0 + 84].try_into().unwrap();
+                    let rew = a1 * r[0] + a2 * r[40] + a3 * r[41] + a4 * r[42] + a5 * r[82] + pq * r[83];
+                    let mut aimw = a1 * m[0] + a2 * m[40] + a3 * m[41] + a4 * m[42] + a5 * m[82] + pq * m[83];
                     aimw *= aki;
-                    add(ie, rew, aimw);
-                }
+                    (rew, aimw)
+                });
                 if i4 >= i7 {
                     return;
                 }
@@ -2647,10 +2676,7 @@ fn accum_one(
                 if i5 <= i4 {
                     continue;
                 }
-                for ie in part(i4 + 1, i5) {
-                    let (rew, aimw) = wrat3(xs(ie), y, yy);
-                    add(ie, rew, aimw);
-                }
+                sp.run(i4 + 1, i5, cap, fis, els, |x| wrat3(x, y, yy));
                 if i5 >= i7 {
                     return;
                 }
@@ -2665,20 +2691,14 @@ fn accum_one(
                 if i6 <= i5 {
                     continue;
                 }
-                for ie in part(i5 + 1, i6) {
-                    let (rew, aimw) = wrat2(xs(ie), y, yy);
-                    add(ie, rew, aimw);
-                }
+                sp.run(i5 + 1, i6, cap, fis, els, |x| wrat2(x, y, yy));
                 if i6 >= i7 {
                     return;
                 }
             }
             _ => {
                 // asymptotic term for x.gt.100 or y.gt.100
-                for ie in part(i6 + 1, i7) {
-                    let (rew, aimw) = wasym(xs(ie), y, yy);
-                    add(ie, rew, aimw);
-                }
+                sp.run(i6 + 1, i7, cap, fis, els, |x| wasym(x, y, yy));
                 return;
             }
         }
