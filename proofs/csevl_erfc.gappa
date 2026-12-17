@@ -1,0 +1,75 @@
+# Gappa proof of the IEEE-754 binary64 (f64) roundoff error of `csevl(x, &ERFCS, 12)`
+# in `src/rustjoy/mathm.rs` over the Chebyshev domain x in [-1, 1].
+#
+# In `mathm.rs`, `init()` computes `nterf = initds(&ERFCS, 21, 2^-53 / 10) = 12`.
+# Each constant `c0..c11` below is the exact binary64 value of `ERFCS[0..12]`.
+#
+# Exact recurrence over R (Clenshaw):
+#   B11 = c11
+#   B10 = 2*x*B11 + c10
+#   Bk  = 2*x*B_{k+1} - B_{k+2} + ck   for k = 9 down to 0
+#   M   = (B0 - B2) / 2
+#
+# Floating-point recurrence in `csevl` (IEEE-754 binary64, round-to-nearest-even):
+#   twox = rnd(2 * x)  (exact for x in [-1, 1])
+#   b11  = c11
+#   b10  = rnd(rnd(twox * b11) + c10)
+#   bk   = rnd(rnd(rnd(twox * b_{k+1}) - b_{k+2}) + ck)
+#   res  = rnd((b0 - b2) / 2)
+#
+# Run with: gappa proofs/csevl_erfc.gappa
+
+@rnd = float<ieee_64, ne>;
+
+# Exact binary64 coefficients from ERFCS[0..12]
+c0  = -0x1.91c92bd65b5c6p-5;
+c1  = -0x1.2359d7bb47ad4p-3;
+c2  =  0x1.48d890a562437p-7;
+c3  = -0x1.2e730c943d0bcp-11;
+c4  =  0x1.cc07b53e9ea30p-16;
+c5  = -0x1.28701fcdfc82dp-20;
+c6  =  0x1.4a9dab1235699p-25;
+c7  = -0x1.44978328e455dp-30;
+c8  =  0x1.1c6a2e6156874p-35;
+c9  = -0x1.c1daad3671359p-41;
+c10 =  0x1.44179351f6decp-46;
+c11 = -0x1.acbabf57ef501p-52;
+
+# Input x is a binary64 value in [-1, 1]
+x = rnd(x_in);
+twox rnd= 2 * x;
+
+# Exact mathematical Clenshaw recurrence over R
+B10 = 2 * x * c11 + c10;
+B9  = 2 * x * B10 - c11 + c9;
+B8  = 2 * x * B9  - B10 + c8;
+B7  = 2 * x * B8  - B9  + c7;
+B6  = 2 * x * B7  - B8  + c6;
+B5  = 2 * x * B6  - B7  + c5;
+B4  = 2 * x * B5  - B6  + c4;
+B3  = 2 * x * B4  - B5  + c3;
+B2  = 2 * x * B3  - B4  + c2;
+B1  = 2 * x * B2  - B3  + c1;
+B0  = 2 * x * B1  - B2  + c0;
+M   = (B0 - B2) / 2;
+
+# Floating-point Clenshaw recurrence matching `csevl` line by line:
+#   b0 = twox * b1 - b2 + cs[(ni - 1) as usize];
+# Note: in iteration 1 (ni=12): b1=0, b2=0 => twox*0 - 0 + c11 = c11
+#       in iteration 2 (ni=11): b1=c11, b2=0 => twox*c11 - 0 + c10
+b10 rnd= twox * c11 + c10;
+b9  rnd= twox * b10 - c11 + c9;
+b8  rnd= twox * b9  - b10 + c8;
+b7  rnd= twox * b8  - b9  + c7;
+b6  rnd= twox * b7  - b8  + c6;
+b5  rnd= twox * b6  - b7  + c5;
+b4  rnd= twox * b5  - b6  + c4;
+b3  rnd= twox * b4  - b5  + c3;
+b2  rnd= twox * b3  - b4  + c2;
+b1  rnd= twox * b2  - b3  + c1;
+b0  rnd= twox * b1  - b2  + c0;
+res rnd= (b0 - b2) / 2;
+
+{ x in [-1, 1] -> |res - M| in ? /\ res in ? }
+
+$ x in 32;
