@@ -62,18 +62,15 @@ fn main() {
     deck.ctx.io.so(&hdr);
     deck.ctx.io.se(&format!("\n njoy {} {}{}{} {}\n {}", VERS, VDAY, " ".repeat(38), date, time, star77));
 
-    let r = match catch_unwind(AssertUnwindSafe(|| run_deck(&mut deck))) {
-        Ok(r) => r,
-        Err(p) => match p.downcast::<fio::Exit>() {
-            // an error outside a module (the end of the input)
-            Ok(e) => Err(*e),
-            // a panic (a bug): the files of the units that were closed are
-            // written, as they were written at the close
-            Err(p) => {
-                deck.ctx.io.tapes.write_changes_to(Path::new("."));
-                resume_unwind(p);
-            }
-        },
+    // An error stops the deck with its exit status. A panic is a bug: the
+    // files of the units that were closed are written, as they were written
+    // at the close.
+    let r = match catch_unwind(AssertUnwindSafe(|| deck.run_deck())) {
+        Ok(r) => r.map_err(|(_, e)| e),
+        Err(p) => {
+            deck.ctx.io.tapes.write_changes_to(Path::new("."));
+            resume_unwind(p);
+        }
     };
     match r {
         Ok(()) => {
@@ -96,22 +93,4 @@ fn finish(io: &mut fio::Io) {
     io.flush_all();
     let _ = std::fs::write("output", &io.out);
     io.tapes.write_changes_to(Path::new("."));
-}
-
-/// Run the modules of the deck up to `stop`. The modules share one
-/// `DeckState`, as in NJOY2016. The first error stops the deck.
-fn run_deck(deck: &mut DeckState) -> Result<(), fio::Exit> {
-    loop {
-        let v = deck.ctx.io.input.read(&[fio::Kind::Char(6)]);
-        // a null value leaves the variable unchanged (blank on first read)
-        let module = match &v[0] {
-            Some(x) => x.chars(),
-            None => "      ".to_string(),
-        };
-        let m = module.trim_end();
-        if m == "stop" {
-            return Ok(());
-        }
-        deck.run_module(m)?;
-    }
 }

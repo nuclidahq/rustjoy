@@ -1,4 +1,4 @@
-//! Tests of the library API (`rustjoy::deck::run_module`).
+//! Tests of the library API (`rustjoy::deck::run_module` and `run_deck`).
 //!
 //! * A deck run module by module through the API gives the same tapes as
 //!   NJOY2016 runs the whole deck (the checksums in `reference.txt`).
@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 mod common;
 use common::{mask_tape, mask_text, sha256_hex};
 
-use rustjoy::deck::{run_module, NjoyError, Options, Output};
+use rustjoy::deck::{run_deck, run_module, NjoyError, Options, Output};
 use rustjoy::tape::{Mode, Tape};
 
 fn examples_dir() -> PathBuf {
@@ -172,4 +172,34 @@ fn unknown_module_gives_err() {
     let e = error_of(run_module("nomodl", "", Vec::new(), &opts(1)));
     assert_eq!((e.module.as_str(), e.exit_code), ("nomodl", 77));
     assert!(e.message.contains("illegal module name---nomodl"), "{}", e.message);
+}
+
+/// The `sn119-heatr` example deck in one call: the tapes are those NJOY2016
+/// wrote for the deck, as the `rustjoy` command writes them.
+#[test]
+fn whole_deck_gives_the_reference_tapes() {
+    let cards = std::fs::read_to_string(examples_dir().join("sn119-heatr").join("input")).unwrap();
+    let tapes = vec![("tape20".to_string(), endf("n-050_Sn_119-ENDF8.0.endf"))];
+    let out = run_deck(&cards, tapes, &opts(2)).unwrap();
+    let refs = reference("sn119-heatr");
+    let expected: Vec<&String> = refs.keys().filter(|f| f.starts_with("tape")).collect();
+    assert_eq!(out.tapes.keys().collect::<Vec<_>>(), expected);
+    for (file, t) in &out.tapes {
+        let (hash, len) = &refs[file];
+        let b = mask_tape(&t.to_bytes());
+        assert_eq!(b.len(), *len, "{}: length", file);
+        assert_eq!(&sha256_hex(&b), hash, "{}: checksum", file);
+    }
+}
+
+/// An error in a module stops the deck: the error names the module, and the
+/// tapes that the modules before it wrote are kept.
+#[test]
+fn an_error_in_a_deck_names_its_module() {
+    let tapes = vec![("tape20".to_string(), endf("n-001_H_002-ENDF8.0.endf"))];
+    let cards = "moder\n20 -21\nreconr\n-21 -22\n'x' /\n9999 /\n0.001 /\n0 /\nbroadr\n-21 -22 -23\nstop\n";
+    let e = error_of(run_deck(cards, tapes, &opts(1)));
+    assert_eq!((e.module.as_str(), e.exit_code), ("reconr", 77));
+    assert!(e.message.starts_with("***error in "), "{}", e.message);
+    assert!(e.tapes.contains_key("tape21"), "moder's tape is lost: {:?}", e.tapes.keys());
 }
