@@ -9,6 +9,8 @@
 
 <p align="center">
   <a href="https://pypi.org/project/rustjoy/"><img src="https://img.shields.io/pypi/v/rustjoy?color=e05d1f&label=pypi" alt="PyPI"></a>
+  <a href="https://crates.io/crates/rustjoy"><img src="https://img.shields.io/crates/v/rustjoy?label=crates.io" alt="crates.io"></a>
+  <a href="https://docs.rs/rustjoy"><img src="https://img.shields.io/docsrs/rustjoy?label=docs.rs" alt="docs.rs"></a>
   <a href="https://github.com/nuclidahq/rustjoy/actions/workflows/ci.yml"><img src="https://github.com/nuclidahq/rustjoy/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/nuclidahq/rustjoy/releases"><img src="https://img.shields.io/github/v/release/nuclidahq/rustjoy?label=binaries" alt="Release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT%20%2B%20NJOY2016-blue" alt="License"></a>
@@ -133,9 +135,8 @@ NJOY2016 on the same tapes.
 
 ### Rust library
 
-```toml
-[dependencies]
-rustjoy = "0.6"
+```bash
+cargo add rustjoy
 ```
 
 ```rust

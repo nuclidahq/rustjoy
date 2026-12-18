@@ -16,14 +16,25 @@ checkers can check your pipelines.
 
 ## Rust
 
-```toml
-[dependencies]
-rustjoy = { git = "https://github.com/nuclidahq/rustjoy" }
+```bash
+cargo add rustjoy
 ```
 
-The crate has no dependencies.
+The crate is on [crates.io](https://crates.io/crates/rustjoy), with its API
+on [docs.rs](https://docs.rs/rustjoy). It has no dependencies.
 
 ## The `rustjoy` command
+
+Download a binary for Linux, macOS or Windows from the
+[releases page](https://github.com/nuclidahq/rustjoy/releases), or install
+it with Cargo (this also installs `prustpro`):
+
+```bash
+cargo install rustjoy
+rustjoy < input
+```
+
+To build it from the source:
 
 ```bash
 git clone https://github.com/nuclidahq/rustjoy
