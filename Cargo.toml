@@ -4,6 +4,16 @@ version = "0.3.0"
 edition = "2021"
 description = "Rust ports of NJOY2016 (rustjoy: MODER, RECONR, BROADR, HEATR, THERMR, UNRESR, GASPR, PURR, LEAPR, MIXR, RESXSR, DTFR, GAMINR, GROUPR, POWR, ERRORR, COVR, PLOTR, VIEWR and ACER modules) and of the PREPRO 2026 codes (prustpro)"
 license = "MIT AND BSD-3-Clause"
+repository = "https://github.com/nuclidahq/rustjoy"
+homepage = "https://github.com/nuclidahq/rustjoy"
+documentation = "https://docs.rs/rustjoy"
+readme = "README.md"
+keywords = ["njoy", "endf", "nuclear-data", "prepro", "physics"]
+categories = ["science", "command-line-utilities"]
+# The crate on crates.io holds the code and the licenses only. The tests, the
+# check programs and the examples (ENDF files, NJOY decks) stay in the
+# repository: they are too large and need NJOY2016 references.
+include = ["/src", "/Cargo.toml", "/Cargo.lock", "/README.md", "/LICENSE", "/LICENSE-NJOY2016"]
 
 [lib]
 name = "rustjoy"

@@ -92,7 +92,7 @@ Download a binary for Linux, macOS or Windows from the
 with Cargo:
 
 ```bash
-cargo install --git https://github.com/nuclidahq/rustjoy rustjoy
+cargo install rustjoy
 ```
 
 Then run your NJOY input deck as before. The deck comes from standard input,
@@ -113,7 +113,7 @@ NJOY2016 on the same tapes.
 
 ```toml
 [dependencies]
-rustjoy = { git = "https://github.com/nuclidahq/rustjoy" }
+rustjoy = "0.3"
 ```
 
 ```rust
