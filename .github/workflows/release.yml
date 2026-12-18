@@ -1,12 +1,14 @@
 # Build release binaries (rustjoy and prustpro) when a version tag is
-# pushed, and attach them to a GitHub release for that tag.
+# pushed, attach them to a GitHub release for that tag, and publish the
+# rustjoy crate on crates.io (job crates-io).
 #
 #   git tag v0.1.0 && git push origin v0.1.0
 #
-# The tag must match the version in Cargo.toml (v + version).
+# The tag must match the version in Cargo.toml (v + version), and
+# python/Cargo.toml must have the same version (the PyPI package).
 # A pull request that changes this file, or a run started by hand (Actions
-# tab, "Release", "Run workflow"), builds and tests the binaries but does
-# not publish a release.
+# tab, "Release", "Run workflow"), builds and tests the binaries and does a
+# dry run of the crate, but does not publish a release or the crate.
 # Linux builds link the system glibc (the port calls its libm on purpose,
 # as NJOY2016 does), so they need a glibc at least as new as the runner's.
 name: Release
@@ -39,6 +41,11 @@ jobs:
         name: Release name (the tag must match the Cargo.toml version)
         run: |
           VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          PYVERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' python/Cargo.toml | head -1)
+          if [ "$VERSION" != "$PYVERSION" ]; then
+            echo "Cargo.toml version $VERSION and python/Cargo.toml version $PYVERSION differ"
+            exit 1
+          fi
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
               echo "Tag $GITHUB_REF_NAME does not match Cargo.toml version $VERSION"
@@ -114,6 +121,23 @@ jobs:
             rustjoy-*.zip*
           if-no-files-found: error
 
+  crate:
+    # Package the crate and build it from the packaged files, on every run,
+    # so that a problem shows before the crates-io job publishes on a tag.
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Package the crate
+        run: |
+          cargo package --locked --list
+          cargo package --locked
+
   release:
     if: github.ref_type == 'tag'
     needs: build
@@ -143,7 +167,7 @@ jobs:
   # crates-io; and in GitHub, an environment named crates-io.
   crates-io:
     if: github.ref_type == 'tag'
-    needs: [version, build]
+    needs: [version, build, crate]
     runs-on: ubuntu-24.04
     environment:
       name: crates-io
