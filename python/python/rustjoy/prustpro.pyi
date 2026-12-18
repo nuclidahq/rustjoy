@@ -75,6 +75,13 @@ class Spectra(Step[Pointwise, Pointwise]):
     keep_evaluated: bool = ...
 
 @dataclass(frozen=True, kw_only=True)
+class Select(Step[Pointwise, Pointwise]):
+    requests: Sequence[tuple[int, int, int, int, int, int]]
+    label: str = ...
+    tape_number: int = ...
+    by_za: bool = ...
+
+@dataclass(frozen=True, kw_only=True)
 class Groupie(Step[Pointwise, Product]):
     group_structure: int = ...
     group_bounds: Sequence[float] = ...
@@ -110,11 +117,21 @@ class Mix:
     by_atoms: bool = ...
 
 def merge(
-    evaluations: Sequence[Evaluation],
+    inputs: Sequence[Union[Evaluation, Pointwise, Tape]],
     *,
     label: str = "",
+    tape_number: int = 1,
+    by_za: bool = False,
     requests: Sequence[tuple[int, int, int, int, int, int]] = (),
 ) -> Library: ...
+def merge_pointwise(
+    inputs: Sequence[Union[Pointwise, Evaluation, Tape]],
+    *,
+    label: str = "",
+    tape_number: int = 1,
+    by_za: bool = False,
+    requests: Sequence[tuple[int, int, int, int, int, int]] = (),
+) -> Pointwise: ...
 def mix(parts: Sequence[tuple[Pointwise, int, float]], settings: Mix = ...) -> Pointwise: ...
 def sixpak(data: Union[Pointwise, Tape], *, ranges: Sequence[tuple[int, int, int, int]] = ()) -> dict[str, Any]: ...
 def linearize_mf9(
