@@ -6,7 +6,8 @@
 # Usage: tools/ci_module.sh MODULE NJOY2016_DIR WORK_DIR
 #
 # MODULE        reconr, broadr, heatr, moder, thermr, unresr, gaspr, purr,
-#               leapr, mixr, resxsr, dtfr, gaminr, groupr or powr
+#               leapr, mixr, resxsr, dtfr, gaminr, groupr, powr, errorr,
+#               covr, viewr, plotr or acer
 # NJOY2016_DIR  a checkout of https://github.com/njoy/NJOY2016 (commit ab27c64)
 # WORK_DIR      a new directory; it is created and nothing in it is deleted
 #
@@ -124,6 +125,25 @@ case $M in
     check "$M" "$F" "$RUST" "$C" $KNOWN
     check "$M-var" "$F" "$RUST" "$W/corpus-var"
     case $M in thermr|purr) threads "$M" "$C"; threads "$M-var" "$W/corpus-var";; heatr|groupr|gaminr) threads "$M" "$C";; esac
+    ;;
+  errorr|covr|plotr)
+    python3 "$R/tools/build_corpus.py" "$N" "$C" --module "$M"
+    python3 "$R/tools/make_variants_$M.py" "$N" "$W/corpus-var"
+    check "$M" "$F" "$RUST" "$C"
+    check "$M-var" "$F" "$RUST" "$W/corpus-var"
+    case $M in errorr|covr) threads "$M" "$C";; esac
+    ;;
+  viewr)
+    python3 "$R/tools/build_corpus.py" "$N" "$C" --module viewr
+    python3 "$R/tools/make_variants_viewr.py" "$W/corpus-var"
+    check viewr "$F" "$RUST" "$C"
+    check viewr-var "$F" "$RUST" "$W/corpus-var"
+    ;;
+  acer)
+    python3 "$R/tools/build_corpus.py" "$N" "$C" --module acer
+    python3 "$R/tools/make_variants_acer.py" "$N" "$C" "$W/corpus-var"
+    check acer "$F" "$RUST" "$C"
+    check acer-var "$F" "$RUST" "$W/corpus-var"
     ;;
   *) echo "unknown module: $M" >&2; exit 2;;
 esac

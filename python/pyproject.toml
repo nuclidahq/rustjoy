@@ -4,9 +4,9 @@ build-backend = "maturin"
 
 [project]
 name = "rustjoy"
-description = "NJOY2016 modules (a Rust port) as Python functions: tapes in, tapes out"
+description = "Nuclear data processing with the NJOY2016 modules (a Rust port): steps joined with |"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = "MIT AND BSD-3-Clause"
 license-files = ["LICENSES/LICENSE", "LICENSES/LICENSE-NJOY2016"]
 classifiers = [
@@ -22,7 +22,8 @@ Repository = "https://github.com/nuclidahq/rustjoy"
 Issues = "https://github.com/nuclidahq/rustjoy/issues"
 
 [project.optional-dependencies]
-test = ["pytest"]
+test = ["pytest", "pytest-cov", "mypy"]
 
 [tool.maturin]
-module-name = "rustjoy"
+module-name = "rustjoy._core"
+python-source = "python"

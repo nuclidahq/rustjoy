@@ -2,10 +2,10 @@
 //! dictionary) for each evaluation. Input `DICTIN.INP`, listing
 //! `DICTIN.LST`.
 
-use crate::endfio::Endf;
+use crate::prustpro::endfio::Endf;
 use crate::ffmt::i;
-use crate::fio::{self, Rd, L};
-use crate::linear::blank;
+use crate::prustpro::fio::{self, Rd, L};
+use crate::prustpro::linear::blank;
 
 const MAXTAB: usize = 120000;
 

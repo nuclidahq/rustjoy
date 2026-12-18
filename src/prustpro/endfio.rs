@@ -9,7 +9,7 @@
 #![allow(dead_code)]
 
 use crate::ffmt;
-use crate::fio::{self, Rd, Units, L};
+use crate::prustpro::fio::{self, Rd, Units, L};
 use std::sync::OnceLock;
 
 // ---------------------------------------------------------------------
@@ -190,7 +190,7 @@ fn out_start(zin: f64, field: &mut [u8], extra: bool) -> Option<(f64, f64, i32)>
         field[0] = b' ';
         z = zin;
     }
-    let mut iexp = fint(z.log10());
+    let mut iexp = fint(crate::fmath::log10(z));
     if z < 1.0 {
         iexp -= 1;
     }
@@ -291,7 +291,7 @@ pub fn out10(zin: f64, field: &mut [u8]) {
     }
     field[0] = b' ';
     let mut z = zin;
-    let mut iexp = fint(z.log10());
+    let mut iexp = fint(crate::fmath::log10(z));
     if iexp.abs() > 97 {
         field[..11].copy_from_slice(&ZEROH);
         return;
@@ -567,7 +567,7 @@ pub fn incore10(zin: &mut f64) {
         incore9(zin);
         return;
     }
-    let mut iexp = fint(zin.log10());
+    let mut iexp = fint(crate::fmath::log10(*zin));
     if *zin < 1.0 {
         iexp -= 1;
     }
@@ -591,7 +591,7 @@ pub fn incore9(zin: &mut f64) {
         return;
     }
     let pzin = zin.abs();
-    let mut iexp = fint(pzin.log10());
+    let mut iexp = fint(crate::fmath::log10(pzin));
     if pzin < 1.0 {
         iexp -= 1;
     }
@@ -618,7 +618,7 @@ pub fn incore7(zin: &mut f64) {
         return;
     }
     let pzin = zin.abs();
-    let mut iexp = fint(pzin.log10());
+    let mut iexp = fint(crate::fmath::log10(pzin));
     if pzin < 1.0 {
         iexp -= 1;
     }
@@ -775,7 +775,7 @@ pub fn terpit(x: f64, x1: f64, x2: f64, y1: f64, y2: f64, interp: i32) -> f64 {
             if x <= 0.0 || x1 <= 0.0 || x2 <= 0.0 {
                 return lin();
             }
-            let wt2 = (x / x1).ln() / (x2 / x1).ln();
+            let wt2 = crate::fmath::log(x / x1) / crate::fmath::log(x2 / x1);
             let wt1 = 1.0 - wt2;
             wt2 * y2 + wt1 * y1
         }
@@ -785,7 +785,7 @@ pub fn terpit(x: f64, x1: f64, x2: f64, y1: f64, y2: f64, interp: i32) -> f64 {
             }
             let wt2 = (x - x1) / (x2 - x1);
             let wt1 = 1.0 - wt2;
-            (wt2 * y2.ln() + wt1 * y1.ln()).exp()
+            crate::fmath::exp(wt2 * crate::fmath::log(y2) + wt1 * crate::fmath::log(y1))
         }
         5 => {
             if x <= 0.0 || x1 <= 0.0 || x2 <= 0.0 {
@@ -794,9 +794,9 @@ pub fn terpit(x: f64, x1: f64, x2: f64, y1: f64, y2: f64, interp: i32) -> f64 {
             if y1 <= 0.0 || y2 <= 0.0 {
                 return lin();
             }
-            let wt2 = (x / x1).ln() / (x2 / x1).ln();
+            let wt2 = crate::fmath::log(x / x1) / crate::fmath::log(x2 / x1);
             let wt1 = 1.0 - wt2;
-            (wt2 * y2.ln() + wt1 * y1.ln()).exp()
+            crate::fmath::exp(wt2 * crate::fmath::log(y2) + wt1 * crate::fmath::log(y1))
         }
         6 => {
             if x <= 0.0 || x1 <= 0.0 || x2 <= 0.0 {
@@ -807,7 +807,7 @@ pub fn terpit(x: f64, x1: f64, x2: f64, y1: f64, y2: f64, interp: i32) -> f64 {
             }
             let wt2 = (1.0 / x.sqrt() - 1.0 / x1.sqrt()) / (1.0 / x2.sqrt() - 1.0 / x1.sqrt());
             let wt1 = 1.0 - wt2;
-            (wt2 * (x2 * y2).ln() + wt1 * (x1 * y1).ln()).exp() / x
+            crate::fmath::exp(wt2 * crate::fmath::log(x2 * y2) + wt1 * crate::fmath::log(x1 * y1)) / x
         }
         // computed GO TO out of range falls through to label 10
         _ => y1,
@@ -1950,7 +1950,7 @@ impl Endf {
     /// `ENDERROR`: stop on an error.
     pub fn enderror(&mut self) -> ! {
         self.timeerr();
-        fio::stop(&mut self.u)
+        fio::stop_error(&mut self.u)
     }
 }
 

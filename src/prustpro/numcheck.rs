@@ -2,7 +2,7 @@
 //! `tools/prepro/numcheck.f` (same input, same output), to check the
 //! number editing of `endfio` against the Fortran.
 
-use crate::endfio::{in9, incore10, incore7, incore9, out10, out7, out9, out9g};
+use crate::prustpro::endfio::{in9, incore10, incore7, incore9, out10, out7, out9, out9g};
 use std::io::BufRead;
 
 pub fn run() -> ! {
@@ -18,7 +18,7 @@ pub fn run() -> ! {
                 }
             }
             let x = in9(&f);
-            crate::fio::out(format!("{:016X}", x.to_bits()));
+            crate::prustpro::fio::out(format!("{:016X}", x.to_bits()));
             continue;
         }
         let bits = u64::from_str_radix(line[2..18].trim(), 16).unwrap();
@@ -33,7 +33,7 @@ pub fn run() -> ! {
         incore9(&mut x2);
         incore7(&mut x3);
         let s = |a: &[u8; 11]| String::from_utf8_lossy(a).into_owned();
-        crate::fio::out(format!(
+        crate::prustpro::fio::out(format!(
             "{}|{}|{}|{}|{:016X} {:016X} {:016X}",
             s(&f),
             s(&g),
@@ -44,6 +44,6 @@ pub fn run() -> ! {
             x3.to_bits()
         ));
     }
-    crate::fio::flush_stdout();
+    crate::prustpro::fio::flush_stdout();
     std::process::exit(0);
 }

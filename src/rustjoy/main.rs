@@ -1,14 +1,13 @@
 //! `rustjoy`: a Rust port of the MODER, RECONR, BROADR, HEATR, THERMR,
-//! UNRESR, GASPR, PURR, LEAPR, MIXR, RESXSR, DTFR, GAMINR, GROUPR and
-//! POWR modules of NJOY2016.
+//! UNRESR, GASPR, PURR, LEAPR, MIXR, RESXSR, DTFR, GAMINR, GROUPR, POWR,
+//! ERRORR, COVR, PLOTR, VIEWR and ACER modules of NJOY2016.
 //!
 //! Usage is the same as `njoy`: the input deck is read from standard input,
 //! the listing is written to the file `output`, terminal messages go to
 //! standard output, and ENDF/PENDF tapes are `tapeNN` files in the current
-//! directory. Only the `moder`, `reconr`, `broadr`, `heatr`, `thermr`,
-//! `unresr`, `gaspr`, `purr`, `leapr`, `mixr`, `resxsr`,
-//! `dtfr`, `gaminr`, `groupr` and `powr` modules (and `--` comment cards)
-//! are supported.
+//! directory. Only those modules (and `--` comment cards) are supported.
+//! `rustjoy --version` prints the version of rustjoy and of the NJOY2016 it
+//! ports.
 
 use rustjoy::deck::{DeckState, Options};
 use rustjoy::{ffmt, fio, tape, util};
@@ -23,6 +22,10 @@ const LAB: &str = "lanl t2 ";
 const MX: &str = "        ";
 
 fn main() {
+    if std::env::args_os().skip(1).any(|a| a == "--version" || a == "-V") {
+        println!("rustjoy {} (NJOY2016 {}, {})", rustjoy::VERSION, rustjoy::NJOY_VERSION, rustjoy::NJOY_COMMIT);
+        return;
+    }
     let mut input = Vec::new();
     std::io::stdin().read_to_end(&mut input).expect("reading standard input");
     // A tape is read from its file the first time a unit opens it.
@@ -59,18 +62,15 @@ fn main() {
     deck.ctx.io.so(&hdr);
     deck.ctx.io.se(&format!("\n njoy {} {}{}{} {}\n {}", VERS, VDAY, " ".repeat(38), date, time, star77));
 
-    let r = match catch_unwind(AssertUnwindSafe(|| run_deck(&mut deck))) {
-        Ok(r) => r,
-        Err(p) => match p.downcast::<fio::Exit>() {
-            // an error outside a module (the end of the input)
-            Ok(e) => Err(*e),
-            // a panic (a bug): the files of the units that were closed are
-            // written, as they were written at the close
-            Err(p) => {
-                deck.ctx.io.tapes.write_changes_to(Path::new("."));
-                resume_unwind(p);
-            }
-        },
+    // An error stops the deck with its exit status. A panic is a bug: the
+    // files of the units that were closed are written, as they were written
+    // at the close.
+    let r = match catch_unwind(AssertUnwindSafe(|| deck.run_deck())) {
+        Ok(r) => r.map_err(|(_, e)| e),
+        Err(p) => {
+            deck.ctx.io.tapes.write_changes_to(Path::new("."));
+            resume_unwind(p);
+        }
     };
     match r {
         Ok(()) => {
@@ -93,22 +93,4 @@ fn finish(io: &mut fio::Io) {
     io.flush_all();
     let _ = std::fs::write("output", &io.out);
     io.tapes.write_changes_to(Path::new("."));
-}
-
-/// Run the modules of the deck up to `stop`. The modules share one
-/// `DeckState`, as in NJOY2016. The first error stops the deck.
-fn run_deck(deck: &mut DeckState) -> Result<(), fio::Exit> {
-    loop {
-        let v = deck.ctx.io.input.read(&[fio::Kind::Char(6)]);
-        // a null value leaves the variable unchanged (blank on first read)
-        let module = match &v[0] {
-            Some(x) => x.chars(),
-            None => "      ".to_string(),
-        };
-        let m = module.trim_end();
-        if m == "stop" {
-            return Ok(());
-        }
-        deck.run_module(m)?;
-    }
 }

@@ -1,18 +1,18 @@
 [package]
 name = "rustjoy-python"
-version = "0.3.0"
+version = "0.6.0"
 edition = "2021"
 description = "Python bindings of rustjoy (a Rust port of NJOY2016 modules)"
 license = "MIT AND BSD-3-Clause"
 publish = false
 
 [lib]
-name = "rustjoy"
+name = "_core"
 crate-type = ["cdylib"]
 
 [dependencies]
 njoy = { package = "rustjoy", path = ".." }
-pyo3 = { version = "0.30.1", features = ["abi3-py39"] }
+pyo3 = { version = "0.30.1", features = ["abi3-py310", "multiple-pymethods"] }
 
 [profile.release]
 # The same as the rustjoy crate: plain floating-point semantics and

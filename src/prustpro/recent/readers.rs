@@ -2255,9 +2255,9 @@ impl Recent {
         loop {
             let rec = match self.e.itape.as_mut().and_then(|f| f.next().map(|r| r.to_vec())) {
                 Some(r) => r,
-                None => crate::endfio_sr::fatal("Fortran runtime error: End of file"),
+                None => crate::prustpro::endfio_sr::fatal("Fortran runtime error: End of file"),
             };
-            let r = crate::endfio_sr::Rec(&rec);
+            let r = crate::prustpro::endfio_sr::Rec(&rec);
             let mut line = [b' '; 66];
             r.col(0, 66, &mut line);
             let mat = r.int(66, 4, 10);

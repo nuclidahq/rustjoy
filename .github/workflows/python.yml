@@ -6,7 +6,7 @@
 # When a version tag is pushed (the same tag as release.yml), the wheels
 # and the source distribution are uploaded to PyPI:
 #
-#   git tag v0.1.0 && git push origin v0.1.0
+#   git tag v0.4.0 && git push origin v0.4.0
 #
 # The tag must match the version in python/Cargo.toml (v + version).
 # The upload uses PyPI Trusted Publishing (no token is stored in GitHub).
@@ -60,10 +60,14 @@ jobs:
           target: ${{ matrix.target }}
           manylinux: auto
           args: --release --locked --out dist
-      - name: Test the wheel
+      - name: Unit tests (no ENDF file, no NJOY module)
         run: |
-          python -m pip install pytest python/dist/*.whl
-          python -m pytest -q python/tests
+          python -m pip install pytest mypy python/dist/*.whl
+          python -m pytest -q python/tests/unit
+      - name: Integration and example tests
+        run: python -m pytest -q python/tests/integration python/tests/examples
+      - name: Check the types (the package and the typed tests)
+        run: python -m mypy --strict --warn-unused-ignores python/tests/unit python/tests/integration/test_flow.py python/tests/examples
       - uses: actions/upload-artifact@v4
         with:
           name: wheel-${{ matrix.os }}-${{ matrix.target }}

@@ -5,10 +5,10 @@
 //!
 //! Arrays are 1-based as in the Fortran (element 0 is not used).
 
-use crate::endfio::{dp, fint, in9, incore10, out9, terpit, zaholm, Endf};
+use crate::prustpro::endfio::{dp, fint, in9, incore10, out9, terpit, zaholm, Endf};
 use crate::ffmt;
-use crate::fio::{self, Rd, Val, L};
-use crate::linear::{blank, rdi};
+use crate::prustpro::fio::{self, Rd, Val, L};
+use crate::prustpro::linear::{blank, rdi};
 
 const MAXPAGE: usize = 120000;
 const MAXADD: usize = 10000;
@@ -1489,7 +1489,7 @@ impl Spectra {
                 q = self.etheta[it5];
                 for i in 1..=n2in {
                     self.xin[i] = self.egrid[i];
-                    self.yin[i] = self.xin[i].sqrt() * (-self.xin[i] / self.theta[it5]).exp();
+                    self.yin[i] = self.xin[i].sqrt() * crate::fmath::exp(-self.xin[i] / self.theta[it5]);
                 }
                 n1 = 1;
             }
@@ -1515,7 +1515,7 @@ impl Spectra {
                         if self.xin[i] >= etop {
                             self.xin[i] = etop;
                         }
-                        self.yin[i] = self.xin[i] * (-self.xin[i] / self.theta[it5]).exp();
+                        self.yin[i] = self.xin[i] * crate::fmath::exp(-self.xin[i] / self.theta[it5]);
                         if self.xin[i] >= etop {
                             last = i;
                             break;
@@ -1532,8 +1532,8 @@ impl Spectra {
                     self.xin[i] = self.egrid[i];
                     let arga = self.xin[i] / self.awatt[it5];
                     let argb = (self.xin[i] * self.bwatt[it5]).sqrt();
-                    let sinhb = 0.5 * (argb.exp() - (-argb).exp());
-                    self.yin[i] = (-arga).exp() * sinhb;
+                    let sinhb = 0.5 * (crate::fmath::exp(argb) - crate::fmath::exp(-argb));
+                    self.yin[i] = crate::fmath::exp(-arga) * sinhb;
                 }
                 n1 = 1;
             }
@@ -1553,10 +1553,10 @@ impl Spectra {
                     let t = sx + efh.sqrt();
                     let u2h = t * t / tm;
                     let sl = &mut self.sl;
-                    let al = u2l.powf(1.5) * sl.de1(u2l) - u1l.powf(1.5) * sl.de1(u1l);
+                    let al = crate::fmath::pow(u2l, 1.5) * sl.de1(u2l) - crate::fmath::pow(u1l, 1.5) * sl.de1(u1l);
                     let bl = sl.dgami(1.5, u2l) - sl.dgami(1.5, u1l);
                     let gl = (al + bl) / (3.0 * (efl * tm).sqrt());
-                    let ah = u2h.powf(1.5) * sl.de1(u2h) - u1h.powf(1.5) * sl.de1(u1h);
+                    let ah = crate::fmath::pow(u2h, 1.5) * sl.de1(u2h) - crate::fmath::pow(u1h, 1.5) * sl.de1(u1h);
                     let bh = sl.dgami(1.5, u2h) - sl.dgami(1.5, u1h);
                     let gh = (ah + bh) / (3.0 * (efh * tm).sqrt());
                     self.yin[i] = 0.5 * (gl + gh);
@@ -2060,7 +2060,7 @@ impl Spectra {
     }
 
     fn egrid50(&mut self, elow: f64, ehigh: f64) {
-        let de = (10.0f64.ln() / 100.0).exp();
+        let de = crate::fmath::exp(crate::fmath::log(10.0f64) / 100.0);
         let mut enow = 1.0e-05;
         self.egrid[1] = elow;
         self.ngrid = 1;
@@ -2233,27 +2233,27 @@ impl Slatec {
             self.nte12 = initds(&E12CS, 25, eta);
             self.ntae13 = initds(&AE13CS, 50, eta);
             self.ntae14 = initds(&AE14CS, 64, eta);
-            let xmaxt = -d1mach(1).ln();
-            self.de1_xmax = xmaxt - xmaxt.ln();
+            let xmaxt = -crate::fmath::log(d1mach(1));
+            self.de1_xmax = xmaxt - crate::fmath::log(xmaxt);
             self.de1_init = true;
         }
         if x <= -32.0 {
-            (-x).exp() / x * (1.0 + dcsevl(64.0 / x + 1.0, &AE10CS, self.ntae10))
+            crate::fmath::exp(-x) / x * (1.0 + dcsevl(64.0 / x + 1.0, &AE10CS, self.ntae10))
         } else if x <= -8.0 {
-            (-x).exp() / x * (1.0 + dcsevl((64.0 / x + 5.0) / 3.0, &AE11CS, self.ntae11))
+            crate::fmath::exp(-x) / x * (1.0 + dcsevl((64.0 / x + 5.0) / 3.0, &AE11CS, self.ntae11))
         } else if x <= -4.0 {
-            (-x).exp() / x * (1.0 + dcsevl(16.0 / x + 3.0, &AE12CS, self.ntae12))
+            crate::fmath::exp(-x) / x * (1.0 + dcsevl(16.0 / x + 3.0, &AE12CS, self.ntae12))
         } else if x <= -1.0 {
-            -(-x).ln() + dcsevl((2.0 * x + 5.0) / 3.0, &E11CS, self.nte11)
+            -crate::fmath::log(-x) + dcsevl((2.0 * x + 5.0) / 3.0, &E11CS, self.nte11)
         } else if x <= 1.0 {
             if x == 0.0 {
                 return 0.0;
             }
-            (-(x.abs().ln()) - 0.6875 + x) + dcsevl(x, &E12CS, self.nte12)
+            (-crate::fmath::log(x.abs()) - 0.6875 + x) + dcsevl(x, &E12CS, self.nte12)
         } else if x <= 4.0 {
-            (-x).exp() / x * (1.0 + dcsevl((8.0 / x - 5.0) / 3.0, &AE13CS, self.ntae13))
+            crate::fmath::exp(-x) / x * (1.0 + dcsevl((8.0 / x - 5.0) / 3.0, &AE13CS, self.ntae13))
         } else if x <= self.de1_xmax {
-            (-x).exp() / x * (1.0 + dcsevl(8.0 / x - 1.0, &AE14CS, self.ntae14))
+            crate::fmath::exp(-x) / x * (1.0 + dcsevl(8.0 / x - 1.0, &AE14CS, self.ntae14))
         } else {
             0.0
         }
@@ -2265,7 +2265,7 @@ impl Slatec {
         }
         let mut r = 0.0;
         if x != 0.0 {
-            let factor = (self.dlngam(a) + a * x.ln()).exp();
+            let factor = crate::fmath::exp(self.dlngam(a) + a * crate::fmath::log(x));
             r = factor * self.dgamit(a, x);
         }
         r
@@ -2286,25 +2286,25 @@ impl Slatec {
 
     fn dlngam(&mut self, x: f64) -> f64 {
         if !self.lng_init {
-            let temp = 1.0 / d1mach(2).ln();
+            let temp = 1.0 / crate::fmath::log(d1mach(2));
             self.lng_xmax = temp * d1mach(2);
             self.lng_init = true;
         }
         let y = x.abs();
         if y <= 10.0 {
-            return self.redgamma(x).abs().ln();
+            return crate::fmath::log(self.redgamma(x).abs());
         }
         if y > self.lng_xmax {
             return 0.0;
         }
         if x > 0.0 {
-            SQ2PIL + (x - 0.5) * x.ln() - x + self.d9lgmc(y)
+            SQ2PIL + (x - 0.5) * crate::fmath::log(x) - x + self.d9lgmc(y)
         } else {
-            let sinpiy = (PI * y).sin().abs();
+            let sinpiy = crate::fmath::sin(PI * y).abs();
             if sinpiy == 0.0 {
                 return 0.0;
             }
-            SQPI2L + (x - 0.5) * y.ln() - x - sinpiy.ln() - self.d9lgmc(y)
+            SQPI2L + (x - 0.5) * crate::fmath::log(y) - x - crate::fmath::log(sinpiy) - self.d9lgmc(y)
         }
     }
 
@@ -2333,14 +2333,14 @@ impl Slatec {
             }
         }
         let hstar = 1.0 - x * s / a1x;
-        -x - algap1 - hstar.ln()
+        -x - algap1 - crate::fmath::log(hstar)
     }
 
     fn d9lgmc(&mut self, x: f64) -> f64 {
         if !self.lgmc_init {
             self.nalgm = initds(&ALGMCS, 15, d1mach(3));
             self.lgmc_xbig = 1.0 / d1mach(3).sqrt();
-            self.lgmc_xmax = (d1mach(2) / 12.0).ln().min(-(12.0 * d1mach(1)).ln()).exp();
+            self.lgmc_xmax = crate::fmath::exp(crate::fmath::log(d1mach(2) / 12.0).min(-crate::fmath::log(12.0 * d1mach(1))));
             self.lgmc_init = true;
         }
         if x < 10.0 {
@@ -2360,7 +2360,7 @@ impl Slatec {
 
     fn dgamit(&mut self, a: f64, x: f64) -> f64 {
         if !self.git_init {
-            self.git_alneps = -d1mach(3).ln();
+            self.git_alneps = -crate::fmath::log(d1mach(3));
             self.git_init = true;
         }
         let alneps = self.git_alneps;
@@ -2368,7 +2368,7 @@ impl Slatec {
             return 0.0;
         }
         if x != 0.0 {
-            self.git_alx = x.ln();
+            self.git_alx = crate::fmath::log(x);
         }
         let alx = self.git_alx;
         let mut sga = 1.0;
@@ -2392,48 +2392,48 @@ impl Slatec {
         } else if a >= x {
             let l = self.dlngam(a + 1.0);
             let t = self.d9lgit(a, x, l);
-            t.exp()
+            crate::fmath::exp(t)
         } else {
             let alng = self.d9lgic(a, x, alx);
             let mut h: f64 = 1.0;
             if aeps == 0.0 && ainta <= 0.0 {
-                let t = -a * alx + h.abs().ln();
-                fsign(t.exp(), h)
+                let t = -a * alx + crate::fmath::log(h.abs());
+                fsign(crate::fmath::exp(t), h)
             } else {
                 (self.git_algap1, self.git_sgngam) = self.dlgams(a + 1.0);
                 let (algap1, sgngam) = (self.git_algap1, self.git_sgngam);
-                let mut t = a.abs().ln() + alng - algap1;
+                let mut t = crate::fmath::log(a.abs()) + alng - algap1;
                 if t > alneps {
                     t -= a * alx;
-                    -sga * sgngam * t.exp()
+                    -sga * sgngam * crate::fmath::exp(t)
                 } else {
                     if t > -alneps {
-                        h = 1.0 - sga * sgngam * t.exp();
+                        h = 1.0 - sga * sgngam * crate::fmath::exp(t);
                     }
-                    let t = -a * alx + h.abs().ln();
-                    fsign(t.exp(), h)
+                    let t = -a * alx + crate::fmath::log(h.abs());
+                    fsign(crate::fmath::exp(t), h)
                 }
             }
         }
     }
 
     fn dgamlm() -> (f64, f64) {
-        let alnsml = d1mach(1).ln();
+        let alnsml = crate::fmath::log(d1mach(1));
         let mut xmin = -alnsml;
         for _ in 1..=1000 {
             let xold = xmin;
-            let xln = xmin.ln();
+            let xln = crate::fmath::log(xmin);
             xmin = xmin - xmin * ((xmin + 0.5) * xln - xmin - 0.2258 + alnsml) / (xmin * xln + 0.5);
             if (xmin - xold).abs() < 0.005 {
                 break;
             }
         }
         xmin = -xmin + 0.01;
-        let alnbig = d1mach(2).ln();
+        let alnbig = crate::fmath::log(d1mach(2));
         let mut xmax = alnbig;
         for _ in 1..=1000 {
             let xold = xmax;
-            let xln = xmax.ln();
+            let xln = crate::fmath::log(xmax);
             xmax = xmax - xmax * ((xmax - 0.5) * xln - xmax + 0.9189 - alnbig) / (xmax * xln - 0.5);
             if (xmax - xold).abs() < 0.005 {
                 break;
@@ -2480,9 +2480,9 @@ impl Slatec {
         } else {
             let mut r = 0.0;
             if x >= self.rg_xmin {
-                r = ((y - 0.5) * y.ln() - y + SQ2PIL + self.d9lgmc(y)).exp();
+                r = crate::fmath::exp((y - 0.5) * crate::fmath::log(y) - y + SQ2PIL + self.d9lgmc(y));
                 if x <= 0.0 {
-                    let sinpiy = (PI * y).sin();
+                    let sinpiy = crate::fmath::sin(PI * y);
                     r = -PI / (y * sinpiy * r);
                 }
             }
@@ -2498,14 +2498,14 @@ impl Slatec {
             1.0 / self.redgamma(x)
         } else {
             let (alngx, sgngx) = self.dlgams(x);
-            sgngx * (-alngx).exp()
+            sgngx * crate::fmath::exp(-alngx)
         }
     }
 
     fn d9gmit(&mut self, a: f64, x: f64, algap1: f64, sgngam: f64) -> f64 {
         if !self.gmit_init {
             self.gmit_eps = 0.5 * d1mach(3);
-            self.gmit_bot = d1mach(1).ln();
+            self.gmit_bot = crate::fmath::log(d1mach(1));
             self.gmit_init = true;
         }
         let (eps, bot) = (self.gmit_eps, self.gmit_bot);
@@ -2534,10 +2534,10 @@ impl Slatec {
             }
         }
         if a >= -0.5 {
-            let algs = -algap1 + s.ln();
-            return algs.exp();
+            let algs = -algap1 + crate::fmath::log(s);
+            return crate::fmath::exp(algs);
         }
-        let mut algs = -self.dlngam(1.0 + aeps) + s.ln();
+        let mut algs = -self.dlngam(1.0 + aeps) + crate::fmath::log(s);
         s = 1.0;
         let m = -ma - 1;
         if m > 0 {
@@ -2551,17 +2551,17 @@ impl Slatec {
             }
         }
         let mut r = 0.0;
-        algs = -(ma as f64) * x.ln() + algs;
+        algs = -(ma as f64) * crate::fmath::log(x) + algs;
         if s == 0.0 || aeps == 0.0 {
-            r = algs.exp();
+            r = crate::fmath::exp(algs);
         } else {
             let sgng2 = sgngam * fsign(1.0, s);
-            let alg2 = -x - algap1 + s.abs().ln();
+            let alg2 = -x - algap1 + crate::fmath::log(s.abs());
             if alg2 > bot {
-                r = sgng2 * alg2.exp();
+                r = sgng2 * crate::fmath::exp(alg2);
             }
             if algs > bot {
-                r += algs.exp();
+                r += crate::fmath::exp(algs);
             }
         }
         r
@@ -2587,7 +2587,7 @@ impl Slatec {
                 break;
             }
         }
-        a * alx - x + (s / xpa).ln()
+        a * alx - x + crate::fmath::log(s / xpa)
     }
 }
 
