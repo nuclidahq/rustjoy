@@ -210,7 +210,7 @@ def prepro_merge(
     inputs: Sequence[Union[Evaluation, Pointwise, Tape]],
     *,
     label: str = "",
-    tape_number: int = 0,
+    tape_number: int = 1,
     by_za: bool = False,
     requests: Sequence[tuple[int, int, int, int, int, int]] = (),
 ) -> Library: ...
@@ -218,7 +218,7 @@ def prepro_merge_pointwise(
     inputs: Sequence[Union[Pointwise, Evaluation, Tape]],
     *,
     label: str = "",
-    tape_number: int = 0,
+    tape_number: int = 1,
     by_za: bool = False,
     requests: Sequence[tuple[int, int, int, int, int, int]] = (),
 ) -> Pointwise: ...

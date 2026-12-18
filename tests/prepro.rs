@@ -150,6 +150,14 @@ fn prepro_merge_and_error_handling() {
     assert!(lib.contains("H2"));
     assert!(lib.contains("B10"));
 
+    // An empty label gives MERGER's default label and tape number
+    let lib_default = pp::prepro_merge(&[&h2, &b10], "").expect("prepro_merge default label");
+    let direct = prepro::merger(&[h2.tape(), b10.tape()], &prepro::MergerOpts::default()).expect("merger");
+    assert_eq!(lib_default.tape().to_bytes(), direct.tape.to_bytes());
+    let bytes = lib_default.tape().to_bytes();
+    let first = std::str::from_utf8(&bytes[..72]).unwrap();
+    assert_eq!(first, format!("{:<66}{:>4}{:>2}", "MERGED ENDF TAPE", 1, 0));
+
     // Invalid setting caught before running
     let bad = pp::Linear::with_tolerance(-0.5);
     let err = bad.run(&h2).unwrap_err();

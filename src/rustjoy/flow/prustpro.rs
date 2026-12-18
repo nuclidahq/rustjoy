@@ -730,9 +730,9 @@ impl Process for Spectra {
 pub struct Select {
     /// MAT/MF/MT (or ZA/MF/MT) request ranges `(mat1, mf1, mt1, mat2, mf2, mt2)` (1 to 100 ranges).
     pub requests: Vec<(i32, i32, i32, i32, i32, i32)>,
-    /// Output tape label (up to 66 chars; default `""`).
+    /// Output tape label (up to 66 chars; default `""`, which writes `MERGED ENDF TAPE`).
     pub label: String,
-    /// Tape number on the label card (default `0`).
+    /// Tape number on the label card (default `1`).
     pub tape_number: i32,
     /// Retrieve by ZA instead of MAT (default `false`).
     pub by_za: bool,
@@ -743,7 +743,7 @@ impl Default for Select {
         Select {
             requests: Vec::new(),
             label: String::new(),
-            tape_number: 0,
+            tape_number: 1,
             by_za: false,
         }
     }
@@ -801,7 +801,7 @@ impl Process for Select {
             by_za: self.by_za,
             requests: self.requests.clone(),
         };
-        let out = prepro::merger(&[input.tape()], &opts)?;
+        let out = prepro::merger(&[input.tape()], &with_default_label(&opts))?;
         let rec = record(self.describe(), &out.listing, &out.terminal);
         next_pointwise(input, out.tape, rec)
     }
@@ -1039,6 +1039,16 @@ impl<'a> MergeInput<'a> {
     }
 }
 
+/// Copy of `opts` with an empty label replaced by the [`MergerOpts::default`]
+/// label (`MERGED ENDF TAPE`).
+fn with_default_label(opts: &MergerOpts) -> MergerOpts {
+    let mut opts = opts.clone();
+    if opts.label.is_empty() {
+        opts.label = MergerOpts::default().label;
+    }
+    opts
+}
+
 /// Merge two or more evaluations into a single [`Library`] in MAT/MF/MT order (`MERGER`).
 pub fn prepro_merge(evaluations: &[&Evaluation], label: &str) -> Result<Library> {
     prepro_merge_with(evaluations, label, &[])
@@ -1053,7 +1063,7 @@ pub fn prepro_merge_with(
     let inputs: Vec<MergeInput<'_>> = evaluations.iter().map(|e| MergeInput::Evaluation(e)).collect();
     let opts = MergerOpts {
         label: label.to_string(),
-        tape_number: 0,
+        tape_number: 1,
         by_za: false,
         requests: requests.to_vec(),
     };
@@ -1063,7 +1073,7 @@ pub fn prepro_merge_with(
 /// Merge one or more [`Pointwise`], [`Evaluation`], or [`Tape`] inputs into a [`Library`] (`MERGER`).
 pub fn prepro_merge_library(inputs: &[MergeInput<'_>], opts: &MergerOpts) -> Result<Library> {
     let tapes: Vec<&Tape> = inputs.iter().map(|i| i.tape()).collect();
-    let out = prepro::merger(&tapes, opts).map_err(|e| FlowError::Prepro {
+    let out = prepro::merger(&tapes, &with_default_label(opts)).map_err(|e| FlowError::Prepro {
         position: 1,
         step: "Merger".into(),
         error: Box::new(e),
@@ -1083,7 +1093,7 @@ pub fn prepro_merge_library(inputs: &[MergeInput<'_>], opts: &MergerOpts) -> Res
 /// Returns [`FlowError::Data`] if the merged tape does not contain exactly one material.
 pub fn prepro_merge_pointwise(inputs: &[MergeInput<'_>], opts: &MergerOpts) -> Result<Pointwise> {
     let tapes: Vec<&Tape> = inputs.iter().map(|i| i.tape()).collect();
-    let out = prepro::merger(&tapes, opts).map_err(|e| FlowError::Prepro {
+    let out = prepro::merger(&tapes, &with_default_label(opts)).map_err(|e| FlowError::Prepro {
         position: 1,
         step: "Merger".into(),
         error: Box::new(e),

@@ -151,8 +151,9 @@ def test_select_step_and_pointwise_merge() -> None:
     assert isinstance(njoy_filtered, rj.Pointwise)
     assert njoy_filtered.evaluation is not None
 
-    ref = pp.merger([pendf.tape], label="", tape_number=0, requests=req_njoy)
+    ref = pp.merger([pendf.tape], requests=req_njoy)
     assert njoy_filtered.to_bytes() == ref.to_bytes()
+    assert njoy_filtered.to_bytes().startswith(b"MERGED ENDF TAPE" + b" " * 50 + b"   1")
 
     # Select::check_state catches stripping MF=3 before Sigma1 and empty selections
     with pytest.raises(rj.PipelineError, match="MF=3"):
@@ -169,6 +170,11 @@ def test_select_step_and_pointwise_merge() -> None:
     assert isinstance(lib_single, rj.Library)
     assert lib_single.to_pointwise().name == "H2"
 
+    # Default label and tape number match MERGER's own defaults
+    lib_default = pp.merge([h2, b10])
+    assert lib_default.to_bytes() == pp.merger([h2.tape, b10.tape]).to_bytes()
+    assert lib_default.to_bytes().startswith(b"MERGED ENDF TAPE" + b" " * 50 + b"   1")
+
     lib_multi = pp.merge([h2, b10], label="H2 + B10")
     assert isinstance(lib_multi, rj.Library)
     assert len(lib_multi) == 2
@@ -176,7 +182,7 @@ def test_select_step_and_pointwise_merge() -> None:
         lib_multi.to_pointwise()
 
     # merge_pointwise always returns Pointwise, preserves history/evaluation,
-    # defaults tape_number=0, and pipes directly into Activate() and Select()
+    # defaults to MERGER's label and tape number, and pipes directly into Activate() and Select()
     sigma1 = h2 | pp.Linear() | pp.Recent() | pp.Sigma1(temperature=296.0)
     merged_pw_tape = pp.merge_pointwise([sigma1, ref])
     assert isinstance(merged_pw_tape, rj.Pointwise)

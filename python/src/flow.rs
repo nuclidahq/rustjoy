@@ -1647,7 +1647,7 @@ fn extract_merge_inputs(inputs: &[Bound<'_, PyAny>]) -> PyResult<Vec<OwnedMergeI
 }
 
 #[pyfunction]
-#[pyo3(signature = (inputs, *, label="", tape_number=0, by_za=false, requests=Vec::new()))]
+#[pyo3(signature = (inputs, *, label="", tape_number=1, by_za=false, requests=Vec::new()))]
 fn prepro_merge(
     py: Python<'_>,
     inputs: Vec<Bound<'_, PyAny>>,
@@ -1672,7 +1672,7 @@ fn prepro_merge(
 }
 
 #[pyfunction]
-#[pyo3(signature = (inputs, *, label="", tape_number=0, by_za=false, requests=Vec::new()))]
+#[pyo3(signature = (inputs, *, label="", tape_number=1, by_za=false, requests=Vec::new()))]
 fn prepro_merge_pointwise(
     py: Python<'_>,
     inputs: Vec<Bound<'_, PyAny>>,
