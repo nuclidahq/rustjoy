@@ -2751,7 +2751,7 @@ impl G {
                         let ratio2 = self.gs_ratio2;
                         if !(ratio2 < ratmin) {
                             let mut xx = (one + ratio) / (one - ratio);
-                            xx = xx.ln() / ratio;
+                            xx = crate::fmath::log(xx) / ratio;
                             self.fst[l] = xx;
                             xx = (two - xx) / ratio;
                             self.dfst[l] = xx;
@@ -2854,7 +2854,7 @@ impl G {
                 let mut xcints = self.xcint[(1, ksect)];
                 out9g(xcints, &mut self.fieldx[2]);
                 if self.ops[1] == 2 {
-                    xcints = (self.egroup[igr + 1] / self.egroup[igr]).ln() * xcints;
+                    xcints = crate::fmath::log(self.egroup[igr + 1] / self.egroup[igr]) * xcints;
                 }
                 out9g(xcints, &mut self.fieldx[3]);
                 if !(self.xcint[(1, ksect)] > 0.0) {
@@ -3513,7 +3513,7 @@ impl G {
             }
             let mut avuse = self.avn[1];
             if self.ops[5] == 2 {
-                avuse = (self.egroup[2] / self.egroup[1]).ln() * avuse;
+                avuse = crate::fmath::log(self.egroup[2] / self.egroup[1]) * avuse;
             }
             out9g(avuse, &mut self.lv_field2[1]);
             let l = if self.matnow != self.lv_lstmat {
@@ -3540,7 +3540,7 @@ impl G {
                 if i3 < ngrp1 {
                     let mut avuse = self.avn[i3];
                     if self.ops[5] == 2 {
-                        avuse = (self.egroup[i3 + 1] / self.egroup[i3]).ln() * avuse;
+                        avuse = crate::fmath::log(self.egroup[i3 + 1] / self.egroup[i3]) * avuse;
                     }
                     out9g(avuse, &mut self.lv_field2[1]);
                 }
@@ -3559,7 +3559,7 @@ impl G {
                     }
                     let mut avuse = self.avn[kk];
                     if self.ops[5] == 2 {
-                        avuse = (self.egroup[i3 + 1] / self.egroup[i3]).ln() * avuse;
+                        avuse = crate::fmath::log(self.egroup[i3 + 1] / self.egroup[i3]) * avuse;
                     }
                     out9g(avuse, &mut self.lv_field2[kx]);
                 }
@@ -4325,7 +4325,7 @@ pub(crate) fn grope(e: &mut [f64], iwant: i32) -> usize {
 fn tartgen(egroup: &mut [f64], egrpmax: f64) -> usize {
     let egrpmin = 1.0e-05;
     let ngroup = 700;
-    let de = (10.0f64.ln() / 50.0).exp();
+    let de = crate::fmath::exp(crate::fmath::log(10.0f64) / 50.0);
     let mut enow = egrpmin;
     for i in 1..=ngroup + 1 {
         egroup[i] = enow;
@@ -4355,7 +4355,7 @@ fn sand2gen(egroup: &mut [f64], egrpmin: f64, egrpmax: f64) -> usize {
 
 fn ukaeagen(egroup: &mut [f64], egrpmax: f64) -> usize {
     let (ngroup1, ngroup2, ngroup3, ngroup4, ngroup5) = (237, 615, 900, 1026, 1102);
-    let deu = (10.0f64.ln() / 50.0).exp();
+    let deu = crate::fmath::exp(crate::fmath::log(10.0f64) / 50.0);
     let mut enow = 1.0e-05;
     for i in 1..=ngroup1 {
         egroup[i] = enow;
@@ -4557,7 +4557,7 @@ impl G {
 /// `OVERE`: a 1/E spectrum of N points from ELOW to EHIGH.
 fn overe(espect: &mut [f64], spect: &mut [f64], n: usize, elow: f64, ehigh: f64) {
     let fnn = (n as i32 - 1) as f64;
-    let de = ((ehigh / elow).ln() / fnn).exp();
+    let de = crate::fmath::exp(crate::fmath::log(ehigh / elow) / fnn);
     espect[0] = elow;
     spect[0] = 1.0 / elow;
     for j in 1..n {
@@ -4590,17 +4590,17 @@ fn spectm(e: &mut [f64], s: &mut [f64], n: &mut usize, etab: &[f64; 6], tempm: f
         };
     }
     if etab[2] > etab[1] {
-        let du = (etab[2] / etab[1]).ln() / xn;
-        let de = du.exp();
+        let du = crate::fmath::log(etab[2] / etab[1]) / xn;
+        let de = crate::fmath::exp(du);
         let mut enow = etab[1];
         loop {
             nn += 1;
             ex!(nn) = enow;
-            sp!(nn) = enow * (-enow / tempm).exp() / tempm;
+            sp!(nn) = enow * crate::fmath::exp(-enow / tempm) / tempm;
             if nn != 1 {
                 loop {
                     let emid = half * (ex!(nn) + ex!(nn - 1));
-                    let smid = emid * (-emid / tempm).exp() / tempm;
+                    let smid = emid * crate::fmath::exp(-emid / tempm) / tempm;
                     let sterp = half * (sp!(nn) + sp!(nn - 1));
                     if (sterp - smid).abs() <= erroks * smid.abs() {
                         break;
@@ -4621,8 +4621,8 @@ fn spectm(e: &mut [f64], s: &mut [f64], n: &mut usize, etab: &[f64; 6], tempm: f
     }
     // label 50
     if etab[3] > etab[2] {
-        let du = (etab[3] / etab[2]).ln() / xn;
-        let de = du.exp();
+        let du = crate::fmath::log(etab[3] / etab[2]) / xn;
+        let de = crate::fmath::exp(du);
         let mut enow = if nn > 0 { ex!(nn) * de } else { 0.0 };
         loop {
             nn += 1;
@@ -4649,26 +4649,26 @@ fn spectm(e: &mut [f64], s: &mut [f64], n: &mut usize, etab: &[f64; 6], tempm: f
             }
         }
         let r = (ex!(nn) * wb).sqrt();
-        let expr = r.exp();
-        c2 = sp!(nn) / ((-ex!(nn) / wa).exp() * (expr - one / expr));
+        let expr = crate::fmath::exp(r);
+        c2 = sp!(nn) / (crate::fmath::exp(-ex!(nn) / wa) * (expr - one / expr));
     }
     // label 100
     if etab[4] > etab[3] {
-        let du = (etab[4] / etab[3]).ln() / xn;
-        let de = du.exp();
+        let du = crate::fmath::log(etab[4] / etab[3]) / xn;
+        let de = crate::fmath::exp(du);
         let mut enow = if nn > 0 { ex!(nn) * de } else { 0.0 };
         loop {
             nn += 1;
             ex!(nn) = enow;
             let r = (enow * wb).sqrt();
-            let expr = r.exp();
-            sp!(nn) = c2 * ((-enow / wa).exp() * (expr - one / expr));
+            let expr = crate::fmath::exp(r);
+            sp!(nn) = c2 * (crate::fmath::exp(-enow / wa) * (expr - one / expr));
             if nn != 1 {
                 loop {
                     let emid = half * (ex!(nn) + ex!(nn - 1));
                     let r = (emid * wb).sqrt();
-                    let expr = r.exp();
-                    let smid = c2 * ((-emid / wa).exp() * (expr - one / expr));
+                    let expr = crate::fmath::exp(r);
+                    let smid = c2 * (crate::fmath::exp(-emid / wa) * (expr - one / expr));
                     let sterp = half * (sp!(nn) + sp!(nn - 1));
                     if (sterp - smid).abs() <= erroks * smid.abs() {
                         break;
