@@ -3409,6 +3409,7 @@ pub struct Cx {
     pub im: f64,
 }
 
+#[cfg(not(feature = "pure-libm"))]
 extern "C" {
     fn cexp(z: Cx) -> Cx;
     fn cabs(z: Cx) -> f64;
@@ -3450,11 +3451,22 @@ impl Cx {
             Cx { re: tr / div, im: ti / div }
         }
     }
+    #[cfg(not(feature = "pure-libm"))]
     pub fn exp(self) -> Cx {
         unsafe { cexp(self) }
     }
+    #[cfg(feature = "pure-libm")]
+    pub fn exp(self) -> Cx {
+        let e = crate::fmath::exp(self.re);
+        Cx { re: e * crate::fmath::cos(self.im), im: e * crate::fmath::sin(self.im) }
+    }
+    #[cfg(not(feature = "pure-libm"))]
     pub fn abs(self) -> f64 {
         unsafe { cabs(self) }
+    }
+    #[cfg(feature = "pure-libm")]
+    pub fn abs(self) -> f64 {
+        crate::fmath::hypot(self.re, self.im)
     }
 }
 

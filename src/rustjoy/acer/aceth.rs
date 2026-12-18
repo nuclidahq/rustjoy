@@ -1491,8 +1491,8 @@ impl Acer {
         w(c, &format!("{q}<{hkt}>{q}/"));
         w(c, &format!("{q}<t>hermal cross sections{q}/"));
         let xtag = 2.0 * xmin;
-        let mut ytag = 7.0 * ymin.log10() / 10.0 + 3.0 * ymax.log10() / 10.0;
-        ytag = ten.powf(ytag);
+        let mut ytag = 7.0 * crate::fmath::log10(ymin) / 10.0 + 3.0 * crate::fmath::log10(ymax) / 10.0;
+        ytag = crate::fmath::pow(ten, ytag);
         w(c, &format!("4 0 2 1{}{}/", ffmt::e(xtag, 12, 4), ffmt::e(ytag, 12, 4)));
         w(c, &p3(xmin, xmax, one));
         w(c, &format!("{q}<e>nergy (<m>e<v>){q}/"));
@@ -1885,8 +1885,8 @@ impl Acer {
         w(c, &format!("{q}<{hkt}>{q}/"));
         w(c, &format!("{q}<t>hermal ebar{q}/"));
         let xtag = 2.0 * xmin;
-        let mut ytag = 2.0 * ymin.log10() / 10.0 + 8.0 * ymax.log10() / 10.0;
-        ytag = ten.powf(ytag);
+        let mut ytag = 2.0 * crate::fmath::log10(ymin) / 10.0 + 8.0 * crate::fmath::log10(ymax) / 10.0;
+        ytag = crate::fmath::pow(ten, ytag);
         w(c, &format!("4 0 2 1{}{}/", ffmt::e(xtag, 12, 4), ffmt::e(ytag, 12, 4)));
         w(c, &p3(xmin, xmax, one));
         w(c, &format!("{q}<e>nergy (<m>e<v>){q}/"));
@@ -2060,7 +2060,7 @@ impl Acer {
             w(c, "10 -15 15 3.5 5.5 2.5/");
             w(c, "1/");
             let mut loc = nint(xss[itxe - 1 + ie]);
-            let skip = 1.0 + (ymax / ymin).log10() / 60.0;
+            let skip = 1.0 + crate::fmath::log10(ymax / ymin) / 60.0;
             let mut epl = 0.0f64;
             loc += nang + 3;
             for j in 2..=nbini - 1 {

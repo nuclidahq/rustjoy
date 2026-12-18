@@ -2543,12 +2543,8 @@ fn wrongi(c: &mut Ctx, name: &str, i: i32) {
     c.io.so(&s);
 }
 
-extern "C" {
-    #[link_name = "atanh"]
-    fn c_atanh(x: f64) -> f64;
-}
 fn atanh(x: f64) -> f64 {
-    unsafe { c_atanh(x) }
+    crate::fmath::atanh(x)
 }
 
 pub fn ijkl(m: i32, n: i32) -> i32 {

@@ -1026,7 +1026,7 @@ impl Virgin {
                 let (xct2, xcr2, s2) = (self.ynow[1], self.ynow[2], self.ynow[3]);
                 if ltran == 0 {
                     let arg1 = xct1 * self.wtti[n] + xcr1 * self.wrti[n];
-                    zexp1 = (-arg1).exp();
+                    zexp1 = crate::fmath::exp(-arg1);
                     sout1 = s1 * zexp1;
                     self.etran[1] = e1;
                     self.stran[1] = sout1;
@@ -1039,7 +1039,7 @@ impl Virgin {
                 // label 40
                 ktran += 1;
                 let arg2 = xct2 * self.wtti[n] + xcr2 * self.wrti[n];
-                let zexp2 = (-arg2).exp();
+                let zexp2 = crate::fmath::exp(-arg2);
                 let mut sout2 = s2 * zexp2;
                 self.etran[ktran] = e2;
                 self.stran[ktran] = sout2;
@@ -1123,7 +1123,7 @@ impl Virgin {
                         if xavxct > 50.0 {
                             continue;
                         }
-                        let front = de * (-xavxct).exp() / 2.0;
+                        let front = de * crate::fmath::exp(-xavxct) / 2.0;
                         let avxcrp = avxct * self.wtrp[it] + avxcr * self.wrrp[it];
                         let dxcrp = dxct * self.wtrp[it] + dxcr * self.wrrp[it];
                         let p1 = avxcrp * avs;
@@ -1134,7 +1134,7 @@ impl Virgin {
                         let (f1, f2, f3);
                         if !(a.abs() < 0.1) {
                             let aaa = aa * a;
-                            let back1 = a.exp();
+                            let back1 = crate::fmath::exp(a);
                             let back2 = 1.0 / back1;
                             f1 = (back1 - back2) / a;
                             f2 = ((1.0 - a) * back1 - (1.0 + a) * back2) / aa;
@@ -1526,7 +1526,7 @@ impl Virgin {
 /// integral.
 fn overe(e: &mut [f64], s: &mut [f64], n: usize, elow: f64, ehigh: f64) {
     let fn_ = (n - 1) as f64;
-    let de = ((ehigh / elow).ln() / fn_).exp();
+    let de = crate::fmath::exp(crate::fmath::log(ehigh / elow) / fn_);
     e[1] = elow;
     s[1] = 1.0 / elow;
     for j in 2..=n {
@@ -1549,7 +1549,7 @@ fn overe(e: &mut [f64], s: &mut [f64], n: usize, elow: f64, ehigh: f64) {
 /// normalized to unit integral. IPT is the point count (in and out).
 fn bbody(tempk: f64, xtab: &mut [f64], ytab: &mut [f64], ipt: &mut usize, xlow: f64, xhigh: f64, itype: i32) {
     let fn_ = (*ipt - 1) as f64;
-    let dx = ((xhigh / xlow).ln() / fn_).exp();
+    let dx = crate::fmath::exp(crate::fmath::log(xhigh / xlow) / fn_);
     let kpower = 1 + itype;
     let tempn = 1.0 / (6.4940 * tempk);
     let mut x = xlow;
@@ -1558,7 +1558,7 @@ fn bbody(tempk: f64, xtab: &mut [f64], ytab: &mut [f64], ipt: &mut usize, xlow: 
         let xk = x / tempk;
         // XK**KPOWER as libgcc __powidf2 does it
         let p = if kpower == 2 { xk * xk } else { xk * (xk * xk) };
-        let y = tempn * p / (xk.exp() - 1.0);
+        let y = tempn * p / (crate::fmath::exp(xk) - 1.0);
         if xk > 2.822 && y < 1.0e-25 {
             cut = Some(kpt);
             break;

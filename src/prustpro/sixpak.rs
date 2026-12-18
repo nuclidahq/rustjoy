@@ -1734,9 +1734,9 @@ impl Sx {
         let zb2 = (izb * izb) as f64;
         let cnmzb = ((inb - izb) * (inb - izb)) as f64 / ab;
         let con1 = 1.0 / 3.0;
-        let aa13 = aa.powf(con1);
-        let ab13 = ab.powf(con1);
-        let ac13 = ac.powf(con1);
+        let aa13 = crate::fmath::pow(aa, con1);
+        let ab13 = crate::fmath::pow(ab, con1);
+        let ac13 = crate::fmath::pow(ac, con1);
         self.oh_sa = 15.68 * (ac - aa) - 28.07 * (cnmzc - cnmza) - 18.56 * (ac / ac13 - aa / aa13)
             + 33.22 * (cnmzc / ac13 - cnmza / aa13)
             - 0.717 * (zc2 / ac13 - za2 / aa13)
@@ -1769,7 +1769,7 @@ impl Sx {
         let fnorm = if aa < 1.0e-2 {
             0.5 / (((((aa / 72.0 + aa) / 42.0 + aa) / 20.0) + aa) / 3.0 + 2.0)
         } else {
-            let akmexp = a.exp();
+            let akmexp = crate::fmath::exp(a);
             0.5 * a / (akmexp - 1.0 / akmexp)
         };
         self.oh_fnorm1 = fnorm * (1.0 + self.rkm);
@@ -1778,7 +1778,7 @@ impl Sx {
 
     fn gomann(&mut self) {
         let arg = self.oh_a * self.xmu;
-        let bkmexp = arg.exp();
+        let bkmexp = crate::fmath::exp(arg);
         self.fkm = self.oh_fnorm1 * bkmexp + self.oh_fnorm2 / bkmexp;
     }
 
@@ -3642,7 +3642,7 @@ fn int2d(x: &[f64], y: &[f64], kmax: i32, interp: i32) -> f64 {
                         let qy1 = q1(raty * raty);
                         sum1 += dx * avy * qy1;
                     } else {
-                        let qy1 = raty / (ynow / ylast).ln();
+                        let qy1 = raty / crate::fmath::log(ynow / ylast);
                         sum += dx * avy * qy1;
                     }
                 }
@@ -3666,7 +3666,7 @@ fn int2d(x: &[f64], y: &[f64], kmax: i32, interp: i32) -> f64 {
                         let exlog2 = 1.0 + ratx2 * exlog1;
                         ratx2 * exlog1 / exlog2
                     } else {
-                        1.0 - 2.0 * ratx / (xnow / xlast).ln()
+                        1.0 - 2.0 * ratx / crate::fmath::log(xnow / xlast)
                     };
                     sum = sum + dx * avy + dy * avx * qx2;
                 } else if xnow > 0.0 {
@@ -3689,10 +3689,10 @@ fn int2d(x: &[f64], y: &[f64], kmax: i32, interp: i32) -> f64 {
                         let ratz = dz / avz;
                         if ratz.abs() <= RATMIN {
                             let qz1 = q1(ratz * ratz);
-                            sum1 += avz * qz1 * (xnow / xlast).ln();
+                            sum1 += avz * qz1 * crate::fmath::log(xnow / xlast);
                         } else {
-                            let qz1 = ratz / (znow / zlast).ln();
-                            sum += avz * qz1 * (xnow / xlast).ln();
+                            let qz1 = ratz / crate::fmath::log(znow / zlast);
+                            sum += avz * qz1 * crate::fmath::log(xnow / xlast);
                         }
                     }
                 } else if !(xnow <= 0.0 || ynow <= 0.0) && !(ylast < 0.0) {
@@ -3740,7 +3740,7 @@ fn int3d(x: [f64; 2], y1: &[f64], y2: &[f64], y3: &mut [f64], kmax: usize, intx:
                     let qy1 = if raty.abs() <= RATMIN {
                         q1(raty * raty) / 2.0
                     } else {
-                        raty / (y2[k] / y1[k]).ln()
+                        raty / crate::fmath::log(y2[k] / y1[k])
                     };
                     y3[k] += dx * avy * qy1;
                 }
@@ -3768,7 +3768,7 @@ fn int3d(x: [f64; 2], y1: &[f64], y2: &[f64], y3: &mut [f64], kmax: usize, intx:
                     let exlog2 = 1.0 + ratx2 * exlog1;
                     ratx2 * exlog1 / exlog2
                 } else {
-                    1.0 - 2.0 * ratx / (x[1] / x[0]).ln()
+                    1.0 - 2.0 * ratx / crate::fmath::log(x[1] / x[0])
                 };
                 y3[k] += (dx * avy + dy * avx * qx2) / 2.0;
             }
@@ -3800,9 +3800,9 @@ fn int3d(x: [f64; 2], y1: &[f64], y2: &[f64], y3: &mut [f64], kmax: usize, intx:
                     let qz1 = if ratz.abs() <= RATMIN {
                         q1(ratz * ratz) / 2.0
                     } else {
-                        ratz / (znow / zlast).ln()
+                        ratz / crate::fmath::log(znow / zlast)
                     };
-                    y3[k] += avz * qz1 * (x[1] / x[0]).ln();
+                    y3[k] += avz * qz1 * crate::fmath::log(x[1] / x[0]);
                 }
             }
         }

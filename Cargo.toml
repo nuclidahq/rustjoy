@@ -4,6 +4,20 @@ version = "0.6.0"
 edition = "2021"
 description = "Rust ports of NJOY2016 (rustjoy: MODER, RECONR, BROADR, HEATR, THERMR, UNRESR, GASPR, PURR, LEAPR, MIXR, RESXSR, DTFR, GAMINR, GROUPR, POWR, ERRORR, COVR, PLOTR, VIEWR and ACER modules) and of the PREPRO 2026 codes (prustpro)"
 license = "MIT AND BSD-3-Clause"
+readme = "README.md"
+repository = "https://github.com/nuclidahq/rustjoy"
+keywords = ["njoy", "endf", "nuclear-data", "nuclear-physics", "prepro"]
+categories = ["science", "simulation"]
+exclude = [
+    ".github/",
+    ".readthedocs.yaml",
+    "docs/",
+    "examples/",
+    "python/",
+    "tests/",
+    "tools/*",
+    "!tools/checks/",
+]
 
 [lib]
 name = "rustjoy"
@@ -34,8 +48,13 @@ name = "numcheck_broadr"
 path = "tools/checks/numcheck_broadr.rs"
 
 [dependencies]
+libm = { version = "0.2", optional = true }
 
 [features]
+# Route transcendental math functions through the pure-Rust `libm` crate so
+# results are bit-for-bit identical across Linux, macOS, and Windows. Off by
+# default so Linux x86-64 stays byte-identical to gfortran + glibc libm.
+pure-libm = ["dep:libm"]
 # Test only: POWR lib=3 stores its card-5 values and lambdas where it reads
 # them back, as NJOY2016 with tools/njoy-powr-cards.patch does (see README).
 powr-cards = []
