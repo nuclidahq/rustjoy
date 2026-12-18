@@ -33,6 +33,17 @@
 //! Fortran fills them from uninitialised memory), and the `nw` word of the
 //! tape label when it is not 17 (ERRORR can write it from an unset local).
 //!
+//! With `--features pure-libm`, the math functions come from the pure-Rust
+//! `libm` crate, not from the system libm, and the results are the same on
+//! every platform. They are not always the same as those of NJOY2016 with
+//! glibc, so the test then compares only with the stored rustjoy results in
+//! `examples/NAME/reference-pure-libm.txt`, or with `reference.txt` for an
+//! example that has no such file (the results are the same as NJOY2016's).
+//! With `RUSTJOY_UPDATE_PURE_LIBM_REFERENCES=1`, the test writes
+//! `reference-pure-libm.txt` again from the rustjoy results, only for the
+//! examples whose results differ from `reference.txt` (and removes it for the
+//! others). Do this only after a change that is meant to change the results.
+//!
 //! Build with `--release` (`cargo test --release`): the debug build is many
 //! times slower.
 
@@ -109,6 +120,13 @@ fn check_example(name: &str) {
 
     let rust = run_deck(Path::new(env!("CARGO_BIN_EXE_rustjoy")), &src, &work.join("rustjoy"));
     let mut errors = Vec::new();
+
+    if cfg!(feature = "pure-libm") {
+        errors.extend(check_pure_libm(name, &src, &rust));
+        finish(name, &work, errors);
+        return;
+    }
+
     let live_only = std::env::var_os("NJOY").is_some() && std::env::var_os("RUSTJOY_LIVE_ONLY").is_some();
 
     if let Some(njoy) = std::env::var_os("NJOY") {
@@ -138,17 +156,66 @@ fn check_example(name: &str) {
         }
     }
 
+    finish(name, &work, errors);
+}
+
+fn finish(name: &str, work: &Path, errors: Vec<String>) {
     if errors.is_empty() {
         // Keep the outputs only when something is wrong; some are large.
-        fs::remove_dir_all(&work).unwrap();
+        fs::remove_dir_all(work).unwrap();
     } else {
+        let against = if cfg!(feature = "pure-libm") { "the stored pure-libm results" } else { "NJOY2016" };
         panic!(
-            "example {}: rustjoy differs from NJOY2016\n  {}\nThe output files are in {}",
+            "example {}: rustjoy differs from {}\n  {}\nThe output files are in {}",
             name,
+            against,
             errors.join("\n  "),
             work.display()
         );
     }
+}
+
+/// `--features pure-libm`: compare with `reference-pure-libm.txt`, or with
+/// `reference.txt` when the example has none.
+fn check_pure_libm(name: &str, src: &Path, rust: &RunResult) -> Vec<String> {
+    let pure = src.join(PURE_LIBM_REFERENCE);
+    if std::env::var_os("RUSTJOY_UPDATE_PURE_LIBM_REFERENCES").is_some() {
+        let same = read_reference_file(&src.join("reference.txt"))
+            .map(|r| compare_with_reference(&r, rust).is_empty())
+            .unwrap_or(false);
+        if same {
+            if pure.exists() {
+                fs::remove_file(&pure).unwrap();
+            }
+        } else {
+            fs::write(&pure, pure_libm_reference_text(rust)).unwrap();
+        }
+        return Vec::new();
+    }
+    let file = if pure.exists() { pure } else { src.join("reference.txt") };
+    match read_reference_file(&file) {
+        Some(reference) => compare_with_reference(&reference, rust)
+            .into_iter()
+            .map(|e| format!("{} ({})", e, file.file_name().unwrap().to_string_lossy()))
+            .collect(),
+        None => vec![format!("examples/{}/reference.txt is missing", name)],
+    }
+}
+
+const PURE_LIBM_REFERENCE: &str = "reference-pure-libm.txt";
+
+fn pure_libm_reference_text(rust: &RunResult) -> String {
+    let mut s = String::from(
+        "# rustjoy results for this example with --features pure-libm, checked by\n\
+         # tests/examples.rs. The same on every platform. Only for examples whose\n\
+         # results differ from NJOY2016 with glibc (reference.txt).\n\
+         # Each file line: SHA-256 of the masked bytes, length in bytes, file name.\n",
+    );
+    s += &format!("exit {}\n", rust.status);
+    for (name, bytes) in &rust.files {
+        s += &format!("{} {} {}\n", sha256_hex(bytes), bytes.len(), name);
+    }
+    s
 }
 
 fn examples_dir() -> PathBuf {
@@ -164,7 +231,7 @@ fn run_deck(program: &Path, src: &Path, dir: &Path) -> RunResult {
     for entry in fs::read_dir(src).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if name == "reference.txt" || name.starts_with("README") {
+        if name == "reference.txt" || name == PURE_LIBM_REFERENCE || name.starts_with("README") {
             continue;
         }
         let bytes = fs::read(&path).unwrap();
@@ -217,7 +284,11 @@ struct Reference {
 }
 
 fn read_reference(src: &Path) -> Option<Reference> {
-    let text = fs::read_to_string(src.join("reference.txt")).ok()?;
+    read_reference_file(&src.join("reference.txt"))
+}
+
+fn read_reference_file(path: &Path) -> Option<Reference> {
+    let text = fs::read_to_string(path).ok()?;
     let mut status = None;
     let mut files = BTreeMap::new();
     for line in text.lines() {
@@ -229,10 +300,10 @@ fn read_reference(src: &Path) -> Option<Reference> {
             [hash, len, name] => {
                 files.insert(name.to_string(), (len.parse().expect("length in reference.txt"), hash.to_string()));
             }
-            _ => panic!("bad line in {}/reference.txt: {}", src.display(), line),
+            _ => panic!("bad line in {}: {}", path.display(), line),
         }
     }
-    Some(Reference { status: status.expect("no exit line in reference.txt"), files })
+    Some(Reference { status: status.unwrap_or_else(|| panic!("no exit line in {}", path.display())), files })
 }
 
 fn reference_text(njoy: &RunResult) -> String {

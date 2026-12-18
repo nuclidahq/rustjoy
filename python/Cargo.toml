@@ -14,6 +14,11 @@ crate-type = ["cdylib"]
 njoy = { package = "rustjoy", path = ".." }
 pyo3 = { version = "0.30.1", features = ["abi3-py310", "multiple-pymethods"] }
 
+[features]
+# The math functions from the pure-Rust `libm` crate: the same results on
+# every platform (see the rustjoy crate). Off by default, as in rustjoy.
+pure-libm = ["njoy/pure-libm"]
+
 [profile.release]
 # The same as the rustjoy crate: plain floating-point semantics and
 # wrapping integer arithmetic, as in Fortran.

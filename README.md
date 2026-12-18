@@ -165,6 +165,9 @@ cargo build --release              # the program: target/release/rustjoy
 cd python && pip install maturin && maturin develop --release   # the Python package
 ```
 
+For the same bytes on every platform, build with `--features pure-libm`
+(see [Same results on every platform](#same-results-on-every-platform)).
+
 ---
 
 ## A drop-in replacement for NJOY
@@ -275,7 +278,8 @@ This needs no Fortran: it compares with the NJOY2016 results stored in
 `examples/*/reference.txt` (a SHA-256 checksum of each output file). The
 references were made with NJOY2016 commit `ab27c64`, built with its CMake
 defaults (gfortran -O0) on Linux x86-64. On another platform, a different
-libm can change the last bit of some results.
+libm can change the last bit of some results (but see
+[Same results on every platform](#same-results-on-every-platform)).
 
 To run NJOY2016 on the same decks and compare the files directly (a
 difference is then shown with the first line that differs), give the path
@@ -291,6 +295,41 @@ only: `RUSTJOY_LIVE_ONLY=1` skips the stored Linux checksums.
 ```bash
 NJOY=/path/to/njoy RUSTJOY_LIVE_ONLY=1 cargo test --release --test examples
 ```
+
+### Same results on every platform
+
+The default build calls the system libm for `exp`, `log`, `pow`, `sin`,
+`atan` and the other math functions, as gfortran does. That keeps Linux
+x86-64 byte for byte the same as NJOY2016, but on macOS or Windows a
+different libm can change the last bit of some results.
+
+With the `pure-libm` feature, the math functions come from the pure-Rust
+[`libm`](https://crates.io/crates/libm) crate (a port of musl's libm). The
+results are then the same on every platform:
+
+```bash
+cargo build --release --features pure-libm
+cargo test --release --features pure-libm
+cd python && maturin develop --release --features pure-libm   # rustjoy.PURE_LIBM is True
+```
+
+The `libm` crate does not always give the same last bit as glibc, so
+`pure-libm` results are not always byte for byte the same as NJOY2016's.
+Of the 16 example decks, 14 give the NJOY2016 results. Two
+(`pu241-unresr` and `zrh-thermr`) give different bytes in some tapes. Their
+`pure-libm` checksums are stored in `examples/NAME/reference-pure-libm.txt`.
+With `--features pure-libm`, the tests use that file when it exists, and
+`reference.txt` when it does not. CI checks that Linux, macOS and Windows
+(x86-64 and ARM) all give these checksums. To write the files again after a
+change that is meant to change the results:
+
+```bash
+RUSTJOY_UPDATE_PURE_LIBM_REFERENCES=1 cargo test --release --features pure-libm --test examples
+```
+
+The release binaries and the Python wheels use the default build.
+
+### Library tests
 
 The library has its own tests, in three groups:
 
@@ -323,7 +362,9 @@ The library has its own tests, in three groups:
   x86-64, it builds the port, runs the examples against the stored results
   (with the default threads and with one thread) and runs `ffmt_check`. On
   macOS (Apple silicon), it builds NJOY2016 with gfortran and compares the
-  examples with it directly.
+  examples with it directly. With `--features pure-libm`, it runs all the
+  tests on Linux, macOS and Windows (x86-64 and ARM) against the same stored
+  checksums.
 * `.github/workflows/equivalence.yml` runs the full comparison with
   NJOY2016, one job per module, with `tools/ci_module.sh`. It takes hours,
   so it runs once a week, or by hand from the Actions tab (you can give a
@@ -471,7 +512,8 @@ purpose:
 * `x**n` with an integer `n` (constant or not) calls libgcc `__powidf2`;
   `fmath::powi` is that algorithm. Rust's `powi` is not used.
 * `exp`, `log`, `sin`, `atan`, `pow`, `cexp`, `cabs` … are called from the
-  system libm, as gfortran does.
+  system libm, as gfortran does (from the `libm` crate with
+  `--features pure-libm`).
 * complex multiply/divide use gfortran's Fortran rules (plain product, Smith's
   division);
 * a few single-precision literals (`1./(k+1)` in `bigeta`, `float()`) are
@@ -615,8 +657,11 @@ purpose:
   behaviour, and the port copies it.
 * In `cshybr` the `facts` outputs are not yet kept between calls for l > 4
   (as they are in the other routines); hybrid data with l > 4 is not tested.
-* Only Linux x86-64 with glibc was tested. Another libm can change the last
-  bit of transcendental functions in both programs differently.
+* Byte-for-byte equality with NJOY2016 is tested only on Linux x86-64 with
+  glibc (and on macOS against NJOY2016 built there). Another libm can change
+  the last bit of transcendental functions in both programs differently.
+  `--features pure-libm` gives the same results on every platform, but not
+  always NJOY2016's.
 
 ## License
 
