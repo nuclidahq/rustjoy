@@ -779,7 +779,8 @@ impl Process for Select {
             let mat = state.mat;
             state.sections.retain(|&(mf, mt)| {
                 self.requests.iter().any(|&(m1, f1, t1, m2, f2, t2)| {
-                    let m2 = if m2 <= 0 { 9999 } else { m2.max(m1) };
+                    let m2 = m2.max(m1);
+                    let m2 = if m2 <= 0 { 9999 } else { m2 };
                     let f2 = if f2 <= 0 { 99 } else { f2 };
                     let t2 = if t2 <= 0 { 999 } else { t2 };
                     (mat == 0 || (m1..=m2).contains(&mat))
