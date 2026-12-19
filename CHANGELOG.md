@@ -1,0 +1,45 @@
+# Changelog
+
+## 0.6.0
+
+### Added
+
+* **Recipes**: the NJOY steps and the PREPRO steps in one pipeline, with
+  branches and joins. See `docs/guide/recipes.md`.
+  * `from rustjoy.steps import *` gives all the steps: NJOY, PREPRO and the
+    recipe steps.
+  * `a & b` makes a fork; its output is a tuple (`a & b & c` is a 3-tuple).
+  * `Keep()` gives its input on (a reference, not a copy).
+  * `Merger(requests, label, tape_number, by_za)` joins a tuple of tapes
+    (PREPRO MERGER); it skips `None` items.
+  * `Select(requests)` is a `Merger` of one tape.
+  * `Sixpak(ranges, ...)` is SIXPAK, then LINEAR of its MF=9 data
+    (tolerance 0.01). It gives `None` when there is no MF=6 data.
+  * `Step(function, name=...)` makes a Python function a step.
+  * `Pipeline.describe()`, `Pipeline.paths` and
+    `Pipeline.replace(target, new)`.
+  * The hooks get the steps in the branches. `StepEvent.path` tells where a
+    step is, for example `branch 2 / Heating #2`. The errors give the path
+    too.
+  * The branches run at the same time in Rust threads, with the GIL
+    released (`threads` of 2 or more). `threads=1` runs them one after the
+    other, with a lower peak memory.
+  * Rust: the module `rustjoy::flow::recipe` (`Recipe`, `RecipeRunner`,
+    `Node`, `Value`).
+* `ranges` and `by_za` for the `Linear`, `Recent` and `Sigma1` steps, with
+  the same meaning as in the functions. `ranges=ALL` selects all the
+  materials (PREPRO RECENT uses `tolerance_table` only with ranges).
+
+### Changed
+
+* Rust: `flow::Linear`, `flow::Recent` and `flow::Sigma1` have the new
+  public fields `ranges` and `by_za`. Code that gives all the fields of
+  these structs (with no `..Default::default()`) must add them.
+* Steps read the header of a tape faster: the numbers of a record are read
+  only for MF1/MT451. This makes each step after a PREPRO module about
+  0.02 s faster on a 4 MB tape.
+
+### Not changed
+
+* The functions of `rustjoy.prustpro` and `rustjoy.njoy`, and the plain
+  pipelines, give the same bytes as in 0.5.

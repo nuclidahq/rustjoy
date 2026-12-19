@@ -50,9 +50,10 @@ from ._core import (
     prepro_virgin as virgin,
 )
 from .errors import PreproError
-from .pipeline import Step, _plain
+from .pipeline import Step, _Spec, _plain
 
 __all__ = [
+    "ALL",
     # Pipeable flow steps (composable with rustjoy NJOY steps via |)
     "Endf2c",
     "Linear",
@@ -103,22 +104,61 @@ class Endf2c(Step[Evaluation, Evaluation]):
     _output: ClassVar[Optional[str]] = "Evaluation"
 
 
+class _All:
+    """``ranges=ALL``: all the materials. ``Linear`` gets
+    ``[(1, 1, 1, 9999, 99, 999)]``, ``Recent`` and ``Sigma1`` get
+    ``[(1, 9999)]`` (with ``by_za=True``: ZA 1 to 999999)."""
+
+    def __repr__(self) -> str:
+        return "ALL"
+
+    def __reduce__(self) -> str:
+        return "ALL"
+
+
+ALL: Any = _All()
+"""``ranges=ALL`` selects all the materials. PREPRO RECENT reads
+``tolerance_table`` only when it has ranges: use ``Recent(...,
+ranges=ALL)`` with a tolerance table."""
+
+
+class _Ranges:
+    """Gives ``ranges=ALL`` its value for the step."""
+
+    _all_mat: ClassVar[list[tuple[int, ...]]] = [(1, 9999)]
+    _all_za: ClassVar[list[tuple[int, ...]]] = [(1, 999999)]
+
+    def _spec(self) -> _Spec:
+        name, settings = Step._spec(self)  # type: ignore[arg-type]
+        if isinstance(getattr(self, "ranges"), _All):
+            settings["ranges"] = list(self._all_za if getattr(self, "by_za") else self._all_mat)
+        else:
+            settings["ranges"] = [tuple(r) for r in getattr(self, "ranges")]
+        return name, settings
+
+
 @dataclass(frozen=True, kw_only=True)
-class Linear(Step[Evaluation, Pointwise]):
+class Linear(_Ranges, Step[Evaluation, Pointwise]):
     """Linearize ENDF/B cross sections to within an allowable tolerance (LINEAR)."""
 
     _input: ClassVar[Optional[str]] = "Evaluation"
     _output: ClassVar[Optional[str]] = "Pointwise"
+    _all_mat: ClassVar[list[tuple[int, ...]]] = [(1, 1, 1, 9999, 99, 999)]
+    _all_za: ClassVar[list[tuple[int, ...]]] = [(1, 1, 1, 999999, 99, 999)]
 
     tolerance: float = 0.001
     tolerance_table: Sequence[tuple[float, float]] = ()
     minimum_cross_section: float = 1.0e-30
     keep_evaluated: bool = True
     add_comments: bool = True
+    ranges: Union[Sequence[tuple[int, int, int, int, int, int]], _All] = ()
+    """``(mat1, mf1, mt1, mat2, mf2, mt2)`` ranges to linearize (empty: all)."""
+    by_za: bool = False
+    """Read the ranges as ZA, not MAT."""
 
 
 @dataclass(frozen=True, kw_only=True)
-class Recent(Step[Pointwise, Pointwise]):
+class Recent(_Ranges, Step[Pointwise, Pointwise]):
     """Reconstruct resonance cross sections from MF=2 and add to MF=3 (RECENT)."""
 
     _input: ClassVar[Optional[str]] = "Pointwise"
@@ -130,10 +170,15 @@ class Recent(Step[Pointwise, Pointwise]):
     output_no_background: bool = True
     make_non_negative: bool = True
     edit_mode: int = 0
+    ranges: Union[Sequence[tuple[int, int]], _All] = ()
+    """``(mat_min, mat_max)`` ranges (empty: all). PREPRO RECENT reads
+    ``tolerance_table`` only when there are ranges: use ``ranges=ALL``."""
+    by_za: bool = False
+    """Read the ranges as ZA, not MAT."""
 
 
 @dataclass(frozen=True, kw_only=True)
-class Sigma1(Step[Pointwise, Pointwise]):
+class Sigma1(_Ranges, Step[Pointwise, Pointwise]):
     """Doppler broaden tabulated MF=3 cross sections (SIGMA1)."""
 
     _input: ClassVar[Optional[str]] = "Pointwise"
@@ -145,6 +190,10 @@ class Sigma1(Step[Pointwise, Pointwise]):
     minimum_cross_section: float = 1.0e-30
     make_non_negative: bool = True
     broaden_unresolved: bool = False
+    ranges: Union[Sequence[tuple[int, int]], _All] = ()
+    """``(mat_min, mat_max)`` ranges (empty: all)."""
+    by_za: bool = False
+    """Read the ranges as ZA, not MAT."""
 
 
 @dataclass(frozen=True, kw_only=True)

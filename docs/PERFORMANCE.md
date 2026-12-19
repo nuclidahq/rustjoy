@@ -258,3 +258,57 @@ to operations that must stay as they are:
 * LEAPR `trans` (test 80): 40% of the time is libm `exp`, and most of the
   rest is one division for each point. A faster `exp` would change bits.
 
+
+## Recipes (0.6) against the NIS 0.5 pipeline
+
+The NIS processing of one evaluation, as one recipe
+({doc}`guide/recipes`), against the same processing in 0.5: the PREPRO
+functions one by one on the main thread, with the NJOY pipeline in a
+parallel Python thread (`threads=1`), then the MERGER calls, the MT5 step
+and the PREPRO group steps. The outputs are byte for byte the same.
+
+One Linux machine with 4 virtual CPUs. Wall-clock seconds, the best of 5
+runs (3 for U-238 and 1 for U-235) in one process. Peak RSS is the peak of
+the process over these runs.
+
+| Evaluation | 0.5 | Recipe, `threads=2` | Recipe, `threads=4` | Recipe, `threads=1` |
+| --- | ---: | ---: | ---: | ---: |
+| Ar-37 TENDL-2023 | 1.08 s, 171 MB | 1.08 s, 145 MB | 1.15 s, 202 MB | 1.55 s, 104 MB |
+| Ni-63 ENDF/B-VIII.0 | 0.39 s, 128 MB | 0.37 s, 121 MB | 0.42 s, 190 MB | 0.50 s, 90 MB |
+| Fe-56 TENDL-2019 | 3.12 s, 271 MB | 3.14 s, 236 MB | 2.79 s, 244 MB | 4.26 s, 166 MB |
+| U-238 JENDL-3.3 | 18.56 s, 558 MB | 17.48 s, 478 MB | 18.14 s, 605 MB | 24.10 s, 328 MB |
+| U-235 ENDF/B-VIII.0 (37 MB) | 36.1 s, 1133 MB | 34.5 s, 993 MB | | 57.1 s, 819 MB |
+
+* `threads=2` is the same work as the 0.5 pipeline: two branches, one
+  thread for each. It is as fast, and its peak memory is lower, because the
+  recipe reads the evaluation one time for the two branches and frees each
+  tape when no later step needs it.
+* With `threads=4`, each branch gets two threads for its modules. The
+  modules then use more memory. The 0.5 pipeline with two NJOY threads
+  gives 17.9 s and 593 MB on U-238.
+* `threads=1` runs the branches one after the other: slower, with the
+  lowest peak memory.
+
+**Many evaluations in one process.** 25 small evaluations of the NJOY2016
+test resources, 4 times, in one process. RSS after each round, in MB:
+
+| | Round 1 | 2 | 3 | 4 | Peak | Time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.5 | 184 | 229 | 251 | 251 | 422 MB | 169 s |
+| Recipe, `threads=2` | 152 | 158 | 161 | 155 | 265 MB | 172 s |
+| Recipe, `threads=1` | 95 | 95 | 95 | 95 | 196 MB | 248 s |
+
+The memory does not increase from one run to the next. A first version of
+the recipes started a new thread for each branch of each run; with the
+glibc allocator, each new thread can get its own memory arena, which keeps
+freed memory. The RSS then increased over the runs (133 MB to 274 MB in 6
+rounds of 3 evaluations). Now the last branch runs on the thread that calls
+`run`, and the RSS is flat.
+
+Two changes made the recipes as fast as the functions:
+
+* A step reads the header of its output tape (the MAT, the temperatures).
+  It read the six numbers of each record, but it needs them only for
+  MF1/MT451. Now it reads them only there: a `Select` of a 77 000-record
+  tape takes 0.032 s, not 0.057 s (the MERGER itself takes 0.027 s).
+* See above: the last branch of a fork runs on the calling thread.

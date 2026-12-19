@@ -1,10 +1,44 @@
-# Migration from rustjoy 0.3
+# Migration
+
+## From rustjoy 0.5
+
+rustjoy 0.6 adds recipes ({doc}`guide/recipes`): the NJOY steps and the
+PREPRO steps in one pipeline, with forks (`&`) and joins (`Merger`). The
+0.5 code works with no change: the functions of `rustjoy.prustpro` and the
+plain pipelines give the same bytes as in 0.5.
+
+| 0.5 | 0.6 |
+| --- | --- |
+| `from rustjoy import Reconstruct, ...` and `from rustjoy.prustpro import Linear, ...` | `from rustjoy.steps import *` (both; `from rustjoy import ...` still works) |
+| `prustpro.recent(tape, ..., ranges=[(1, 9999)])` | `Recent(..., ranges=ALL)` (the steps now have `ranges` and `by_za`) |
+| NJOY in a thread, PREPRO in another, then join | `(prepro & njoy) \| Merger(requests)` with `threads=2` or more |
+| `merger([a, b], requests=r)` | `(a_steps & b_steps) \| Merger(r)` |
+| `merger([t], requests=r)` | `Select(r)` |
+| `linearize_mf9(t)`, then a test for `None` | `(Keep() & Sixpak()) \| Merger(r)` (a `Merger` skips `None`) |
+| A Python function between two runs | `Step(function)` in the recipe |
+| `pipeline.run_all(data)` (all the outputs stay in memory) | `hooks.write_each(folder)`: each output is written, then freed (`run_all` takes no recipe) |
+
+In Rust, `Linear`, `Recent` and `Sigma1` of `rustjoy::flow` have the new
+public fields `ranges` and `by_za`. Code that makes these steps with
+`..Default::default()` needs no change; code that gives all the fields must
+add them. The recipes are in `rustjoy::flow::recipe`.
+
+### The NIS pipeline
+
+The NIS 0.5 pipeline adds MF10/MT5 (the residual production) after its
+last MERGER, from the SIGMA1 tape. In a recipe, the step comes before the
+last `Select`, and it reads the MT5 data of its own input: that input still
+has the MT5 data of SIGMA1 (MF3 and MF6), and the last `Select` then takes
+out MF6. The output is byte for byte the same as the 0.5 pipeline (the
+tests check this on Ar-37 and Ni-63).
+
+## From rustjoy 0.3
 
 rustjoy 0.4 changes the Python API. The functions of 0.3 (one for each
 NJOY module, with the NJOY card values) are still there, in
 {mod}`rustjoy.njoy`.
 
-## The fast way
+### The fast way
 
 Change the import:
 
@@ -18,7 +52,7 @@ from rustjoy import njoy as rustjoy
 `rustjoy.NjoyError` is now `rustjoy.njoy.NjoyError` (the same class as
 {class}`rustjoy.NjoyError`).
 
-## The new way
+### The new way
 
 | 0.3 | 0.4 |
 | --- | --- |

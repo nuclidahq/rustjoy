@@ -231,6 +231,11 @@ pub struct Linear {
     pub keep_evaluated: bool,
     /// Add LINEAR comment lines to MF=1/MT=451 (default `true`).
     pub add_comments: bool,
+    /// Optional `(mat1, mf1, mt1, mat2, mf2, mt2)` selection ranges (empty:
+    /// all the data). The same as `ranges` of [`crate::prepro::LinearOpts`].
+    pub ranges: Vec<(i32, i32, i32, i32, i32, i32)>,
+    /// Select the ranges by ZA instead of MAT (default `false`).
+    pub by_za: bool,
 }
 
 impl Default for Linear {
@@ -241,6 +246,8 @@ impl Default for Linear {
             minimum_cross_section: 1.0e-30,
             keep_evaluated: true,
             add_comments: true,
+            ranges: Vec::new(),
+            by_za: false,
         }
     }
 }
@@ -278,6 +285,8 @@ impl Process for Linear {
             minimum_cross_section: self.minimum_cross_section,
             keep_evaluated: self.keep_evaluated,
             add_comments: self.add_comments,
+            ranges: self.ranges.clone(),
+            by_za: self.by_za,
             ..Default::default()
         };
         let out = prepro::linear(input.tape(), &opts)?;
@@ -307,6 +316,12 @@ pub struct Recent {
     pub make_non_negative: bool,
     /// Calculate/edit mode (`0` = minimum listing, `1` = list resonance parameters; default `0`).
     pub edit_mode: i32,
+    /// Optional `(mat_min, mat_max)` selection ranges (empty: all the data).
+    /// PREPRO RECENT reads `tolerance_table` only when there are ranges. The
+    /// same as `ranges` of [`crate::prepro::RecentOpts`].
+    pub ranges: Vec<(i32, i32)>,
+    /// Select the ranges by ZA instead of MAT (default `false`).
+    pub by_za: bool,
 }
 
 impl Default for Recent {
@@ -318,6 +333,8 @@ impl Default for Recent {
             output_no_background: true,
             make_non_negative: true,
             edit_mode: 0,
+            ranges: Vec::new(),
+            by_za: false,
         }
     }
 }
@@ -358,6 +375,8 @@ impl Process for Recent {
             output_no_background: self.output_no_background,
             make_non_negative: self.make_non_negative,
             edit_mode: self.edit_mode,
+            ranges: self.ranges.clone(),
+            by_za: self.by_za,
             ..Default::default()
         };
         let out = prepro::recent(input.tape(), &opts)?;
@@ -389,6 +408,11 @@ pub struct Sigma1 {
     pub make_non_negative: bool,
     /// Broaden the unresolved resonance region instead of copying it (default `false`).
     pub broaden_unresolved: bool,
+    /// Optional `(mat_min, mat_max)` selection ranges (empty: all the data).
+    /// The same as `ranges` of [`crate::prepro::Sigma1Opts`].
+    pub ranges: Vec<(i32, i32)>,
+    /// Select the ranges by ZA instead of MAT (default `false`).
+    pub by_za: bool,
 }
 
 impl Default for Sigma1 {
@@ -400,6 +424,8 @@ impl Default for Sigma1 {
             minimum_cross_section: 1.0e-30,
             make_non_negative: true,
             broaden_unresolved: false,
+            ranges: Vec::new(),
+            by_za: false,
         }
     }
 }
@@ -445,6 +471,8 @@ impl Process for Sigma1 {
             minimum_cross_section: self.minimum_cross_section,
             make_non_negative: self.make_non_negative,
             broaden_unresolved: self.broaden_unresolved,
+            ranges: self.ranges.clone(),
+            by_za: self.by_za,
             ..Default::default()
         };
         let out = prepro::sigma1(&prepared, &opts)?;

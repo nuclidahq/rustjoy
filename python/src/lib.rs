@@ -15,6 +15,7 @@
 
 mod flow;
 mod prepro;
+mod recipe;
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -1541,6 +1542,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Tape>()?;
     flow::register(m)?;
     prepro::register(m)?;
+    recipe::register(m)?;
     m.add_function(wrap_pyfunction!(to_binary, m)?)?;
     m.add_function(wrap_pyfunction!(to_text, m)?)?;
     m.add_function(wrap_pyfunction!(select_materials, m)?)?;

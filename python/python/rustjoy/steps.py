@@ -27,9 +27,9 @@ from dataclasses import dataclass
 from typing import ClassVar, Literal, Optional, Sequence, Union
 
 from ._core import Evaluation, Groupwise, Pointwise, Product
-from .pipeline import Step
+from .pipeline import Step as Step
 
-__all__ = [
+_NJOY_ALL = [
     "Reconstruct",
     "Broaden",
     "Unresolved",
@@ -53,6 +53,33 @@ __all__ = [
     "Kerma",
     "WeightName",
 ]
+
+_RECIPE_ALL = [
+    # PREPRO steps (also in rustjoy.prustpro)
+    "Endf2c",
+    "Linear",
+    "Recent",
+    "Sigma1",
+    "Activate",
+    "Dictin",
+    "Legend",
+    "Fixup",
+    "Spectra",
+    "Groupie",
+    "Virgin",
+    "ALL",
+    # Recipe steps
+    "Step",
+    "Pipeline",
+    "Tap",
+    "Fork",
+    "Keep",
+    "Merger",
+    "Select",
+    "Sixpak",
+]
+
+__all__ = _NJOY_ALL + _RECIPE_ALL
 
 Kerma = Literal[
     "elastic",
@@ -462,3 +489,30 @@ class PowrLibrary(Step[Groupwise, Product]):
     def thermal() -> PowrLibrary:
         """A thermal library with the default settings."""
         return PowrLibrary(library=ThermalLibrary())
+
+
+# One namespace for all the steps: ``from rustjoy.steps import *`` gives the
+# NJOY steps above, the PREPRO steps and the recipe steps.
+from .pipeline import (  # noqa: E402
+    Fork as Fork,
+    Keep as Keep,
+    Merger as Merger,
+    Pipeline as Pipeline,
+    Select as Select,
+    Sixpak as Sixpak,
+    Tap as Tap,
+)
+from .prustpro import (  # noqa: E402
+    ALL as ALL,
+    Activate as Activate,
+    Dictin as Dictin,
+    Endf2c as Endf2c,
+    Fixup as Fixup,
+    Groupie as Groupie,
+    Legend as Legend,
+    Linear as Linear,
+    Recent as Recent,
+    Sigma1 as Sigma1,
+    Spectra as Spectra,
+    Virgin as Virgin,
+)

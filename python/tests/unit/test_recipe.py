@@ -1,0 +1,336 @@
+"""Unit tests of recipes: ``&`` (forks), ``Keep``, ``Merger``, ``Select``,
+``Sixpak``, ``Step(function)``, hooks in branches, errors with paths, the
+checks when a recipe is built, ``describe`` and ``replace``."""
+
+from __future__ import annotations
+
+import gc
+import threading
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import rustjoy as rj
+import rustjoy.prustpro as pp
+from rustjoy.steps import (
+    ALL,
+    Activate,
+    Broaden,
+    Dictin,
+    Fixup,
+    Fork,
+    GroupAverage,
+    Heating,
+    Keep,
+    Linear,
+    Merger,
+    Pipeline,
+    Recent,
+    Reconstruct,
+    Select,
+    Sigma1,
+    Sixpak,
+    Step,
+)
+
+EXAMPLES = Path(__file__).resolve().parents[3] / "examples"
+H2 = EXAMPLES / "endf" / "n-001_H_002-ENDF8.0.endf"
+SN119 = EXAMPLES / "endf" / "n-050_Sn_119-ENDF8.0.endf"
+EVERYTHING = [(1, 1, 1, 9999, 99, 999)]
+
+
+@pytest.fixture(scope="module")
+def h2() -> rj.Evaluation:
+    return rj.Evaluation.from_file(H2)
+
+
+@pytest.fixture(scope="module")
+def sn119() -> rj.Evaluation:
+    return rj.Evaluation.from_file(SN119)
+
+
+def recent_bytes(e: rj.Evaluation) -> bytes:
+    return pp.recent(pp.linear(pp.Tape.from_bytes(e.to_bytes()))).to_bytes()
+
+
+# --- One namespace
+
+
+def test_one_namespace_has_the_njoy_prepro_and_recipe_steps() -> None:
+    import rustjoy.steps as steps
+
+    for name in ("Reconstruct", "Broaden", "Heating", "GasProduction", "Linear", "Recent", "Sigma1", "Activate",
+                 "Fixup", "Dictin", "Groupie", "Keep", "Merger", "Select", "Sixpak", "Step", "ALL"):
+        assert name in steps.__all__, name
+        assert hasattr(steps, name), name
+    # The same classes as in rustjoy.prustpro (0.5 code keeps working).
+    assert steps.Linear is pp.Linear
+    assert steps.Step is rj.Step
+
+
+# --- Building: operators and shapes
+
+
+def test_and_makes_a_fork_and_nests_on_the_right() -> None:
+    a, b, c = Linear(), Reconstruct(), Linear(tolerance=0.01)
+    f = a & b & c
+    assert isinstance(f, Fork) and len(f.branches) == 3
+    g = a & (b & c)
+    assert len(g.branches) == 2
+    assert isinstance(g.branches[1].steps[0], Fork)
+    # A chain in a branch.
+    h = (Linear() | Recent()) & Reconstruct()
+    assert [len(x) for x in h.branches] == [2, 1]
+    assert h.describe() == "((Linear(tolerance 0.001) | Recent(tolerance 0.001)) & Reconstruct(tolerance 0.001))"
+
+
+def test_the_paths_name_the_branches_and_the_repeated_steps() -> None:
+    r = ((Linear() | Recent()) & (Reconstruct() | Heating() | Heating())) | Merger() | Select(EVERYTHING) | Select(EVERYTHING)
+    assert r.paths == [
+        "branch 1 / Linear",
+        "branch 1 / Recent",
+        "branch 2 / Reconstruct",
+        "branch 2 / Heating #1",
+        "branch 2 / Heating #2",
+        "Merger",
+        "Select #1",
+        "Select #2",
+    ]
+
+
+def test_a_tuple_into_a_step_of_one_tape_is_an_error_when_built() -> None:
+    with pytest.raises(rj.PipelineError, match="tuple of 2 tapes") as info:
+        (Linear() & Reconstruct()) | Activate()
+    assert info.value.step == "Activate"
+    assert info.value.position == 3
+
+
+def test_one_tape_into_merger_is_an_error_when_built() -> None:
+    with pytest.raises(rj.PipelineError, match=r"Select\(requests\)") as info:
+        Linear() | Merger()
+    assert info.value.step == "Merger"
+
+
+def test_a_tuple_into_select_is_an_error_when_built() -> None:
+    with pytest.raises(rj.PipelineError, match=r"Merger\(requests\)"):
+        (Linear() & Reconstruct()) | Select(EVERYTHING)
+
+
+def test_sixpak_must_go_into_a_merger() -> None:
+    with pytest.raises(rj.PipelineError, match="Sixpak gives None"):
+        Linear() | Sixpak() | Activate()
+    (Keep() & Sixpak()) | Merger()  # this is right
+
+
+def test_a_wrong_kind_in_a_branch_names_the_branch() -> None:
+    with pytest.raises(rj.PipelineError, match="Linear needs Evaluation data, but it gets Groupwise") as info:
+        Reconstruct() | GroupAverage(groups="lanl-30") | (Keep() & Linear())
+    assert info.value.step == "branch 2 / Linear"
+    assert info.value.position == 4
+
+
+def test_a_nested_tuple_into_merger_is_an_error() -> None:
+    with pytest.raises(rj.PipelineError, match="item 2 is a tuple"):
+        (Linear() & (Reconstruct() & Linear())) | Merger()
+
+
+def test_settings_of_recipe_steps_are_checked() -> None:
+    with pytest.raises(rj.SettingError, match="Select needs requests"):
+        Select([])
+    with pytest.raises(rj.SettingError):
+        Sixpak(tolerance=2.0)
+    with pytest.raises(TypeError):
+        Step(42)  # type: ignore[arg-type]
+
+
+def test_old_pipelines_keep_the_strict_checks() -> None:
+    # Without recipe steps, the 0.5 checks and errors are the same.
+    with pytest.raises(rj.PipelineError, match="Linear needs Evaluation data"):
+        Recent() | Linear()  # type: ignore[operator]
+    p = Linear() | Recent()
+    assert type(p) is Pipeline and p.output_kind == "Pointwise"
+
+
+def test_ranges_all() -> None:
+    assert Recent(ranges=ALL)._spec()[1]["ranges"] == [(1, 9999)]
+    assert Sigma1(ranges=ALL, by_za=True)._spec()[1]["ranges"] == [(1, 999999)]
+    assert Linear(ranges=ALL)._spec()[1]["ranges"] == [(1, 1, 1, 9999, 99, 999)]
+    assert Recent(ranges=[(2, 3)])._spec()[1]["ranges"] == [(2, 3)]
+    assert repr(ALL) == "ALL"
+
+
+def test_describe_and_replace() -> None:
+    r = (Linear() & (Reconstruct() | Heating() | Heating())) | Merger()
+    text = r.describe()
+    assert "fork (2 branches" in text and "  branch 2:\n    Reconstruct" in text
+    q = r.replace("branch 2 / Heating #2", Heating(kerma=["damage"]))
+    assert q.paths == r.paths
+    assert q._leaves()[3] == Heating(kerma=["damage"])
+    assert r._leaves()[3] == Heating()  # r does not change
+    q2 = r.replace(Linear(), Linear(tolerance=0.01) | Recent())
+    assert q2.paths[:2] == ["branch 1 / Linear", "branch 1 / Recent"]
+    with pytest.raises(KeyError, match="2 times"):
+        r.replace(Heating(), Heating(kerma=["damage"]))
+    with pytest.raises(KeyError, match="no step"):
+        r.replace("branch 3 / Heating", Heating())
+
+
+# --- Runs
+
+
+def test_a_fork_gives_a_tuple_and_keep_passes_a_reference(h2: rj.Evaluation) -> None:
+    for threads in (1, 4):
+        out = (Keep() & Linear() & Keep()).run(h2, threads=threads)
+        assert isinstance(out, tuple) and len(out) == 3
+        assert out[0] is not None and out[0].to_bytes() == h2.to_bytes()
+        assert type(out[1]).__name__ == "Pointwise"
+
+
+def test_a_recipe_gives_the_bytes_of_the_functions(h2: rj.Evaluation) -> None:
+    expected = recent_bytes(h2)
+    r = ((Linear() | Recent()) & (Linear() | Recent())) | Merger(EVERYTHING)
+    one = pp.merger([pp.Tape.from_bytes(expected)] * 2, requests=EVERYTHING).to_bytes()
+    for threads in (1, 2, 4):
+        assert r.run(h2, threads=threads).to_bytes() == one
+    assert (Linear() | Recent() | Select(EVERYTHING)).run(h2).to_bytes() == pp.merger(
+        [pp.Tape.from_bytes(expected)], requests=EVERYTHING
+    ).to_bytes()
+    assert (h2 | (Linear() | Recent() | Keep())).to_bytes() == expected
+
+
+def test_merger_skips_none(h2: rj.Evaluation) -> None:
+    # H2 has no MF=6 isomer data: Sixpak gives None, and Merger skips it.
+    assert (Linear() | Recent() | Sixpak()).run(h2) is None
+    out = (Linear() | Recent() | (Keep() & Sixpak()) | Merger(EVERYTHING)).run(h2)
+    assert out.to_bytes() == pp.merger([pp.Tape.from_bytes(recent_bytes(h2))], requests=EVERYTHING).to_bytes()
+
+
+def test_merger_of_many_materials_gives_a_tape(h2: rj.Evaluation, sn119: rj.Evaluation) -> None:
+    out = (Step(lambda _: (h2, sn119), name="two") | Merger()).run(h2)
+    assert isinstance(out, pp.Tape)
+    assert out.materials() == [128, 5046]
+
+
+def test_step_function_gets_and_gives_python_objects(h2: rj.Evaluation) -> None:
+    seen: list[Any] = []
+
+    def look(x: Any) -> Any:
+        seen.append(type(x).__name__)
+        return x
+
+    r = (Keep() & Linear()) | Step(look) | Step(lambda t: t[1], name="second") | Recent()
+    out = r.run(h2)
+    assert seen == ["tuple"]
+    assert out.to_bytes() == recent_bytes(h2)
+    # A function can give a Tape, bytes are not data.
+    t = Step(lambda e: pp.Tape.from_bytes(e.to_bytes()), name="tape").run(h2)
+    assert type(t).__name__ == "Pointwise"
+    with pytest.raises(TypeError, match="a recipe takes or gives"):
+        Step(lambda e: b"bytes", name="bad").run(h2)
+
+
+def test_hooks_see_each_step_also_in_branches(h2: rj.Evaluation) -> None:
+    for threads in (1, 4):
+        events: list[tuple[str, str, str]] = []
+        lock = threading.Lock()
+
+        def hook(e: rj.StepEvent) -> None:
+            with lock:
+                events.append((e.phase, e.path, type(e.output).__name__))
+            if e.phase == "end":
+                assert e.seconds is not None and e.seconds >= 0.0 and e.total == 4
+                assert isinstance(e.log, str)
+
+        ((Linear() | Recent()) & Keep()).pipeline().__or__(Merger(EVERYTHING)).run(h2, hooks=[hook], threads=threads)
+        ends = [(p, o) for ph, p, o in events if ph == "end"]
+        assert sorted(ends) == sorted([
+            ("branch 1 / Linear", "Pointwise"),
+            ("branch 1 / Recent", "Pointwise"),
+            ("branch 2 / Keep", "Evaluation"),
+            ("Merger", "Pointwise"),
+        ])
+        assert ends[-1][0] == "Merger"
+        assert len([e for e in events if e[0] == "start"]) == 4
+
+
+def test_progress_hook_shows_the_path(h2: rj.Evaluation, capsys: pytest.CaptureFixture[str]) -> None:
+    (Linear() & Keep()).run(h2, hooks=[rj.hooks.progress()], threads=1)
+    out = capsys.readouterr().out
+    assert "[1/2] branch 1 / Linear: Linear(tolerance 0.001)" in out
+
+
+def test_write_each_writes_the_tapes_of_a_recipe(h2: rj.Evaluation, tmp_path: Path) -> None:
+    w = rj.hooks.write_each(tmp_path)
+    ((Linear() | Recent()) & Keep() | Merger(EVERYTHING)).run(h2, hooks=[w], threads=1)
+    assert [p.name for p in w.written] == ["01-linear.endf", "02-recent.endf", "03-keep.endf", "04-merger.endf"]
+
+
+def test_an_error_names_the_step_and_its_path(h2: rj.Evaluation) -> None:
+    def fail(_: Any) -> Any:
+        raise ValueError("no")
+
+    with pytest.raises(ValueError, match="no") as info:
+        (Linear() & (Keep() | Step(fail, name="fail"))).run(h2, threads=1)
+    assert "in step 3 (branch 2 / fail) of the recipe" in "".join(getattr(info.value, "__notes__", []))
+    for threads in (1, 4):
+        with pytest.raises(rj.DataError, match=r"step 2 \(branch 1 / Activate\)"):
+            # Activate cannot take a tuple: a run-time error of the data.
+            (Step(lambda e: (e, e), name="pair") | (Activate() & Keep()) | Merger()).run(h2, threads=threads)
+
+
+def test_a_hook_error_stops_the_run(h2: rj.Evaluation) -> None:
+    def hook(e: rj.StepEvent) -> None:
+        if e.phase == "end" and e.path == "branch 2 / Keep":
+            raise RuntimeError("stop")
+
+    with pytest.raises(RuntimeError, match="stop"):
+        (Linear() & Keep() | Merger()).run(h2, hooks=[hook], threads=1)
+
+
+def test_check_gives_the_warnings_with_the_path(h2: rj.Evaluation) -> None:
+    r = Keep() & (Linear() | Recent())
+    assert r.pipeline().check(h2) == []
+
+
+def test_run_all_is_not_for_a_recipe(h2: rj.Evaluation) -> None:
+    with pytest.raises(TypeError, match="run_all"):
+        (Linear() & Keep()).pipeline().run_all(h2)
+
+
+def test_a_recipe_runs_in_many_python_threads(h2: rj.Evaluation) -> None:
+    r = ((Linear() | Recent()) & Keep()) | Merger(EVERYTHING)
+    expected = r.run(h2).to_bytes()
+    results: list[bytes] = []
+
+    def work() -> None:
+        results.append(r.run(h2, threads=2).to_bytes())
+
+    ts = [threading.Thread(target=work) for _ in range(4)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert results == [expected] * 4
+
+
+def test_old_steps_still_work_in_recipes(h2: rj.Evaluation) -> None:
+    taps: list[str] = []
+    r = (Linear() | rj.Tap(lambda d: taps.append(d.name)) | Recent()) & Keep()
+    r.run(h2)
+    assert taps == ["H2"]
+
+
+def test_no_reference_is_kept_after_a_run(h2: rj.Evaluation) -> None:
+    import sys
+
+    r = (Linear() | Recent()) & Keep() | Merger(EVERYTHING)
+    out = r.run(h2, threads=1)
+    gc.collect()
+    assert sys.getrefcount(out) == 2  # out, and the argument of getrefcount
+
+
+def test_fixup_dictin_after_a_merger(h2: rj.Evaluation) -> None:
+    out = (Linear() | Recent() | (Keep() & Sixpak()) | Merger(EVERYTHING) | Activate() | Fixup() | Dictin()).run(h2)
+    t = pp.merger([pp.Tape.from_bytes(recent_bytes(h2))], requests=EVERYTHING)
+    assert out.to_bytes() == pp.dictin(pp.fixup(pp.activate(t))).to_bytes()

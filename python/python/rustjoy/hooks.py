@@ -17,6 +17,8 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional, TextIO, Union
 
+from ._core import Tape
+
 if TYPE_CHECKING:
     from ._core import StepEvent
 
@@ -35,10 +37,18 @@ class _Progress:
 
     def __call__(self, event: StepEvent) -> None:
         out = self.stream if self.stream is not None else sys.stdout
+        step = _where(event)
         if event.phase == "end":
-            out.write(f"[{event.position}/{event.total}] {event.step} ... {event.seconds:.2f} s\n")
+            out.write(f"[{event.position}/{event.total}] {step} ... {event.seconds:.2f} s\n")
         elif event.phase == "warning":
-            out.write(f"[{event.position}/{event.total}] warning: {event.step}: {event.warning}\n")
+            out.write(f"[{event.position}/{event.total}] warning: {step}: {event.warning}\n")
+
+
+def _where(event: StepEvent) -> str:
+    """The step, with its path in a recipe ("branch 2 / Heating #2: Heating(...)")."""
+    if event.path != event.name:
+        return f"{event.path}: {event.step}"
+    return event.step
 
 
 def log(stream: Optional[TextIO] = None) -> "_Log":
@@ -54,14 +64,19 @@ class _Log:
     def __call__(self, event: StepEvent) -> None:
         if event.phase == "end":
             out = self.stream if self.stream is not None else sys.stdout
-            out.write(f"==== [{event.position}/{event.total}] {event.step} ====\n{event.log}")
+            out.write(f"==== [{event.position}/{event.total}] {_where(event)} ====\n{event.log}")
 
 
 def write_each(folder: Union[str, os.PathLike[str]], format: Optional[str] = None) -> "_WriteEach":
     """A hook that writes the output of each step to ``folder``, as
     ``01-reconstruct.endf``, ``02-broaden.endf``, ... ``format`` is the file
     format (default ``"endf"``); a ``Product`` is written in its own
-    format. The ``written`` attribute lists the files."""
+    format. The ``written`` attribute lists the files.
+
+    In a recipe, the hook writes each tape at the end of its step and keeps
+    no reference to it, so the memory is freed as in a run without the
+    hook. The file name has the position and the name of the step; a tuple
+    (the output of a fork) and None are not written."""
     return _WriteEach(Path(folder), format)
 
 
@@ -72,9 +87,15 @@ class _WriteEach:
         self.written: list[Path] = []
 
     def __call__(self, event: StepEvent) -> None:
-        if event.phase != "end" or event.output is None:
+        if event.phase != "end" or event.output is None or isinstance(event.output, tuple):
             return
         out = event.output
+        if isinstance(out, Tape):
+            self.folder.mkdir(parents=True, exist_ok=True)
+            path = self.folder / f"{event.position:02}-{_file_name(event.name)}.endf"
+            out.to_file(path)
+            self.written.append(path)
+            return
         what = getattr(out, "what", None)
         if isinstance(what, str):
             ext = what
@@ -83,9 +104,14 @@ class _WriteEach:
         else:
             ext = self.format
         self.folder.mkdir(parents=True, exist_ok=True)
-        path = self.folder / f"{event.position:02}-{event.name.lower()}.{ext}"
+        path = self.folder / f"{event.position:02}-{_file_name(event.name)}.{ext}"
         if isinstance(what, str):
             out.to_file(path)
         else:
             out.to_file(path, format=self.format or "endf")
         self.written.append(path)
+
+
+def _file_name(name: str) -> str:
+    """A step name as a part of a file name."""
+    return "".join(c if c.isalnum() or c in "-_" else "-" for c in name.lower())

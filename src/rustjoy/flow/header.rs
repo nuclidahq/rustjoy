@@ -71,29 +71,39 @@ impl Block {
     }
 }
 
-/// MAT, MF, MT and the first numbers of one record.
+/// MAT, MF and MT of one record.
 struct Rec {
     mat: i32,
     mf: i32,
     mt: i32,
-    values: Vec<f64>,
 }
 
 fn int_field(line: &[u8], start: usize, w: usize) -> i32 {
     ffmt::read_i(&ffmt::fieldx(line, start, w)).unwrap_or(0)
 }
 
+fn binary_word(r: &[u8], i: usize) -> i32 {
+    r.get(4 * i..4 * i + 4).map_or(0, |b| i32::from_le_bytes(b.try_into().unwrap()))
+}
+
 fn read_rec(mode: Mode, r: &[u8]) -> Rec {
     match mode {
-        Mode::Text => {
-            let values = (0..6).map(|i| ffmt::read_f(&ffmt::fieldx(r, 11 * i, 11), 0).unwrap_or(0.0)).collect();
-            Rec { mat: int_field(r, 66, 4), mf: int_field(r, 70, 2), mt: int_field(r, 72, 3), values }
-        }
-        Mode::Binary => {
-            let word = |i: usize| r.get(4 * i..4 * i + 4).map_or(0, |b| i32::from_le_bytes(b.try_into().unwrap()));
-            let values = r.get(20..).unwrap_or(&[]).chunks_exact(8).map(|b| f64::from_le_bytes(b.try_into().unwrap()));
-            Rec { mat: word(0), mf: word(1), mt: word(2), values: values.collect() }
-        }
+        Mode::Text => Rec { mat: int_field(r, 66, 4), mf: int_field(r, 70, 2), mt: int_field(r, 72, 3) },
+        Mode::Binary => Rec { mat: binary_word(r, 0), mf: binary_word(r, 1), mt: binary_word(r, 2) },
+    }
+}
+
+/// The numbers of one record (6 in a text record). Only MF1/MT451 needs
+/// them, so they are not read for the other records.
+fn read_values(mode: Mode, r: &[u8]) -> Vec<f64> {
+    match mode {
+        Mode::Text => (0..6).map(|i| ffmt::read_f(&ffmt::fieldx(r, 11 * i, 11), 0).unwrap_or(0.0)).collect(),
+        Mode::Binary => r
+            .get(20..)
+            .unwrap_or(&[])
+            .chunks_exact(8)
+            .map(|b| f64::from_le_bytes(b.try_into().unwrap()))
+            .collect(),
     }
 }
 
@@ -167,7 +177,7 @@ pub fn blocks(tape: &Tape) -> Vec<Block> {
             b.sections.push((rec.mf, rec.mt));
         }
         if rec.mf == 1 && rec.mt == 451 && head.len() < 24 {
-            head.extend(rec.values.iter().take(24 - head.len()));
+            head.extend(read_values(tape.mode, r).into_iter().take(24 - head.len()));
         }
     }
     if open {

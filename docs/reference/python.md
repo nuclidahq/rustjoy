@@ -63,9 +63,31 @@
    :members: run, check, describe, replace, pipeline
 
 .. autoclass:: rustjoy.Pipeline
-   :members: run, run_all, check, steps, input_kind, output_kind
+   :members: run, run_all, check, describe, replace, paths, steps, input_kind, output_kind
 
 .. autoclass:: rustjoy.Tap
+```
+
+## PREPRO steps and recipe steps
+
+See {doc}`../guide/recipes`.
+
+```{eval-rst}
+.. autoclass:: rustjoy.steps.Linear
+.. autoclass:: rustjoy.steps.Recent
+.. autoclass:: rustjoy.steps.Sigma1
+.. autoclass:: rustjoy.steps.Activate
+.. autoclass:: rustjoy.steps.Fixup
+.. autoclass:: rustjoy.steps.Dictin
+.. autoclass:: rustjoy.steps.Groupie
+.. autodata:: rustjoy.steps.ALL
+   :annotation:
+.. autoclass:: rustjoy.steps.Keep
+.. autoclass:: rustjoy.steps.Merger
+.. autoclass:: rustjoy.steps.Select
+.. autoclass:: rustjoy.steps.Sixpak
+.. autoclass:: rustjoy.steps.Fork
+.. autoclass:: rustjoy.pipeline.FuncStep
 ```
 
 ## Hooks

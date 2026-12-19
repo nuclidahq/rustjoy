@@ -103,6 +103,40 @@ because they take more than one input, or none. A bad setting is a
 (`hooks.progress`, `hooks.log`, `hooks.write_each`) and `Tap` let you see
 the data between steps.
 
+#### Recipes: NJOY and PREPRO together
+
+`&` makes a fork (the branches run at the same time, in Rust threads) and
+`Merger` joins the branches. A full processing chain is one expression,
+and the data stays in Rust from the first step to the last:
+
+```python
+from rustjoy import Evaluation, hooks
+from rustjoy.steps import *
+
+pointwise = (Linear(tolerance=1e-4)
+             | Recent(tolerance_table=TOLERANCES, ranges=ALL)
+             | Sigma1(temperature=293.6, tolerance_table=TOLERANCES))
+activated = (Keep() & Sixpak()) | Merger(MERGE_PREPRO) | Activate()
+heating = (Reconstruct(tolerance=0.001) | Broaden(temperatures=[293.6]) | Unresolved()
+           | Heating(kerma=["elastic", "nonelastic", "fission", "disappearance"], local_photons=True)
+           | Heating(kerma=["photon", "kinematic", "damage"], local_photons=True)
+           | GasProduction() | Select(MERGE_NJOY))
+recipe = (((pointwise | activated) & heating)
+          | Merger(MERGE_BOTH) | Select(MERGE_SELECT) | Step(add_mt5) | Select(MERGE_FINAL)
+          | Fixup(reconstruct_mode=1) | Dictin() | Groupie(group_bounds=bounds))
+
+print(recipe.describe())        # the tree, with the branches
+product = Evaluation.from_file("n-028_Ni_063.endf") | recipe
+product = recipe.run(evaluation, hooks=[hooks.progress()], threads=4)
+```
+
+`Keep()` gives its input on (a reference, not a copy), `Select` is a
+`Merger` of one tape, `Sixpak` gives `None` when there is no MF=6 data (a
+`Merger` skips it), and `Step(function)` puts a Python function in the
+recipe. Mistakes, such as a tuple into a step that takes one tape, are
+errors when you make the recipe. See the
+[recipes guide](docs/guide/recipes.md).
+
 The NJOY functions of rustjoy 0.3 (`reconr`, `broadr`, ...: tapes in, tapes
 out, NJOY card values) are still in `rustjoy.njoy`. To keep 0.3 code, change
 `import rustjoy` to `from rustjoy import njoy as rustjoy`.

@@ -84,7 +84,7 @@ pub(crate) fn flow_error(py: Python<'_>, e: FlowError) -> PyErr {
     }
 }
 
-trait OrPy<T> {
+pub(crate) trait OrPy<T> {
     fn py(self, py: Python<'_>) -> PyResult<T>;
 }
 
@@ -473,7 +473,7 @@ impl PyProduct {
 }
 
 /// The Python object of `d`.
-fn to_py(py: Python<'_>, d: AnyData) -> PyResult<Py<PyAny>> {
+pub(crate) fn to_py(py: Python<'_>, d: AnyData) -> PyResult<Py<PyAny>> {
     Ok(match d {
         AnyData::Evaluation(e) => Py::new(py, PyEvaluation(e))?.into_any(),
         AnyData::Pointwise(p) => Py::new(py, PyPointwise(p))?.into_any(),
@@ -483,7 +483,7 @@ fn to_py(py: Python<'_>, d: AnyData) -> PyResult<Py<PyAny>> {
 }
 
 /// The data of a Python object.
-fn from_py(d: &Bound<'_, PyAny>) -> PyResult<AnyData> {
+pub(crate) fn from_py(d: &Bound<'_, PyAny>) -> PyResult<AnyData> {
     if let Ok(e) = d.cast::<PyEvaluation>() {
         return Ok(e.get().0.clone().into_any());
     }
@@ -510,14 +510,14 @@ fn from_py(d: &Bound<'_, PyAny>) -> PyResult<AnyData> {
 
 /// The settings dict of one step, read key by key. Each key must be read
 /// once; a key that is not read is an error (a typo in a setting).
-struct Settings<'py> {
+pub(crate) struct Settings<'py> {
     step: String,
     d: Bound<'py, PyDict>,
     used: Vec<String>,
 }
 
 impl<'py> Settings<'py> {
-    fn new(step: &str, d: &Bound<'py, PyAny>) -> PyResult<Settings<'py>> {
+    pub(crate) fn new(step: &str, d: &Bound<'py, PyAny>) -> PyResult<Settings<'py>> {
         let d = d.cast::<PyDict>().map_err(|_| PyTypeError::new_err(format!("{}: the settings must be a dict", step)))?;
         Ok(Settings { step: step.to_string(), d: d.clone(), used: Vec::new() })
     }
@@ -542,11 +542,11 @@ impl<'py> Settings<'py> {
         }
     }
 
-    fn get<T: for<'a> FromPyObjectOwned<'py>>(&mut self, key: &str, default: T) -> PyResult<T> {
+    pub(crate) fn get<T: for<'a> FromPyObjectOwned<'py>>(&mut self, key: &str, default: T) -> PyResult<T> {
         Ok(self.opt(key)?.unwrap_or(default))
     }
 
-    fn req<T: for<'a> FromPyObjectOwned<'py>>(&mut self, key: &str) -> PyResult<T> {
+    pub(crate) fn req<T: for<'a> FromPyObjectOwned<'py>>(&mut self, key: &str) -> PyResult<T> {
         self.opt(key)?.ok_or_else(|| self.err(key, "a value is needed"))
     }
 
@@ -555,7 +555,7 @@ impl<'py> Settings<'py> {
     }
 
     /// An error if the dict has a key that was not read.
-    fn done(self) -> PyResult<()> {
+    pub(crate) fn done(self) -> PyResult<()> {
         for k in self.d.keys() {
             let k: String = k.extract()?;
             if !self.used.contains(&k) {
@@ -973,6 +973,8 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
                 minimum_cross_section: s.get("minimum_cross_section", d.minimum_cross_section)?,
                 keep_evaluated: s.get("keep_evaluated", d.keep_evaluated)?,
                 add_comments: s.get("add_comments", d.add_comments)?,
+                ranges: s.get("ranges", d.ranges)?,
+                by_za: s.get("by_za", d.by_za)?,
             })
         }
         "Recent" => {
@@ -984,6 +986,8 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
                 output_no_background: s.get("output_no_background", d.output_no_background)?,
                 make_non_negative: s.get("make_non_negative", d.make_non_negative)?,
                 edit_mode: s.get("edit_mode", d.edit_mode)?,
+                ranges: s.get("ranges", d.ranges)?,
+                by_za: s.get("by_za", d.by_za)?,
             })
         }
         "Sigma1" => {
@@ -995,6 +999,8 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
                 minimum_cross_section: s.get("minimum_cross_section", d.minimum_cross_section)?,
                 make_non_negative: s.get("make_non_negative", d.make_non_negative)?,
                 broaden_unresolved: s.get("broaden_unresolved", d.broaden_unresolved)?,
+                ranges: s.get("ranges", d.ranges)?,
+                by_za: s.get("by_za", d.by_za)?,
             })
         }
         "Activate" => Arc::new(flow::prustpro::Activate),
@@ -1268,9 +1274,9 @@ pub(crate) fn check_settings(py: Python<'_>, name: &str, settings: &Bound<'_, Py
 
 /// A step that calls a Python function with the data and gives the same
 /// data on. It takes any kind of data.
-struct PyTap {
-    f: Py<PyAny>,
-    name: String,
+pub(crate) struct PyTap {
+    pub(crate) f: Py<PyAny>,
+    pub(crate) name: String,
 }
 
 impl std::fmt::Debug for PyTap {
@@ -1314,34 +1320,38 @@ impl DynStep for PyTap {
 pub(crate) struct PyStepEvent {
     /// The position of the step (1 is the first).
     #[pyo3(get)]
-    position: usize,
+    pub(crate) position: usize,
     /// The number of steps.
     #[pyo3(get)]
-    total: usize,
+    pub(crate) total: usize,
     /// The step, for example "Broaden(293.6 K)".
     #[pyo3(get)]
-    step: String,
+    pub(crate) step: String,
     /// The name of the step class, for example "Broaden".
     #[pyo3(get)]
-    name: String,
+    pub(crate) name: String,
     /// "start", "end" or "warning".
     #[pyo3(get)]
-    phase: &'static str,
+    pub(crate) phase: &'static str,
     /// The text of a warning (None for the other phases).
     #[pyo3(get)]
-    warning: Option<String>,
+    pub(crate) warning: Option<String>,
     /// The input of the step (for a warning: the input of the run).
     #[pyo3(get)]
-    input: Py<PyAny>,
+    pub(crate) input: Py<PyAny>,
     /// The output of the step (only at the end of a step).
     #[pyo3(get)]
-    output: Option<Py<PyAny>>,
+    pub(crate) output: Option<Py<PyAny>>,
     /// The time the step took, in seconds (0 before the end).
     #[pyo3(get)]
-    seconds: f64,
+    pub(crate) seconds: f64,
     /// The NJOY listing of the step (only at the end of a step).
     #[pyo3(get)]
-    log: String,
+    pub(crate) log: String,
+    /// Where the step is in a recipe, for example "branch 2 / Heating #2"
+    /// (in a pipeline without branches: the name of the step).
+    #[pyo3(get)]
+    pub(crate) path: String,
 }
 
 #[pymethods]
@@ -1351,7 +1361,7 @@ impl PyStepEvent {
     }
 }
 
-struct PyHook(Py<PyAny>);
+pub(crate) struct PyHook(pub(crate) Py<PyAny>);
 
 impl flow::Hook for PyHook {
     fn on_event(&mut self, e: &StepEvent<'_>) -> Result<(), Box<dyn Error + Send + Sync>> {
@@ -1372,6 +1382,7 @@ impl flow::Hook for PyHook {
                 output: e.output.map(|o| to_py(py, o.clone())).transpose()?,
                 seconds: e.seconds,
                 log: e.output.map(|o| o.last_listing().to_string()).unwrap_or_default(),
+                path: e.step.name().to_string(),
             };
             self.0.call1(py, (ev,))?;
             Ok::<_, PyErr>(())

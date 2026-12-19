@@ -73,6 +73,7 @@ pub mod header;
 pub mod hooks;
 pub mod names;
 pub mod prustpro;
+pub mod recipe;
 pub mod step;
 pub mod steps;
 #[cfg(test)]
