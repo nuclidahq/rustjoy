@@ -54,3 +54,23 @@ pip install maturin
 maturin develop --release   # in a virtualenv
 python -m pytest tests
 ```
+
+## The same results on every platform
+
+The default build calls the system libm for `exp`, `log`, `pow` and the
+other math functions, as NJOY2016 built with gfortran does. On Linux x86-64
+the results are then byte for byte the same as NJOY2016's, but on macOS or
+Windows a different libm can change the last bit of some results.
+
+Build with the `pure-libm` feature to use the pure-Rust `libm` crate in its
+place. The results are then the same on every platform, but they are not
+always byte for byte the same as NJOY2016's (2 of the 16 example decks give
+different bytes in some tapes):
+
+```bash
+cargo build --release --features pure-libm                  # the program
+cd python && maturin develop --release --features pure-libm  # the package
+python -c "import rustjoy; print(rustjoy.PURE_LIBM)"         # True
+```
+
+The wheels on PyPI and the release binaries use the default build.

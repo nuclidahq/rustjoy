@@ -221,7 +221,7 @@ fn reconr_broadr_unresr_same_as_deck() {
 
 /// The masked SHA-256 and length of each tape in `examples/NAME/reference.txt`.
 fn reference(name: &str) -> BTreeMap<String, (String, usize)> {
-    let text = fs::read_to_string(examples_dir().join(name).join("reference.txt")).unwrap();
+    let text = fs::read_to_string(common::reference_file(&examples_dir().join(name))).unwrap();
     let mut files = BTreeMap::new();
     for line in text.lines() {
         if let [hash, len, file] = line.split_whitespace().collect::<Vec<_>>().as_slice() {

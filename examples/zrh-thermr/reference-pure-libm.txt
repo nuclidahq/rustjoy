@@ -1,0 +1,15 @@
+# rustjoy results for this example with --features pure-libm, checked by
+# tests/examples.rs. The same on every platform. Only for examples whose
+# results differ from NJOY2016 with glibc (reference.txt).
+# Each file line: SHA-256 of the masked bytes, length in bytes, file name.
+exit 0
+ed67e3ad74e1c173ec227abad6263415f5129934cf8ae1857307a858be8edd6f 67283456 output
+ab5b7f2456a94b863ffd95391a530c2fcf9a2bf5dbfa33532198d257ff120ac7 1373 stdout
+0bf01c14835401ce29af9602bcc15bc9ab37eb9fe34d5f37644b7ce6e3257417 925172 tape21
+35b9f9fa30fad74af2714925209c0bff9e4459d43797ca37b9c1b310acf9142e 1108980 tape22
+9ebc2d4b3885883319489ce4f008312a0d2e49c301fd64cb3d6b2bfb624f6e93 748800 tape23
+bae7dc068ec5db478cab796d59cb9e2b08d5134eab3cac1d889eb23134d6374b 10503632 tape24
+9b95befb4458f4ac8c81eabeb25a3daec7c8c5c16f71e49b251d620a9ae02696 26651256 tape25
+7173129752e006c284a79d1a8010729e0097cc78c49fc9e0cf696ea60249fe33 423344 tape31
+d822f20e35258333f7570ec5747b7dab9ff2e71838645d8388ca90e614eb43cb 17518275 tape34
+d822f20e35258333f7570ec5747b7dab9ff2e71838645d8388ca90e614eb43cb 17518275 tape35
