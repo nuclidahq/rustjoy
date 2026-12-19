@@ -35,6 +35,16 @@ Ni-63 when `NIS_DIR` is a NIS checkout (for the MT5 function and the group
 bounds), and the NJOY2016 test resources are there. Without them, it
 checks the recipe with no MT5 step, or it skips.
 
+The same test file also runs the UKAEA input decks of NIS with the Fortran
+programs (NJOY2016 and PREPRO), and compares their output with the recipe:
+set `NIS_DECKS_DIR`, `NJOY2016_EXE`, `PREPRO_BIN` and `NIS_DIR`. The output
+is byte for byte the same on Ni-63, Ar-37, Fe-56, U-238 (JENDL-3.3) and
+U-235 (ENDF/B-VIII.0), with one fix to the SIXPAK deck of NIS. SIXPAK reads
+its range line with the format `(I6,2X,I3,I6,2X,I3)`, so the deck line
+`1    1  9999  999` (no leading spaces) asks for MT 999 to 999, and SIXPAK
+makes no MF9 data. The deck means MAT 1–9999 and MT 1–999:
+`     1    1  9999  999`. The test uses that line until the NIS deck has it.
+
 ## From rustjoy 0.3
 
 rustjoy 0.4 changes the Python API. The functions of 0.3 (one for each

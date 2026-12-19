@@ -8,11 +8,21 @@ repository). The tests skip if a file is not there. With ``NIS_DIR`` set to
 a NIS checkout (with ``processing/nisdata``), the NIS tests also use the NIS
 1102-group bounds and its MT5 function (``add_residual_production_text``);
 without it they use the 175-group structure of GROUPIE and no MT5 step.
+
+The end-to-end test runs the UKAEA input decks of NIS with the Fortran
+programs, and compares the output with the recipe. It needs:
+``NIS_DECKS_DIR`` (a NIS checkout whose ``processing/nisdata/pipeline.py``
+runs the decks), ``NJOY2016_EXE`` (the Fortran NJOY2016 program),
+``PREPRO_BIN`` (a folder with the PREPRO programs ``linear``, ``recent``,
+``sigma1``, ``sixpak``, ``merger``, ``activate``, ``fixup``, ``dictin`` and
+``groupie``) and ``NIS_DIR`` (for the MT5 function). Without them, it skips.
 """
 
 from __future__ import annotations
 
+import json
 import os
+import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -48,6 +58,9 @@ from rustjoy.steps import (
 HERE = Path(__file__).resolve()
 RESOURCES = Path(os.environ.get("NJOY2016_RESOURCES", HERE.parents[4] / "data" / "NJOY2016" / "tests" / "resources"))
 NIS_DIR = os.environ.get("NIS_DIR")
+NIS_DECKS_DIR = os.environ.get("NIS_DECKS_DIR")
+NJOY2016_EXE = os.environ.get("NJOY2016_EXE")
+PREPRO_BIN = os.environ.get("PREPRO_BIN")
 
 FILES = {
     "Ni63": ("n-028_Ni_063-ENDF8.0.endf", 2834),
@@ -249,3 +262,40 @@ def test_the_mt5_step_before_merge_final_gives_the_same_bytes_when_it_adds_produ
     assert b"10  5" in add(m4, s1).to_bytes()
     assert new.to_bytes() == old
     del e, mat
+
+
+# The deck pipeline of NIS, in its own Python process (its package is also
+# called nisdata). SIXPAK reads the range line with the format
+# (I6,2X,I3,I6,2X,I3): "1    1  9999  999" with no leading spaces is MT 999
+# to 999, and SIXPAK then makes no MF9 data. The deck means MAT 1-9999 and
+# MT 1-999, so this script uses that line until the NIS deck has it.
+DECKS_SCRIPT = """
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from nisdata import decks, pipeline
+if decks.sixpak("X").splitlines()[1] == "1    1  9999  999":
+    decks.sixpak = lambda source: source + "\\n     1    1  9999  999\\n"
+tools = pipeline.Tools(njoy=Path(sys.argv[4]), prepro_dir=Path(sys.argv[5]))
+tools.check()
+r = pipeline.process_file(Path(sys.argv[2]), Path(sys.argv[3]), tools, work_root=Path(sys.argv[3]), force=True)
+print(json.dumps({"ok": r.ok, "error": r.error, "output": str(r.output)}))
+"""
+
+
+@pytest.mark.parametrize("name", ["Ni63", "Ar37"])
+def test_the_nis_recipe_gives_the_bytes_of_the_fortran_decks(name: str, tmp_path: Path) -> None:
+    """End to end: the UKAEA input decks of NIS, run with Fortran NJOY2016
+    and PREPRO, against the NIS recipe (1 thread)."""
+    if not (NIS_DECKS_DIR and NJOY2016_EXE and PREPRO_BIN and NIS_DIR):
+        pytest.skip("set NIS_DECKS_DIR, NJOY2016_EXE, PREPRO_BIN and NIS_DIR")
+    file, mat = path(name), FILES[name][1]
+    run = subprocess.run(
+        [sys.executable, "-I", "-c", DECKS_SCRIPT, str(Path(NIS_DECKS_DIR) / "processing"), str(file), str(tmp_path),
+         NJOY2016_EXE, PREPRO_BIN],
+        capture_output=True, text=True, check=True,
+    )
+    result = json.loads(run.stdout.strip().splitlines()[-1])
+    assert result["ok"], result["error"]
+    decks = Path(result["output"]).read_bytes()
+    assert nis_recipe(mat).run(Evaluation.from_file(file), threads=1).to_bytes() == decks
