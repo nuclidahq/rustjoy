@@ -21,6 +21,7 @@ import re
 from pathlib import Path
 from typing import Callable, Literal, Union
 
+import rustjoy
 from rustjoy import Broaden, Evaluation, Groupwise, Pointwise, Product, Reconstruct, njoy
 
 Mode = Literal["text", "binary"]
@@ -37,9 +38,13 @@ Output = Union[bytes, njoy.Tape, Evaluation, Pointwise, Groupwise, Product]
 
 
 def reference(name: str) -> dict[str, str]:
-    """The SHA-256 of each file in examples/NAME/reference.txt."""
+    """The SHA-256 of each file in examples/NAME/reference.txt (or in its
+    reference-pure-libm.txt, when the package is built with pure-libm)."""
     sums = {}
-    for line in (EXAMPLES / name / "reference.txt").read_text().splitlines():
+    path = EXAMPLES / name / "reference-pure-libm.txt"
+    if not (rustjoy.PURE_LIBM and path.exists()):
+        path = EXAMPLES / name / "reference.txt"
+    for line in path.read_text().splitlines():
         parts = line.split()
         if len(parts) == 3 and not line.startswith("#"):
             sums[parts[2]] = parts[0]

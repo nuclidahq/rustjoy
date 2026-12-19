@@ -1571,5 +1571,6 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(acer_photonuclear, m)?)?;
     m.add_function(wrap_pyfunction!(acer_edit, m)?)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
+    m.add("PURE_LIBM", cfg!(feature = "pure-libm"))?;
     Ok(())
 }

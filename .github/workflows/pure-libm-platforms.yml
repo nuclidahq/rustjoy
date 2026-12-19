@@ -1,0 +1,140 @@
+# The full equivalence corpus with a --features pure-libm build on Linux,
+# macOS and Windows: every output must have the same bytes on every system.
+# 1. corpus: build the corpora of each module once, on Linux
+#    (tools/corpus_module.sh), and pack them (tools/platform_digest.py pack).
+# 2. run: on each system, build rustjoy with pure-libm, run every case as
+#    compare.py runs it (pre.input, then run.input, both with this build) and
+#    write the SHA-256 of each masked output (tools/platform_digest.py run).
+# 3. compare: the digests of all systems must be the same.
+# It takes hours, so it runs once a week and when started by hand (Actions
+# tab, "pure-libm platforms", "Run workflow").
+name: pure-libm platforms
+
+on:
+  schedule:
+    - cron: "41 4 * * 0"
+  workflow_dispatch:
+    inputs:
+      modules:
+        description: "Modules to check, separated by spaces (empty: all)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  NJOY2016_COMMIT: ab27c6414a0f25b173f2b637e6dc7e428fdaff00
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      modules: ${{ steps.m.outputs.modules }}
+    steps:
+      - id: m
+        env:
+          WANT: ${{ github.event.inputs.modules }}
+        run: |
+          ALL="reconr broadr heatr moder thermr unresr gaspr purr leapr mixr resxsr dtfr gaminr groupr powr errorr covr viewr plotr acer"
+          SEL=${WANT:-$ALL}
+          for m in $SEL; do
+            case " $ALL " in *" $m "*) ;; *) echo "unknown module: $m"; exit 1;; esac
+          done
+          echo "modules=$(printf '%s\n' $SEL | jq -R . | jq -cs .)" >> "$GITHUB_OUTPUT"
+
+  corpus:
+    needs: plan
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ${{ fromJson(needs.plan.outputs.modules) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: njoy/NJOY2016
+          ref: ${{ env.NJOY2016_COMMIT }}
+          path: njoy2016
+      - name: Build and pack the ${{ matrix.module }} corpora
+        run: |
+          tools/corpus_module.sh ${{ matrix.module }} njoy2016 "$RUNNER_TEMP/corpora"
+          python3 tools/platform_digest.py pack "$RUNNER_TEMP/corpora" njoy2016 corpus-${{ matrix.module }}.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: corpus-${{ matrix.module }}
+          path: corpus-${{ matrix.module }}.tar.gz
+          retention-days: 7
+
+  run:
+    needs: [plan, corpus]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ${{ fromJson(needs.plan.outputs.modules) }}
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-2025]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # the NJOY2016 tapes are copied into the cases: keep their bytes
+      - run: git config --global core.autocrlf false && git config --global core.symlinks true
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: njoy/NJOY2016
+          ref: ${{ env.NJOY2016_COMMIT }}
+          path: njoy2016
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build (pure-libm)
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          cargo build --release --locked --features pure-libm
+      - uses: actions/download-artifact@v4
+        with:
+          name: corpus-${{ matrix.module }}
+      - name: Run ${{ matrix.module }}
+        run: |
+          BIN=target/release/rustjoy; [ -f "$BIN.exe" ] && BIN="$BIN.exe"
+          python tools/platform_digest.py run "$BIN" corpus-${{ matrix.module }}.tar.gz njoy2016 \
+            "$RUNNER_TEMP/work" digest-${{ matrix.module }}-${{ matrix.os }}.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.module }}-${{ matrix.os }}
+          path: digest-${{ matrix.module }}-${{ matrix.os }}.json
+          retention-days: 30
+
+  compare:
+    needs: [plan, run]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+      - name: Compare the systems
+        env:
+          MODULES: ${{ join(fromJson(needs.plan.outputs.modules), ' ') }}
+        run: |
+          FAIL=0
+          for m in $MODULES; do
+            echo "## $m" >> "$GITHUB_STEP_SUMMARY"
+            files=(digests/digest-$m-*.json)
+            if [ ${#files[@]} -ne 5 ]; then
+              echo "$m: ${#files[@]} of 5 systems have results" | tee -a "$GITHUB_STEP_SUMMARY"
+              FAIL=1
+            fi
+            # Linux x86-64 first: the others are compared with it
+            python3 tools/platform_digest.py compare digests/digest-$m-ubuntu-24.04.json \
+              $(ls digests/digest-$m-*.json | grep -v "digest-$m-ubuntu-24.04.json") || FAIL=1
+          done
+          exit $FAIL
