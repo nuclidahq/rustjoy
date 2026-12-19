@@ -268,15 +268,24 @@ class Spectra(Step[Pointwise, Pointwise]):
     keep_evaluated: bool = True
 
 
-@dataclass(frozen=True, kw_only=True)
+@dataclass(frozen=True)
 class Select(Step[Pointwise, Pointwise]):
-    """Select MAT/MF/MT (or ZA/MF/MT) section ranges from a ``Pointwise`` tape (MERGER)."""
+    """Select MAT/MF/MT (or ZA/MF/MT) section ranges from a ``Pointwise`` tape (MERGER).
+
+    ``requests`` are 1 to 100 ``(mat1, mf1, mt1, mat2, mf2, mt2)`` ranges
+    to keep. ``Select(requests)`` is ``merger([tape], requests=requests)``:
+    the label and tape number have the same defaults, and MERGER gets
+    ``label=""`` as it is. In a recipe, ``Select`` also takes an
+    ``Evaluation`` or a ``Tape`` of many materials (for example the output
+    of a ``Merger``); it gives ``Pointwise`` data if the output has one
+    material, else a ``Tape``.
+    """
 
     _input: ClassVar[Optional[str]] = "Pointwise"
     _output: ClassVar[Optional[str]] = "Pointwise"
 
     requests: Sequence[tuple[int, int, int, int, int, int]]
-    label: str = ""
+    label: str = "MERGED ENDF TAPE"
     tape_number: int = 1
     by_za: bool = False
 

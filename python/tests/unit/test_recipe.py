@@ -64,7 +64,7 @@ def test_one_namespace_has_the_njoy_prepro_and_recipe_steps() -> None:
                  "Fixup", "Dictin", "Groupie", "Keep", "Merger", "Select", "Sixpak", "Step", "ALL"):
         assert name in steps.__all__, name
         assert hasattr(steps, name), name
-    # The same classes as in rustjoy.prustpro (0.5 code keeps working).
+    # The same classes as in rustjoy.prustpro (0.6.0 code keeps working).
     assert steps.Linear is pp.Linear
     assert steps.Step is rj.Step
 
@@ -136,7 +136,7 @@ def test_a_nested_tuple_into_merger_is_an_error() -> None:
 
 
 def test_settings_of_recipe_steps_are_checked() -> None:
-    with pytest.raises(rj.SettingError, match="Select needs requests"):
+    with pytest.raises(rj.SettingError, match="Select needs at least one request range"):
         Select([])
     with pytest.raises(rj.SettingError):
         Sixpak(tolerance=2.0)
@@ -145,7 +145,7 @@ def test_settings_of_recipe_steps_are_checked() -> None:
 
 
 def test_old_pipelines_keep_the_strict_checks() -> None:
-    # Without recipe steps, the 0.5 checks and errors are the same.
+    # Without recipe steps, the 0.6.0 checks and errors are the same.
     with pytest.raises(rj.PipelineError, match="Linear needs Evaluation data"):
         Recent() | Linear()  # type: ignore[operator]
     p = Linear() | Recent()
@@ -197,6 +197,38 @@ def test_a_recipe_gives_the_bytes_of_the_functions(h2: rj.Evaluation) -> None:
         [pp.Tape.from_bytes(expected)], requests=EVERYTHING
     ).to_bytes()
     assert (h2 | (Linear() | Recent() | Keep())).to_bytes() == expected
+
+
+def test_one_select_inside_and_outside_recipes(h2: rj.Evaluation, sn119: rj.Evaluation) -> None:
+    # One Select: rustjoy.steps.Select is rustjoy.prustpro.Select.
+    assert Select is pp.Select
+    pw = h2 | (Linear() | Recent())
+    mf3 = [(1, 1, 451, 9999, 1, 451), (1, 3, 1, 9999, 3, 999)]
+    plain = pw | Select(mf3)
+    assert not (Linear() | Select(mf3))._is_recipe()
+    # In a recipe, the same step gives the same bytes and history.
+    in_recipe = (Keep() | Select(mf3) | Step(lambda x: x, name="same")).run(pw)
+    assert in_recipe.to_bytes() == plain.to_bytes()
+    assert [r.step for r in in_recipe.history] == [r.step for r in plain.history]
+    assert plain.history[-1].step == "Select(2 ranges)"
+    # The label and tape number are those of merger(), also label="".
+    tape = pp.Tape.from_bytes(pw.to_bytes())
+    cases: list[tuple[bytes, Select]] = [
+        (pp.merger([tape], requests=mf3).to_bytes(), Select(mf3)),
+        (pp.merger([tape], requests=mf3, label="", tape_number=0).to_bytes(), Select(mf3, label="", tape_number=0)),
+        (pp.merger([tape], requests=mf3, label="MY TAPE", tape_number=7).to_bytes(), Select(mf3, "MY TAPE", 7)),
+    ]
+    for expected, sel in cases:
+        assert (pw | sel).to_bytes() == expected
+        assert (Keep() | sel).run(pw).to_bytes() == expected
+    # In a recipe, Select also takes a tape of many materials.
+    lib = (Keep() | Merger(EVERYTHING)).run((pw, sn119))
+    assert type(lib).__name__ == "Tape"
+    one = (Keep() | Merger(EVERYTHING) | Select([(h2.mat, 1, 1, h2.mat, 99, 999)])).run((pw, sn119))
+    assert type(one).__name__ == "Pointwise" and one.mat == h2.mat
+    # The checks of the module step also run in a recipe.
+    with pytest.raises(rj.PipelineError, match="Select removes all sections"):
+        (Keep() | Select([(9999, 3, 1, 9999, 3, 1)])).check(pw)
 
 
 def test_merger_skips_none(h2: rj.Evaluation) -> None:
@@ -312,7 +344,7 @@ def test_the_kinds_and_the_descriptions_of_a_recipe() -> None:
     assert (Linear() & Keep()).pipeline().input_kind == "Evaluation"
     assert (Keep() & Activate()).pipeline().input_kind == "Pointwise"
     assert Merger([]).describe() == "Merger(all)"
-    assert Select(EVERYTHING[:1]).describe() == "Select(1 request)"
+    assert Select(EVERYTHING[:1]).describe() == "Select(1 range)"
     with pytest.raises(TypeError, match="Step needs a function"):
         Step()
 

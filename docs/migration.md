@@ -1,13 +1,13 @@
 # Migration
 
-## From rustjoy 0.5
+## From rustjoy 0.6
 
-rustjoy 0.6 adds recipes ({doc}`guide/recipes`): the NJOY steps and the
+The next release adds recipes ({doc}`guide/recipes`): the NJOY steps and the
 PREPRO steps in one pipeline, with forks (`&`) and joins (`Merger`). The
-0.5 code works with no change: the functions of `rustjoy.prustpro` and the
-plain pipelines give the same bytes as in 0.5.
+0.6.0 code works with no change: the functions of `rustjoy.prustpro` and the
+plain pipelines give the same bytes as in 0.6.0.
 
-| 0.5 | 0.6 |
+| 0.6.0 | With recipes |
 | --- | --- |
 | `from rustjoy import Reconstruct, ...` and `from rustjoy.prustpro import Linear, ...` | `from rustjoy.steps import *` (both; `from rustjoy import ...` still works) |
 | `prustpro.recent(tape, ..., ranges=[(1, 9999)])` | `Recent(..., ranges=ALL)` (the steps now have `ranges` and `by_za`) |
@@ -25,11 +25,11 @@ add them. The recipes are in `rustjoy::flow::recipe`.
 
 ### The NIS pipeline
 
-The NIS 0.5 pipeline adds MF10/MT5 (the residual production) after its
+The NIS pipeline adds MF10/MT5 (the residual production) after its
 last MERGER, from the SIGMA1 tape. In a recipe, the step comes before the
 last `Select`, and it reads the MT5 data of its own input: that input still
 has the MT5 data of SIGMA1 (MF3 and MF6), and the last `Select` then takes
-out MF6. The output is byte for byte the same as the 0.5 pipeline. The
+out MF6. The output is byte for byte the same as the NIS pipeline of functions. The
 test `python/tests/integration/test_recipe_nis.py` checks this on Ar-37 and
 Ni-63 when `NIS_DIR` is a NIS checkout (for the MT5 function and the group
 bounds), and the NJOY2016 test resources are there. Without them, it

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.0
+## Unreleased
 
 ### Added
 
@@ -12,7 +12,11 @@
   * `Keep()` gives its input on (a reference, not a copy).
   * `Merger(requests, label, tape_number, by_za)` joins a tuple of tapes
     (PREPRO MERGER); it skips `None` items.
-  * `Select(requests)` is a `Merger` of one tape.
+  * `Select(requests)` (the PREPRO step `rustjoy.prustpro.Select`) also
+    works in a recipe, where it also takes an `Evaluation` or a `Tape` of
+    many materials. Its default label and tape number are now those of
+    MERGER (`MERGED ENDF TAPE`, 1), and `label=""` goes to MERGER as it is.
+    `requests` can be given without its name: `Select(requests)`.
   * `Sixpak(ranges, ...)` is SIXPAK, then LINEAR of its MF=9 data
     (tolerance 0.01). It gives `None` when there is no MF=6 data.
   * `Step(function, name=...)` makes a Python function a step.
@@ -43,4 +47,4 @@
 ### Not changed
 
 * The functions of `rustjoy.prustpro` and `rustjoy.njoy`, and the plain
-  pipelines, give the same bytes as in 0.5.
+  pipelines, give the same bytes as in 0.6.0.

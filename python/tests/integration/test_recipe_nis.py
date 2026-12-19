@@ -1,5 +1,5 @@
-"""Recipes on real evaluations: each step gives the bytes of the 0.5
-function, and the NIS recipe gives the bytes of the NIS 0.5 pipeline (step
+"""Recipes on real evaluations: each step gives the bytes of the
+function, and the NIS recipe gives the bytes of the NIS pipeline (step
 by step, with NJOY in a parallel Python thread).
 
 The evaluations are the NJOY2016 test resources: set ``NJOY2016_RESOURCES``
@@ -123,7 +123,7 @@ def mt5_function() -> Optional[Callable[[Any, Any], Any]]:
 
 
 def nis_05(file: Path, mat: int) -> bytes:
-    """The NIS 0.5 pipeline, step by step with the 0.5 functions (NIS
+    """The NIS pipeline, step by step with the functions (NIS
     processing/nisdata/pipeline.py)."""
     with ThreadPoolExecutor(1) as pool:
         fut = pool.submit(lambda: njoy(mat).run(Evaluation.from_file(file), threads=1))
@@ -220,13 +220,13 @@ def test_each_step_gives_the_bytes_of_the_05_function(name: str) -> None:
     assert b(Groupie(band_method=0, weight_spectrum=-1, ranges=[(1, 1, 1, 9999, 99, 999)]).run(
         Pointwise.from_bytes(b(pp.dictin(fix))))) == b(gr)
 
-    # The NJOY steps: the recipe gives the bytes of the 0.5 pipeline.
+    # The NJOY steps: the recipe gives the bytes of the function pipeline.
     mat = FILES[name][1]
     assert b((njoy(mat) & Keep()).run(e, threads=2)[0]) == b(njoy(mat).run(e))
 
 
 def test_the_mt5_step_before_merge_final_gives_the_same_bytes_when_it_adds_products() -> None:
-    """The NIS 0.5 pipeline adds MF10/MT5 after MERGE_FINAL, from the SIGMA1
+    """The NIS pipeline adds MF10/MT5 after MERGE_FINAL, from the SIGMA1
     tape. The recipe adds it before MERGE_FINAL, from its own input (the
     MT5 data there is the SIGMA1 data). With MF10/MT5 taken out (so that
     the function adds it), the two orders give the same bytes."""

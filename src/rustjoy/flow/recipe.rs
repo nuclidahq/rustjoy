@@ -385,10 +385,12 @@ impl Leaf for Keep {
 ///
 /// `Merger` takes a tuple of tapes (from a fork); a `None` item is skipped.
 /// `Select` ([`Merger::select`]) takes one tape and keeps the sections of
-/// the requests. The output is pointwise data if it has one material, else
-/// a tape of many materials. It keeps the history of the first `Pointwise`
-/// item (items of other kinds are skipped for this), and its evaluation if
-/// the output has the same material.
+/// the requests. On pointwise data, `Select` is the module step
+/// [`prustpro::Select`](super::prustpro::Select), with the same checks and
+/// output. The output is pointwise data if it has one material, else a tape
+/// of many materials. It keeps the history of the first `Pointwise` item
+/// (items of other kinds are skipped for this), and its evaluation if the
+/// output has the same material.
 #[derive(Clone, Debug)]
 pub struct Merger {
     /// The settings of MERGER.
@@ -407,6 +409,16 @@ impl Merger {
     /// A merger of one tape: keeps the sections of `requests`.
     pub fn select(requests: Vec<(i32, i32, i32, i32, i32, i32)>) -> Merger {
         Merger { opts: MergerOpts { requests, ..Default::default() }, select: true }
+    }
+
+    /// The module step of a `Select`.
+    fn select_step(&self) -> StepLeaf {
+        StepLeaf(Arc::new(super::prustpro::Select {
+            requests: self.opts.requests.clone(),
+            label: self.opts.label.clone(),
+            tape_number: self.opts.tape_number,
+            by_za: self.opts.by_za,
+        }))
     }
 
     fn item_ok(&self, i: usize, s: &Shape) -> std::result::Result<(), String> {
@@ -438,20 +450,32 @@ impl Leaf for Merger {
         }
     }
     fn describe(&self) -> String {
-        match self.opts.requests.len() {
-            0 => format!("{}(all)", self.name()),
-            1 => format!("{}(1 request)", self.name()),
-            n => format!("{}({} requests)", self.name(), n),
+        if self.select {
+            return self.select_step().describe();
         }
+        super::prustpro::ranges_text("Merger", self.opts.requests.len())
     }
     fn validate(&self) -> std::result::Result<(), String> {
-        if self.opts.requests.len() > 100 {
-            return Err(format!("MERGER takes up to 100 requests, not {}", self.opts.requests.len()));
+        if self.select {
+            return self.select_step().validate();
         }
-        if self.select && self.opts.requests.is_empty() {
-            return Err("Select needs requests".into());
+        if self.opts.requests.len() > 100 {
+            return Err(format!("Merger allows at most 100 request ranges, got {}", self.opts.requests.len()));
         }
         Ok(())
+    }
+    fn check_state(
+        &self,
+        state: Option<State>,
+        input: &Shape,
+    ) -> std::result::Result<(Option<State>, Vec<String>), String> {
+        // The checks of the module step, on pointwise data.
+        match input {
+            Shape::One { kind: Some(DataKind::Pointwise), .. } if self.select => {
+                self.select_step().check_state(state, input)
+            }
+            _ => Ok((None, Vec::new())),
+        }
     }
     fn shape(&self, input: &Shape) -> std::result::Result<Shape, String> {
         let out = Shape::One { kind: Some(DataKind::Pointwise), loose: true };
@@ -480,7 +504,10 @@ impl Leaf for Merger {
             )),
         }
     }
-    fn apply(&self, input: &Value, _options: &Options) -> std::result::Result<Value, Failure> {
+    fn apply(&self, input: &Value, options: &Options) -> std::result::Result<Value, Failure> {
+        if self.select && matches!(input, Value::Data(AnyData::Pointwise(_))) {
+            return self.select_step().apply(input, options);
+        }
         let items: Vec<&Value> = match (self.select, input) {
             (false, Value::Tuple(v)) => v.iter().filter(|x| !matches!(x, Value::None)).collect(),
             (true, Value::Tuple(_)) | (false, _) => {

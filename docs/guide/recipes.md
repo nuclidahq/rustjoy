@@ -47,7 +47,7 @@ PipelineError: Activate takes one tape, but it gets a tuple of 2 tapes
 | --- | --- | --- |
 | `Keep()` | any | the input, as it is: a reference to the same data, not a copy |
 | `Merger(requests, label=..., tape_number=1, by_za=False)` | a tuple of tapes | one tape (PREPRO MERGER). A `None` item is skipped |
-| `Select(requests, ...)` | one tape | the sections in `requests` (a `Merger` of one tape) |
+| `Select(requests, ...)` | one tape | the sections in `requests` (a `Merger` of one tape; the PREPRO step `rustjoy.prustpro.Select`) |
 | `Sixpak(ranges=(), tolerance=0.01, ...)` | Pointwise | PREPRO SIXPAK, then LINEAR of its MF=9 data; **None** if there is no MF=6 data |
 | `Step(function, name=None)` | any | the output of `function(input)` |
 
@@ -189,8 +189,8 @@ A path is the full path of `recipe.paths`: a step in a branch is
 A target that is not in the recipe, or is there more than one time, is a
 `KeyError`.
 
-## The 0.5 API
+## The function API
 
 The functions (`rustjoy.prustpro.linear`, `merger`, ...) and the plain
-pipelines of rustjoy 0.5 are not changed. A pipeline with no recipe step
-runs as in 0.5.
+pipelines of rustjoy 0.6.0 are not changed. A pipeline with no recipe step
+runs as in 0.6.0.

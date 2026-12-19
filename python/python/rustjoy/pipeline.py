@@ -7,7 +7,7 @@ step before it; at run time the same error is a ``PipelineError``.
 
 ``a & b`` makes branches (a ``Fork``): each branch gets the same input,
 and the output is a tuple. ``Merger`` joins a tuple into one tape,
-``Select`` chooses sections of one tape, ``Keep`` gives its input on,
+``Select`` (of ``rustjoy.prustpro``) chooses sections of one tape, ``Keep`` gives its input on,
 ``Sixpak`` gives the linear MF=9 data of the MF=6 data (or None), and
 ``Step(function)`` makes a Python function a step. A pipeline with these
 steps is a *recipe*: it runs in Rust, with the branches in parallel
@@ -26,7 +26,7 @@ from .errors import PipelineError
 if TYPE_CHECKING:
     from ._core import StepEvent
 
-__all__ = ["Step", "Pipeline", "Tap", "Hook", "Fork", "Keep", "Merger", "Select", "Sixpak", "FuncStep"]
+__all__ = ["Step", "Pipeline", "Tap", "Hook", "Fork", "Keep", "Merger", "Sixpak", "FuncStep"]
 
 I = TypeVar("I")
 O = TypeVar("O")
@@ -65,7 +65,7 @@ class Step(Generic[I, O]):
     _input: ClassVar[Optional[str]] = None
     _output: ClassVar[Optional[str]] = None
     _graph: ClassVar[bool] = False
-    """True for the recipe steps (Fork, Keep, Merger, Select, Sixpak,
+    """True for the recipe steps (Fork, Keep, Merger, Sixpak,
     Step(function)): a pipeline with one of them runs as a recipe."""
 
     if TYPE_CHECKING:
@@ -440,16 +440,7 @@ class Merger(Step[Any, Pointwise]):
 
     def describe(self) -> str:
         n = len(self.requests)
-        return f"{type(self).__name__}({'all' if n == 0 else '1 request' if n == 1 else f'{n} requests'})"
-
-
-@dataclasses.dataclass(frozen=True)
-class Select(Merger):
-    """Keep the sections of ``requests`` of one tape: a ``Merger`` of one
-    tape."""
-
-    requests: Sequence[Request] = ()
-
+        return f"{type(self).__name__}({'all' if n == 0 else '1 range' if n == 1 else f'{n} ranges'})"
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class Sixpak(Step[Any, Any]):

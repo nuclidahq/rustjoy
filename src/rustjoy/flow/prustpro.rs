@@ -756,12 +756,26 @@ impl Process for Spectra {
     }
 }
 
+/// `Select(1 range)`, `Select(3 ranges)`, `Merger(all)`: the description of
+/// a MERGER step with `n` request ranges.
+pub(crate) fn ranges_text(name: &str, n: usize) -> String {
+    match n {
+        0 => format!("{}(all)", name),
+        1 => format!("{}(1 range)", name),
+        n => format!("{}({} ranges)", name, n),
+    }
+}
+
 /// Select MAT/MF/MT (or ZA/MF/MT) section ranges from a [`Pointwise`] tape (`MERGER`).
+///
+/// In a recipe, `Select` also takes an evaluation or a tape of many
+/// materials (see [`recipe::Merger`](super::recipe::Merger)).
 #[derive(Clone, Debug)]
 pub struct Select {
     /// MAT/MF/MT (or ZA/MF/MT) request ranges `(mat1, mf1, mt1, mat2, mf2, mt2)` (1 to 100 ranges).
     pub requests: Vec<(i32, i32, i32, i32, i32, i32)>,
-    /// Output tape label (up to 66 chars; default `""`, which writes `MERGED ENDF TAPE`).
+    /// Output tape label (up to 66 chars; default `MERGED ENDF TAPE`). An
+    /// empty label goes to MERGER as it is.
     pub label: String,
     /// Tape number on the label card (default `1`).
     pub tape_number: i32,
@@ -771,12 +785,8 @@ pub struct Select {
 
 impl Default for Select {
     fn default() -> Self {
-        Select {
-            requests: Vec::new(),
-            label: String::new(),
-            tape_number: 1,
-            by_za: false,
-        }
+        let d = MergerOpts::default();
+        Select { requests: Vec::new(), label: d.label, tape_number: d.tape_number, by_za: d.by_za }
     }
 }
 
@@ -794,7 +804,7 @@ impl Process for Select {
         "Select"
     }
     fn describe(&self) -> String {
-        format!("Select({} ranges)", self.requests.len())
+        ranges_text("Select", self.requests.len())
     }
     fn validate(&self) -> Valid {
         if self.requests.is_empty() {
@@ -832,7 +842,7 @@ impl Process for Select {
             by_za: self.by_za,
             requests: self.requests.clone(),
         };
-        let out = prepro::merger(&[input.tape()], &with_default_label(&opts))?;
+        let out = prepro::merger(&[input.tape()], &opts)?;
         let rec = record(self.describe(), &out.listing, &out.terminal);
         next_pointwise(input, out.tape, rec)
     }

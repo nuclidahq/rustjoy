@@ -259,10 +259,10 @@ to operations that must stay as they are:
   rest is one division for each point. A faster `exp` would change bits.
 
 
-## Recipes (0.6) against the NIS 0.5 pipeline
+## Recipes against the NIS pipeline of 0.6.0
 
 The NIS processing of one evaluation, as one recipe
-({doc}`guide/recipes`), against the same processing in 0.5: the PREPRO
+({doc}`guide/recipes`), against the same processing with the functions of 0.6.0: the PREPRO
 functions one by one on the main thread, with the NJOY pipeline in a
 parallel Python thread (`threads=1`), then the MERGER calls, the MT5 step
 and the PREPRO group steps. The outputs are byte for byte the same.
@@ -271,7 +271,7 @@ One Linux machine with 4 virtual CPUs. Wall-clock seconds, the best of 5
 runs (3 for U-238 and 1 for U-235) in one process. Peak RSS is the peak of
 the process over these runs.
 
-| Evaluation | 0.5 | Recipe, `threads=2` | Recipe, `threads=4` | Recipe, `threads=1` |
+| Evaluation | 0.6.0 | Recipe, `threads=2` | Recipe, `threads=4` | Recipe, `threads=1` |
 | --- | ---: | ---: | ---: | ---: |
 | Ar-37 TENDL-2023 | 1.08 s, 171 MB | 1.08 s, 145 MB | 1.15 s, 202 MB | 1.55 s, 104 MB |
 | Ni-63 ENDF/B-VIII.0 | 0.39 s, 128 MB | 0.37 s, 121 MB | 0.42 s, 190 MB | 0.50 s, 90 MB |
@@ -279,24 +279,24 @@ the process over these runs.
 | U-238 JENDL-3.3 | 18.56 s, 558 MB | 17.48 s, 478 MB | 18.14 s, 605 MB | 24.10 s, 328 MB |
 | U-235 ENDF/B-VIII.0 (37 MB) | 36.1 s, 1133 MB | 34.5 s, 993 MB | | 57.1 s, 819 MB |
 
-* `threads=2` is the same work as the 0.5 pipeline: two branches, one
+* `threads=2` is the same work as the 0.6.0 pipeline: two branches, one
   thread for each. It is as fast, and its peak memory is lower, because the
   recipe reads the evaluation one time for the two branches and frees each
   tape when no later step needs it.
 * With `threads=4`, each branch gets two threads for its modules. The
-  modules then use more memory. The 0.5 pipeline with two NJOY threads
+  modules then use more memory. The 0.6.0 pipeline with two NJOY threads
   gives 17.9 s and 593 MB on U-238.
 * `threads=1` runs the branches one after the other: slower, with the
   lowest peak memory.
 
 **One CPU for each evaluation.** When many evaluations run in parallel,
-one process for each CPU, the NJOY thread of the 0.5 pipeline gets no free
+one process for each CPU, the NJOY thread of the 0.6.0 pipeline gets no free
 CPU. The table below shows each process fixed to one CPU (`taskset -c 1`).
-"0.5, sequential" is the 0.5 pipeline with the NJOY step on the main thread.
+"0.6.0, sequential" is the 0.6.0 pipeline with the NJOY step on the main thread.
 Best of 5 runs (3 for U-238, 1 for U-235); the outputs are byte for byte the
 same.
 
-| Evaluation | 0.5, sequential | 0.5, NJOY thread | Recipe, `threads=1` |
+| Evaluation | 0.6.0, sequential | 0.6.0, NJOY thread | Recipe, `threads=1` |
 | --- | ---: | ---: | ---: |
 | Ar-37 TENDL-2023 | 1.66 s, 135 MB | 1.67 s, 154 MB | 1.61 s, 102 MB |
 | Ni-63 ENDF/B-VIII.0 | 0.55 s, 97 MB | 0.56 s, 126 MB | 0.53 s, 85 MB |
@@ -304,7 +304,7 @@ same.
 | U-238 JENDL-3.3 | 23.37 s, 492 MB | 23.56 s, 550 MB | 23.65 s, 320 MB |
 | U-235 ENDF/B-VIII.0 (37 MB) | 70.45 s, 1063 MB | | 69.10 s, 809 MB |
 
-On one CPU, the recipe is as fast as the 0.5 pipeline (from 4% faster to
+On one CPU, the recipe is as fast as the 0.6.0 pipeline (from 4% faster to
 1% slower) and its peak memory is 12–35% lower.
 
 **Many evaluations in one process.** 25 small evaluations of the NJOY2016
@@ -312,7 +312,7 @@ test resources, 4 times, in one process. RSS after each round, in MB:
 
 | | Round 1 | 2 | 3 | 4 | Peak | Time |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0.5 | 184 | 229 | 251 | 251 | 422 MB | 169 s |
+| 0.6.0 | 184 | 229 | 251 | 251 | 422 MB | 169 s |
 | Recipe, `threads=2` | 152 | 158 | 161 | 155 | 265 MB | 172 s |
 | Recipe, `threads=1` | 95 | 95 | 95 | 95 | 196 MB | 248 s |
 

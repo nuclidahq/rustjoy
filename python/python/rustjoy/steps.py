@@ -498,7 +498,6 @@ from .pipeline import (  # noqa: E402
     Keep as Keep,
     Merger as Merger,
     Pipeline as Pipeline,
-    Select as Select,
     Sixpak as Sixpak,
     Tap as Tap,
 )
@@ -512,6 +511,7 @@ from .prustpro import (  # noqa: E402
     Legend as Legend,
     Linear as Linear,
     Recent as Recent,
+    Select as Select,
     Sigma1 as Sigma1,
     Spectra as Spectra,
     Virgin as Virgin,
