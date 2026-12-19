@@ -22,6 +22,26 @@ env:
   NJOY2016_COMMIT: ab27c6414a0f25b173f2b637e6dc7e428fdaff00
 
 jobs:
+  # The crate as crates.io gets it: package it and build it from the
+  # packaged files. The PyPI package must have the same version.
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Same version in Cargo.toml and python/Cargo.toml
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          PYVERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' python/Cargo.toml | head -1)
+          echo "Cargo.toml $VERSION, python/Cargo.toml $PYVERSION"
+          test "$VERSION" = "$PYVERSION"
+      - name: Package the crate
+        run: |
+          cargo package --locked --list
+          cargo package --locked
+
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 60

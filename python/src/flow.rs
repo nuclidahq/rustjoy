@@ -242,6 +242,11 @@ macro_rules! io_methods {
             fn from_bytes(py: Python<'_>, data: &[u8], format: Option<&str>) -> PyResult<Self> {
                 <$inner>::from_bytes(data, format).py(py).map(Self)
             }
+            /// Build from an in-memory NJOY/PREPRO Tape.
+            #[staticmethod]
+            fn from_tape(py: Python<'_>, tape: &Bound<'_, Tape>) -> PyResult<Self> {
+                <$inner>::from_tape(crate::get(tape)).py(py).map(Self)
+            }
             /// Write a file. With no format: from the file name extension,
             /// else ENDF.
             #[pyo3(signature = (path, format=None))]
@@ -372,6 +377,10 @@ impl PyLibrary {
             .map(|i| slf.0.at(i).map(PyEvaluation).map_err(|e| flow_error(py, e)))
             .collect::<PyResult<_>>()?;
         Ok(PyList::new(py, v)?.try_iter()?.into_any().unbind())
+    }
+    /// Convert a single-material library into Pointwise data.
+    fn to_pointwise(&self, py: Python<'_>) -> PyResult<PyPointwise> {
+        self.0.to_pointwise().py(py).map(PyPointwise)
     }
 }
 
@@ -1042,6 +1051,15 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
                 keep_evaluated: s.get("keep_evaluated", d.keep_evaluated)?,
             })
         }
+        "Select" => {
+            let d = flow::prustpro::Select::default();
+            Arc::new(flow::prustpro::Select {
+                requests: s.req("requests")?,
+                label: s.get("label", d.label)?,
+                tape_number: s.get("tape_number", d.tape_number)?,
+                by_za: s.get("by_za", d.by_za)?,
+            })
+        }
         "Groupie" => {
             let d = flow::prustpro::Groupie::default();
             Arc::new(flow::prustpro::Groupie {
@@ -1604,22 +1622,89 @@ pub(crate) fn names(py: Python<'_>) -> PyResult<Py<PyDict>> {
     Ok(d.unbind())
 }
 
+enum OwnedMergeInput {
+    Pointwise(flow::Pointwise),
+    Evaluation(flow::Evaluation),
+    Tape(njoy::tape::Tape),
+}
+
+impl OwnedMergeInput {
+    fn as_ref(&self) -> flow::prustpro::MergeInput<'_> {
+        match self {
+            OwnedMergeInput::Pointwise(p) => flow::prustpro::MergeInput::Pointwise(p),
+            OwnedMergeInput::Evaluation(e) => flow::prustpro::MergeInput::Evaluation(e),
+            OwnedMergeInput::Tape(t) => flow::prustpro::MergeInput::Tape(t),
+        }
+    }
+}
+
+fn extract_merge_inputs(inputs: &[Bound<'_, PyAny>]) -> PyResult<Vec<OwnedMergeInput>> {
+    let mut out = Vec::with_capacity(inputs.len());
+    for item in inputs {
+        if let Ok(p) = item.cast::<PyPointwise>() {
+            out.push(OwnedMergeInput::Pointwise(p.get().0.clone()));
+        } else if let Ok(e) = item.cast::<PyEvaluation>() {
+            out.push(OwnedMergeInput::Evaluation(e.get().0.clone()));
+        } else if let Ok(t) = item.cast::<Tape>() {
+            out.push(OwnedMergeInput::Tape(crate::get(t)));
+        } else {
+            return Err(PyTypeError::new_err(format!(
+                "merge inputs must be Pointwise, Evaluation, or Tape, not {}",
+                item.get_type().name()?
+            )));
+        }
+    }
+    Ok(out)
+}
+
 #[pyfunction]
-#[pyo3(signature = (evaluations, *, label="", requests=Vec::new()))]
+#[pyo3(signature = (inputs, *, label="", tape_number=1, by_za=false, requests=Vec::new()))]
 fn prepro_merge(
     py: Python<'_>,
-    evaluations: Vec<Bound<'_, PyEvaluation>>,
+    inputs: Vec<Bound<'_, PyAny>>,
     label: &str,
+    tape_number: i32,
+    by_za: bool,
     requests: Vec<(i32, i32, i32, i32, i32, i32)>,
 ) -> PyResult<PyLibrary> {
-    let evals: Vec<flow::Evaluation> = evaluations.iter().map(|e| e.get().0.clone()).collect();
-    let lbl = label.to_string();
+    let owned = extract_merge_inputs(&inputs)?;
+    let opts = njoy::prepro::MergerOpts {
+        label: label.to_string(),
+        tape_number,
+        by_za,
+        requests,
+    };
     py.detach(move || {
-        let refs: Vec<&flow::Evaluation> = evals.iter().collect();
-        flow::prustpro::prepro_merge_with(&refs, &lbl, &requests)
+        let refs: Vec<flow::prustpro::MergeInput<'_>> = owned.iter().map(OwnedMergeInput::as_ref).collect();
+        flow::prustpro::prepro_merge_library(&refs, &opts)
     })
     .py(py)
     .map(PyLibrary)
+}
+
+#[pyfunction]
+#[pyo3(signature = (inputs, *, label="", tape_number=1, by_za=false, requests=Vec::new()))]
+fn prepro_merge_pointwise(
+    py: Python<'_>,
+    inputs: Vec<Bound<'_, PyAny>>,
+    label: &str,
+    tape_number: i32,
+    by_za: bool,
+    requests: Vec<(i32, i32, i32, i32, i32, i32)>,
+) -> PyResult<PyPointwise> {
+    let owned = extract_merge_inputs(&inputs)?;
+    let opts = njoy::prepro::MergerOpts {
+        label: label.to_string(),
+        tape_number,
+        by_za,
+        requests,
+    };
+    py.detach(move || {
+        let refs: Vec<flow::prustpro::MergeInput<'_>> = owned.iter().map(OwnedMergeInput::as_ref).collect();
+        flow::prustpro::prepro_merge_pointwise(&refs, &opts)
+    })
+    .py(py)
+    .map(PyPointwise)
 }
 
 #[pyfunction]
@@ -1694,6 +1779,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(resxs, m)?)?;
     m.add_function(wrap_pyfunction!(scattering_law, m)?)?;
     m.add_function(wrap_pyfunction!(prepro_merge, m)?)?;
+    m.add_function(wrap_pyfunction!(prepro_merge_pointwise, m)?)?;
     m.add_function(wrap_pyfunction!(prepro_mix, m)?)?;
     m.add_function(wrap_pyfunction!(sixpak, m)?)?;
     m.add_function(wrap_pyfunction!(formats, m)?)?;

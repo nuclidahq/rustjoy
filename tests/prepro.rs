@@ -150,6 +150,14 @@ fn prepro_merge_and_error_handling() {
     assert!(lib.contains("H2"));
     assert!(lib.contains("B10"));
 
+    // An empty label gives MERGER's default label and tape number
+    let lib_default = pp::prepro_merge(&[&h2, &b10], "").expect("prepro_merge default label");
+    let direct = prepro::merger(&[h2.tape(), b10.tape()], &prepro::MergerOpts::default()).expect("merger");
+    assert_eq!(lib_default.tape().to_bytes(), direct.tape.to_bytes());
+    let bytes = lib_default.tape().to_bytes();
+    let first = std::str::from_utf8(&bytes[..72]).unwrap();
+    assert_eq!(first, format!("{:<66}{:>4}{:>2}", "MERGED ENDF TAPE", 1, 0));
+
     // Invalid setting caught before running
     let bad = pp::Linear::with_tolerance(-0.5);
     let err = bad.run(&h2).unwrap_err();
@@ -543,4 +551,105 @@ fn resonant_nuclide_sigma1_byte_identical_to_cli() {
     assert_eq!(sig_api.tape.to_bytes(), sig_cli, "Sn-119 SIGMA1 differs from CLI");
 }
 
+#[test]
+fn recent_honors_tolerance_and_tolerance_table_when_ranges_empty() {
+    let sn119 = example_eval("sn119-heatr");
+    let lin = pp::Linear::default().run(&sn119).expect("linear Sn-119");
 
+    let fine = pp::Recent::with_tolerance(1e-4).run(&lin).expect("recent 1e-4");
+    let coarse = pp::Recent::with_tolerance(1e-2).run(&lin).expect("recent 1e-2");
+    assert_ne!(
+        fine.tape().to_bytes(),
+        coarse.tape().to_bytes(),
+        "Recent(tolerance=1e-4) and Recent(tolerance=1e-2) must differ"
+    );
+
+    let fine_explicit = prepro::recent(
+        lin.tape(),
+        &prepro::RecentOpts { tolerance: 1e-4, ranges: vec![(1, 9999)], ..Default::default() },
+    )
+    .expect("recent explicit 1e-4");
+    assert_eq!(fine.tape().to_bytes(), fine_explicit.tape.to_bytes());
+
+    let coarse_explicit = prepro::recent(
+        lin.tape(),
+        &prepro::RecentOpts { tolerance: 1e-2, ranges: vec![(1, 9999)], ..Default::default() },
+    )
+    .expect("recent explicit 1e-2");
+    assert_eq!(coarse.tape().to_bytes(), coarse_explicit.tape.to_bytes());
+
+    let table = vec![(0.0, 1e-2), (1e3, 1e-4)];
+    let tabled = (pp::Recent { tolerance_table: table.clone(), ..Default::default() })
+        .run(&lin)
+        .expect("recent tolerance_table");
+    let tabled_explicit = prepro::recent(
+        lin.tape(),
+        &prepro::RecentOpts { tolerance_table: table, ranges: vec![(1, 9999)], ..Default::default() },
+    )
+    .expect("recent explicit tolerance_table");
+    assert_eq!(tabled.tape().to_bytes(), tabled_explicit.tape.to_bytes());
+    assert_ne!(tabled.tape().to_bytes(), coarse.tape().to_bytes());
+}
+
+#[test]
+fn select_step_and_pointwise_merge() {
+    let h2 = example_eval("h2-reconr");
+    let b10 = example_eval("b10-gaspr");
+    let pendf = (Reconstruct::default() | Broaden::new([296.0])).run(&h2).expect("NJOY pendf");
+
+    let reqs = vec![(1, 1, 1, 9999, 1, 999), (1, 3, 1, 9999, 3, 2)];
+    let reqs2 = vec![(1, 1, 451, 9999, 1, 451), (1, 3, 1, 9999, 3, 1)];
+    let filtered = (pp::Select::new(reqs.clone()) | pp::Select::new(reqs2))
+        .run(&pendf)
+        .expect("chained Select");
+    assert_eq!(filtered.name(), "H2");
+    assert!(filtered.evaluation().is_some());
+
+    // Empty requests fails validation
+    let err = pp::Select::default().run(&pendf).unwrap_err();
+    assert!(matches!(err, FlowError::Setting { .. }), "unexpected: {:?}", err);
+
+    // Select::check_state catches stripping MF=3 before Sigma1 and empty selections
+    let no_mf3 = pp::Select::new(vec![(1, 1, 1, 9999, 1, 999)]) | pp::Sigma1::new(296.0);
+    let err = no_mf3.run(&pendf).unwrap_err();
+    assert!(matches!(err, FlowError::Pipeline { .. }), "expected PipelineError, got {:?}", err);
+
+    let empty_sel = pp::Select::new(vec![(9999, 3, 1, 9999, 3, 1)]);
+    let err = empty_sel.run(&pendf).unwrap_err();
+    assert!(matches!(err, FlowError::Pipeline { .. }), "expected PipelineError, got {:?}", err);
+
+    // Library::to_pointwise works on 1 material and errors on >1 material
+    let lib_single = pp::prepro_merge_with(&[&h2], "", &reqs).expect("single-eval merge");
+    let pw_from_lib = lib_single.to_pointwise().expect("to_pointwise");
+    assert_eq!(pw_from_lib.name(), "H2");
+
+    let lib_multi = pp::prepro_merge(&[&h2, &b10], "H2 + B10").expect("multi-eval merge");
+    let err = lib_multi.to_pointwise().unwrap_err();
+    assert!(matches!(err, FlowError::Data(_)), "expected DataError, got {:?}", err);
+
+    // prepro_merge_pointwise preserves combined history, plots, and matching evaluation
+    let opts = prepro::MergerOpts { label: String::new(), tape_number: 0, by_za: false, requests: Vec::new() };
+    let sigma1 = (pp::Linear::default() | pp::Recent::default() | pp::Sigma1::new(296.0))
+        .run(&h2)
+        .expect("sigma1");
+    let merged = pp::prepro_merge_pointwise(
+        &[pp::MergeInput::Pointwise(&sigma1), pp::MergeInput::Pointwise(&filtered)],
+        &opts,
+    )
+    .expect("prepro_merge_pointwise single material");
+    assert_eq!(merged.name(), "H2");
+    assert!(merged.evaluation().is_some());
+    let steps: Vec<&str> = merged.history().iter().map(|r| r.step.as_str()).collect();
+    assert!(steps.iter().any(|s| s.starts_with("Linear")), "missing Linear in {:?}", steps);
+    assert!(steps.iter().any(|s| s.starts_with("Sigma1")), "missing Sigma1 in {:?}", steps);
+    assert!(steps.iter().any(|s| s.starts_with("Select")), "missing Select in {:?}", steps);
+    assert_eq!(steps.last().copied(), Some("Merger"));
+
+    // prepro_merge_pointwise errors on multi-material output
+    let err = pp::prepro_merge_pointwise(
+        &[pp::MergeInput::Evaluation(&h2), pp::MergeInput::Evaluation(&b10)],
+        &opts,
+    )
+    .unwrap_err();
+    assert!(matches!(err, FlowError::Data(_)), "expected DataError, got {:?}", err);
+}
