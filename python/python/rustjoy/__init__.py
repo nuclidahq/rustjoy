@@ -21,6 +21,7 @@ from typing import Optional, Sequence
 from . import hooks, njoy, prustpro
 from ._core import Evaluation, Groupwise, Library, Pointwise, Product, Record, StepEvent
 from ._core import __version__ as __version__
+from ._core import PURE_LIBM as PURE_LIBM
 from ._core import formats as formats
 from .errors import (
     DataError,
@@ -66,6 +67,7 @@ __all__ = [
     "SecondaryScatterer",
     "scattering_law",
     "formats",
+    "PURE_LIBM",
     "names",
     "hooks",
     "njoy",

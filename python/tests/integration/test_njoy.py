@@ -34,6 +34,7 @@ from pathlib import Path
 
 import pytest
 
+from rustjoy import PURE_LIBM
 from rustjoy import njoy as rustjoy
 
 HERE = Path(__file__).parent
@@ -175,9 +176,13 @@ def test_arguments():
 
 def reference(name):
     """The SHA-256 of each tape in examples/NAME/reference.txt (of the masked
-    bytes: the mask changes only binary tapes)."""
+    bytes: the mask changes only binary tapes), or in its
+    reference-pure-libm.txt when the package is built with pure-libm."""
     sums = {}
-    for line in (EXAMPLES / name / "reference.txt").read_text().splitlines():
+    path = EXAMPLES / name / "reference-pure-libm.txt"
+    if not (PURE_LIBM and path.exists()):
+        path = EXAMPLES / name / "reference.txt"
+    for line in path.read_text().splitlines():
         parts = line.split()
         if len(parts) == 3:
             sums[parts[2]] = parts[0]

@@ -207,3 +207,15 @@ pub fn mask_tape(b: &[u8]) -> Vec<u8> {
     }
     b
 }
+
+/// The stored results of an example directory to check against:
+/// `reference.txt`, or with `--features pure-libm` its
+/// `reference-pure-libm.txt` when it has one (see tests/examples.rs).
+pub fn reference_file(example: &std::path::Path) -> std::path::PathBuf {
+    let pure = example.join("reference-pure-libm.txt");
+    if cfg!(feature = "pure-libm") && pure.exists() {
+        pure
+    } else {
+        example.join("reference.txt")
+    }
+}

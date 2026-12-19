@@ -8,6 +8,7 @@ from typing import Any, Iterator, Literal, Optional, Sequence, Union, final
 from .njoy import Tape as Tape
 
 __version__: str
+PURE_LIBM: bool
 
 _Path = Union[str, os.PathLike[str]]
 
