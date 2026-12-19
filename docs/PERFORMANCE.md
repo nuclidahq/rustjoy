@@ -289,6 +289,24 @@ the process over these runs.
 * `threads=1` runs the branches one after the other: slower, with the
   lowest peak memory.
 
+**One CPU for each evaluation.** When many evaluations run in parallel,
+one process for each CPU, the NJOY thread of the 0.5 pipeline gets no free
+CPU. The table below shows each process fixed to one CPU (`taskset -c 1`).
+"0.5, sequential" is the 0.5 pipeline with the NJOY step on the main thread.
+Best of 5 runs (3 for U-238, 1 for U-235); the outputs are byte for byte the
+same.
+
+| Evaluation | 0.5, sequential | 0.5, NJOY thread | Recipe, `threads=1` |
+| --- | ---: | ---: | ---: |
+| Ar-37 TENDL-2023 | 1.66 s, 135 MB | 1.67 s, 154 MB | 1.61 s, 102 MB |
+| Ni-63 ENDF/B-VIII.0 | 0.55 s, 97 MB | 0.56 s, 126 MB | 0.53 s, 85 MB |
+| Fe-56 TENDL-2019 | 4.30 s, 219 MB | 4.35 s, 264 MB | 4.13 s, 172 MB |
+| U-238 JENDL-3.3 | 23.37 s, 492 MB | 23.56 s, 550 MB | 23.65 s, 320 MB |
+| U-235 ENDF/B-VIII.0 (37 MB) | 70.45 s, 1063 MB | | 69.10 s, 809 MB |
+
+On one CPU, the recipe is as fast as the 0.5 pipeline (from 4% faster to
+1% slower) and its peak memory is 12–35% lower.
+
 **Many evaluations in one process.** 25 small evaluations of the NJOY2016
 test resources, 4 times, in one process. RSS after each round, in MB:
 
