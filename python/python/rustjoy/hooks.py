@@ -76,7 +76,9 @@ def write_each(folder: Union[str, os.PathLike[str]], format: Optional[str] = Non
     In a recipe, the hook writes each tape at the end of its step and keeps
     no reference to it, so the memory is freed as in a run without the
     hook. The file name has the position and the name of the step; a tuple
-    (the output of a fork) and None are not written."""
+    (the output of a fork) and None are not written. A ``Tape`` (the output
+    of a ``Merger`` of many materials) is written as it is, as an ``.endf``
+    file: ``format`` does not apply to it."""
     return _WriteEach(Path(folder), format)
 
 

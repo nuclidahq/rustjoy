@@ -7,7 +7,7 @@ from __future__ import annotations
 import gc
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import pytest
 
@@ -289,8 +289,32 @@ def test_a_hook_error_stops_the_run(h2: rj.Evaluation) -> None:
 
 
 def test_check_gives_the_warnings_with_the_path(h2: rj.Evaluation) -> None:
-    r = Keep() & (Linear() | Recent())
-    assert r.pipeline().check(h2) == []
+    assert (Keep() & (Linear() | Recent())).pipeline().check(h2) == []
+    r = Linear() & (Keep() | Reconstruct(tolerance=0.05))
+    assert r.check(h2) == [(3, "branch 2 / Reconstruct: the tolerance 0.05 is large; 0.001 is usual")]
+    warned: list[tuple[str, Optional[str]]] = []
+    r.run(h2, hooks=[lambda e: warned.append((e.path, e.warning)) if e.phase == "warning" else None], threads=1)
+    assert warned == [("branch 2 / Reconstruct", "the tolerance 0.05 is large; 0.001 is usual")]
+
+
+def test_two_forks_in_a_chain_have_different_paths() -> None:
+    r = (Linear() & Keep()) | Merger(EVERYTHING) | (Recent() & Keep()) | Merger(EVERYTHING)
+    assert r.paths == ["fork 1 / branch 1 / Linear", "fork 1 / branch 2 / Keep", "Merger #1",
+                       "fork 2 / branch 1 / Recent", "fork 2 / branch 2 / Keep", "Merger #2"]
+
+
+def test_select_after_sixpak_is_an_error_when_built() -> None:
+    with pytest.raises(rj.PipelineError, match="Select takes one tape, but it can get None"):
+        Linear() | Sixpak() | Select(EVERYTHING)
+
+
+def test_the_kinds_and_the_descriptions_of_a_recipe() -> None:
+    assert (Linear() & Keep()).pipeline().input_kind == "Evaluation"
+    assert (Keep() & Activate()).pipeline().input_kind == "Pointwise"
+    assert Merger([]).describe() == "Merger(all)"
+    assert Select(EVERYTHING[:1]).describe() == "Select(1 request)"
+    with pytest.raises(TypeError, match="Step needs a function"):
+        Step()
 
 
 def test_run_all_is_not_for_a_recipe(h2: rj.Evaluation) -> None:

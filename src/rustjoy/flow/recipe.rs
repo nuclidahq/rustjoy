@@ -52,6 +52,7 @@ use crate::tape::Tape;
 use super::data::{AnyData, Evaluation, Groupwise, Pointwise, Processed, Record};
 use super::error::{FlowError, Result};
 use super::format::DataKind;
+use super::header;
 use super::step::{DynStep, Failure, Phase, State};
 
 // ---------------------------------------------------------------------------
@@ -385,8 +386,9 @@ impl Leaf for Keep {
 /// `Merger` takes a tuple of tapes (from a fork); a `None` item is skipped.
 /// `Select` ([`Merger::select`]) takes one tape and keeps the sections of
 /// the requests. The output is pointwise data if it has one material, else
-/// a tape of many materials. It keeps the history and the evaluation of the
-/// first input.
+/// a tape of many materials. It keeps the history of the first `Pointwise`
+/// item (items of other kinds are skipped for this), and its evaluation if
+/// the output has the same material.
 #[derive(Clone, Debug)]
 pub struct Merger {
     /// The settings of MERGER.
@@ -459,6 +461,11 @@ impl Leaf for Merger {
                 "Select takes one tape, but it gets a tuple of {} tapes; use Merger(requests) to merge them",
                 v.len()
             )),
+            (true, Shape::MaybeNone(_)) => Err(
+                "Select takes one tape, but it can get None (Sixpak gives None when there is no MF=6 data); \
+                 use (Keep() & Sixpak()) | Merger(requests), which skips None"
+                    .into(),
+            ),
             (true, s) => self.item_ok(0, s).map(|_| out),
             (false, Shape::Tuple(v)) => {
                 for (i, s) in v.iter().enumerate() {
@@ -501,20 +508,17 @@ impl Leaf for Merger {
             Value::Data(AnyData::Pointwise(p)) => Some(p),
             _ => None,
         });
-        let p = match first {
-            Some(f) => Processed::after(&f.p, out.tape.clone(), rec, Vec::new(), "pointwise"),
-            None => Processed::first(out.tape.clone(), rec, Vec::new(), "pointwise"),
-        };
-        match p {
-            Ok(p) => {
-                let evaluation = first
-                    .and_then(|f| f.evaluation.clone())
-                    .filter(|e| e.material().mat == p.material.mat);
-                Ok(Value::Data(AnyData::Pointwise(Pointwise { p, evaluation })))
-            }
-            // More than one material: a tape value.
-            Err(_) => Ok(Value::Tape(out.tape)),
+        // More than one material: a tape value.
+        if header::materials(&header::blocks(&out.tape)).len() > 1 {
+            return Ok(Value::Tape(out.tape));
         }
+        let p = match first {
+            Some(f) => Processed::after(&f.p, out.tape, rec, Vec::new(), "pointwise"),
+            None => Processed::first(out.tape, rec, Vec::new(), "pointwise"),
+        }
+        .map_err(|e| Failure::Data(format!("{}: {}", self.name(), e)))?;
+        let evaluation = first.and_then(|f| f.evaluation.clone()).filter(|e| e.material().mat == p.material.mat);
+        Ok(Value::Data(AnyData::Pointwise(Pointwise { p, evaluation })))
     }
 }
 
@@ -681,6 +685,9 @@ fn compile(n: Node, prefix: &str, paths: &mut Vec<String>) -> Compiled {
                     *count.entry(l.name().to_string()).or_default() += 1;
                 }
             }
+            // More than one fork in the chain: "fork k / " tells them apart.
+            let forks = v.iter().filter(|c| matches!(c, Node::Fork(_))).count();
+            let mut fork = 0;
             let mut seen: HashMap<String, usize> = HashMap::new();
             let mut out = Vec::new();
             for c in v {
@@ -696,6 +703,10 @@ fn compile(n: Node, prefix: &str, paths: &mut Vec<String>) -> Compiled {
                         };
                         paths.push(path.clone());
                         out.push(Compiled::Leaf { leaf, path, position: paths.len() });
+                    }
+                    c @ Node::Fork(_) if forks > 1 => {
+                        fork += 1;
+                        out.push(compile(c, &format!("{}fork {} / ", prefix, fork), paths));
                     }
                     c => out.push(compile(c, prefix, paths)),
                 }
@@ -950,7 +961,10 @@ impl Run<'_, '_> {
                 if threads >= 2 && n >= 2 {
                     let each = (threads / n).max(1);
                     let run = |c, x| {
-                        let r = self.exec(c, x, each);
+                        // A panic in a branch is an error of the run, and
+                        // it stops the other branches too.
+                        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.exec(c, x, each)))
+                            .unwrap_or_else(|_| Err(FlowError::Data("a branch panicked".into())));
                         if r.is_err() {
                             self.stop.store(true, Ordering::Relaxed);
                         }
@@ -1072,6 +1086,19 @@ mod tests {
             same("C"),
         ]));
         assert_eq!(r.paths(), ["branch 1 / A", "branch 1 / B", "branch 2 / B #1", "branch 2 / B #2", "C"]);
+    }
+
+    #[test]
+    fn two_forks_in_a_chain_have_different_paths() {
+        let r = Recipe::unchecked(Node::chain([
+            Node::fork([same("A"), same("B")]),
+            same("C"),
+            Node::fork([same("A"), same("B")]),
+        ]));
+        assert_eq!(
+            r.paths(),
+            ["fork 1 / branch 1 / A", "fork 1 / branch 2 / B", "C", "fork 2 / branch 1 / A", "fork 2 / branch 2 / B"]
+        );
     }
 
     #[test]

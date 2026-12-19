@@ -29,8 +29,11 @@ The NIS 0.5 pipeline adds MF10/MT5 (the residual production) after its
 last MERGER, from the SIGMA1 tape. In a recipe, the step comes before the
 last `Select`, and it reads the MT5 data of its own input: that input still
 has the MT5 data of SIGMA1 (MF3 and MF6), and the last `Select` then takes
-out MF6. The output is byte for byte the same as the 0.5 pipeline (the
-tests check this on Ar-37 and Ni-63).
+out MF6. The output is byte for byte the same as the 0.5 pipeline. The
+test `python/tests/integration/test_recipe_nis.py` checks this on Ar-37 and
+Ni-63 when `NIS_DIR` is a NIS checkout (for the MT5 function and the group
+bounds), and the NJOY2016 test resources are there. Without them, it
+checks the recipe with no MT5 step, or it skips.
 
 ## From rustjoy 0.3
 

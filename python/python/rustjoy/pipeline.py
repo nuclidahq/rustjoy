@@ -77,6 +77,8 @@ class Step(Generic[I, O]):
         def __new__(cls, *args: Any, **kwargs: Any) -> Any:
             # ``Step(function, name=...)`` makes a Python function a step.
             if cls is Step:
+                if not args and "function" not in kwargs:
+                    raise TypeError("Step needs a function: Step(function, name=...)")
                 return FuncStep(*args, **kwargs)
             return super().__new__(cls)
 
@@ -164,7 +166,7 @@ class Pipeline(Generic[I, O]):
     @property
     def input_kind(self) -> Optional[str]:
         """The kind of data that the pipeline takes (None: any)."""
-        for s in self._steps:
+        for s in self._leaves():
             if s._input is not None:
                 return s._input
             if s._output is not None:
@@ -394,7 +396,7 @@ class Fork(Step[Any, Any]):
 
 
 @dataclasses.dataclass(frozen=True)
-class Keep(Step[T, T]):
+class Keep(Step[Any, Any]):
     """Gives its input on as it is: a reference to the same data, not a
     copy. Use it to keep the input of a fork: ``(Keep() & Sixpak())``."""
 
@@ -437,7 +439,8 @@ class Merger(Step[Any, Pointwise]):
         return (type(self).__name__, settings)
 
     def describe(self) -> str:
-        return f"{type(self).__name__}({len(self.requests)} requests)"
+        n = len(self.requests)
+        return f"{type(self).__name__}({'all' if n == 0 else '1 request' if n == 1 else f'{n} requests'})"
 
 
 @dataclasses.dataclass(frozen=True)

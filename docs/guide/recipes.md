@@ -146,6 +146,8 @@ kept from one run to the next.
 The hooks get an event for each step, also for the steps in the branches.
 `event.path` tells where the step is in the recipe, for example
 `branch 2 / Heating #2`: the second `Heating` step of the second branch.
+When a chain has more than one fork, the path also tells the fork, for
+example `fork 2 / branch 1 / Recent`.
 `event.output` is a read-only view of the output; the data is freed when
 the hook no longer holds it.
 
@@ -178,8 +180,11 @@ target is a path or a step:
 
 ```python
 hot = recipe.replace("branch 2 / Broaden", Broaden(temperatures=[600.0]))
-hot = hot.replace("Sigma1", Sigma1(temperature=600.0))
+hot = hot.replace("branch 1 / Sigma1", Sigma1(temperature=600.0))
 ```
+
+A path is the full path of `recipe.paths`: a step in a branch is
+`branch 1 / Sigma1`, not `Sigma1`.
 
 A target that is not in the recipe, or is there more than one time, is a
 `KeyError`.

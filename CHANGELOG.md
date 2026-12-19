@@ -19,7 +19,8 @@
   * `Pipeline.describe()`, `Pipeline.paths` and
     `Pipeline.replace(target, new)`.
   * The hooks get the steps in the branches. `StepEvent.path` tells where a
-    step is, for example `branch 2 / Heating #2`. The errors give the path
+    step is, for example `branch 2 / Heating #2` (with `fork k / ` first when a
+    chain has more than one fork). The errors give the path
     too.
   * The branches run at the same time in Rust threads, with the GIL
     released (`threads` of 2 or more). `threads=1` runs them one after the
