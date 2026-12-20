@@ -29,6 +29,7 @@ Where to start:
 * {doc}`guide/steps`: the steps and their settings.
 * {doc}`guide/pipelines`: how rustjoy checks a pipeline before it runs.
 * {doc}`guide/recipes`: NJOY and PREPRO steps together, with branches and joins.
+* {doc}`guide/decks`: five NJOY decks next to the same work in Python.
 * {doc}`migration`: from rustjoy 0.6 (recipes), and from the NJOY functions of rustjoy 0.3.
 * {doc}`reference/python`: all the classes and functions.
 
@@ -50,6 +51,7 @@ guide/data
 guide/steps
 guide/pipelines
 guide/recipes
+guide/decks
 guide/hooks
 guide/functions
 guide/errors

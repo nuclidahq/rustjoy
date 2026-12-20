@@ -34,6 +34,10 @@
 * `ranges` and `by_za` for the `Linear`, `Recent` and `Sigma1` steps, with
   the same meaning as in the functions. `ranges=ALL` selects all the
   materials (PREPRO RECENT uses `tolerance_table` only with ranges).
+* Docs: `docs/guide/decks.md` shows five NJOY decks of `examples/` next to
+  the same work in Python. A test (`python/tests/examples/test_docs_decks.py`)
+  runs the code on the page and compares the files with the NJOY2016
+  checksums.
 
 ### Changed
 

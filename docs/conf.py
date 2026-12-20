@@ -32,6 +32,8 @@ python_use_unqualified_type_names = True
 
 html_theme = "sphinx_rtd_theme"
 html_title = f"rustjoy {release}"
+html_static_path = ["_static"]
+html_css_files = ["deck-and-python.css"]
 html_theme_options = {
     "navigation_depth": 3,
     "collapse_navigation": False,
