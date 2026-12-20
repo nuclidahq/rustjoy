@@ -18,9 +18,11 @@ work, so 0.6.0 code needs no change:
 | `Step` (and `Step(function)`) | `Operation` (and `Operation(function)`) |
 | `StepEvent` | `OperationEvent` |
 | `event.step`, `record.step`, `error.step` | `event.operation`, `record.operation`, `error.operation` |
-| `Pipeline.steps` | `Pipeline.operations` |
+| `Pipeline.steps`, `Pipeline(steps=...)` | `Pipeline.operations`, `Pipeline(operations=...)` |
 
 The error messages now start with `operation N (...)`, not `step N (...)`.
+A Python function operation now describes itself as `Operation(name)`, not
+`Step(name)` (in `describe()`, `paths`, the hooks and `record.operation`).
 Code that reads the message text must change; code that reads
 `error.position` and `error.operation` (or `error.step`) needs no change.
 
@@ -31,7 +33,7 @@ Code that reads the message text must change; code that reads
 | `from rustjoy import Reconstruct, ...` and `from rustjoy.prustpro import Linear, ...` | `from rustjoy.operations import *` (both; `from rustjoy import ...` still works) |
 | `prustpro.recent(tape, ..., ranges=[(1, 9999)])` | `Recent(..., ranges=ALL)` (the operations now have `ranges` and `by_za`) |
 | NJOY in a thread, PREPRO in another, then join | `(prepro & njoy) \| Merger(requests)` with `threads=2` or more |
-| `merger([a, b], requests=r)` | `(a_steps & b_steps) \| Merger(r)` |
+| `merger([a, b], requests=r)` | `(a & b) \| Merger(r)` |
 | `merger([t], requests=r)` | `Select(r)` |
 | `linearize_mf9(t)`, then a test for `None` | `(Keep() & Sixpak()) \| Merger(r)` (a `Merger` skips `None`) |
 | A Python function between two runs | `Operation(function)` in the recipe |

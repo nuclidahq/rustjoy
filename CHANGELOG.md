@@ -52,10 +52,12 @@
   | `Step` | `Operation` |
   | `StepEvent` | `OperationEvent` |
   | `event.step`, `record.step`, `error.step` | `.operation` |
-  | `Pipeline.steps` | `Pipeline.operations` |
+  | `Pipeline.steps`, `Pipeline(steps=...)` | `Pipeline.operations`, `Pipeline(operations=...)` |
 
   The error messages now start with `operation N (...)` (was `step N (...)`),
-  also in the Rust crate. The Rust names (`flow::Step`, `StepEvent`, ...) do
+  also in the Rust crate. A Python function operation now describes itself
+  as `Operation(name)` (was `Step(name)`), in `describe()`, `paths`, the
+  hooks and `record.operation`. The Rust names (`flow::Step`, `StepEvent`, ...) do
   not change.
 * Rust: `flow::Linear`, `flow::Recent` and `flow::Sigma1` have the new
   public fields `ranges` and `by_za`. Code that gives all the fields of

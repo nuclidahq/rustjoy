@@ -426,6 +426,10 @@ def test_the_old_names_of_0_6_0_still_work(h2: rj.Evaluation) -> None:
     assert f.describe() == "Operation(same)"
     p = Linear() | Recent()
     assert p.steps == p.operations
+    assert rj.Pipeline(steps=[Linear(), Recent()]).operations == p.operations
+    assert rj.Pipeline(operations=[Linear(), Recent()]).operations == p.operations
+    with pytest.raises(TypeError, match="not both"):
+        rj.Pipeline([Linear()], steps=[Recent()])
     events: list[tuple[str, str]] = []
     out = p.run(h2, hooks=[lambda e: events.append((e.step, e.operation))])
     assert all(a == b for a, b in events)

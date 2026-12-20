@@ -126,9 +126,19 @@ class Pipeline(Generic[I, O]):
     """Operations that run one after the other. A pipeline does not change: ``|``
     gives a new one. It can run many times, also in many threads."""
 
-    def __init__(self, steps: Sequence[Operation[Any, Any]] = ()) -> None:
+    def __init__(
+        self,
+        operations: Sequence[Operation[Any, Any]] = (),
+        *,
+        steps: Optional[Sequence[Operation[Any, Any]]] = None,
+    ) -> None:
+        # ``steps`` is the old name of ``operations`` (rustjoy 0.6.0).
+        if steps is not None:
+            if operations:
+                raise TypeError("give operations or steps (the old name), not both")
+            operations = steps
         self._steps: tuple[Operation[Any, Any], ...] = ()
-        for s in steps:
+        for s in operations:
             self._add(s)
 
     def _add(self, step: Operation[Any, Any]) -> None:

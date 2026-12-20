@@ -264,8 +264,8 @@ to operations that must stay as they are:
 The NIS processing of one evaluation, as one recipe
 ([recipes guide](guide/recipes.md)), against the same processing with the functions of 0.6.0: the PREPRO
 functions one by one on the main thread, with the NJOY pipeline in a
-parallel Python thread (`threads=1`), then the MERGER calls, the MT5 step
-and the PREPRO group steps. The outputs are byte for byte the same.
+parallel Python thread (`threads=1`), then the MERGER calls, the MT5 operation
+and the PREPRO group operations. The outputs are byte for byte the same.
 
 One Linux machine with 4 virtual CPUs. Wall-clock seconds, the best of 5
 runs (3 for U-238 and 1 for U-235) in one process. Peak RSS is the peak of
@@ -282,7 +282,7 @@ the process over these runs.
 * `threads=2` is the same work as the 0.6.0 pipeline: two branches, one
   thread for each. It is as fast, and its peak memory is lower, because the
   recipe reads the evaluation one time for the two branches and frees each
-  tape when no later step needs it.
+  tape when no later operation needs it.
 * With `threads=4`, each branch gets two threads for its modules. The
   modules then use more memory. The 0.6.0 pipeline with two NJOY threads
   gives 17.9 s and 593 MB on U-238.
@@ -292,7 +292,7 @@ the process over these runs.
 **One CPU for each evaluation.** When many evaluations run in parallel,
 one process for each CPU, the NJOY thread of the 0.6.0 pipeline gets no free
 CPU. The table below shows each process fixed to one CPU (`taskset -c 1`).
-"0.6.0, sequential" is the 0.6.0 pipeline with the NJOY step on the main thread.
+"0.6.0, sequential" is the 0.6.0 pipeline with the NJOY operation on the main thread.
 Best of 5 runs (3 for U-238, 1 for U-235); the outputs are byte for byte the
 same.
 
@@ -325,7 +325,7 @@ rounds of 3 evaluations). Now the last branch runs on the thread that calls
 
 Two changes made the recipes as fast as the functions:
 
-* A step reads the header of its output tape (the MAT, the temperatures).
+* An operation reads the header of its output tape (the MAT, the temperatures).
   It read the six numbers of each record, but it needs them only for
   MF1/MT451. Now it reads them only there: a `Select` of a 77 000-record
   tape takes 0.032 s, not 0.057 s (the MERGER itself takes 0.027 s).
