@@ -8,8 +8,8 @@
 
 The data types are ``Evaluation`` (one material of an ENDF file),
 ``Library`` (many), ``Pointwise`` (PENDF), ``Groupwise`` (GENDF) and
-``Product`` (DTF tables, a POWR library, a RESXS file). The steps are in
-``rustjoy.steps``; the hooks in ``rustjoy.hooks``. The NJOY functions of
+``Product`` (DTF tables, a POWR library, a RESXS file). The operations are in
+``rustjoy.operations``; the hooks in ``rustjoy.hooks``. The NJOY functions of
 rustjoy 0.3 are in ``rustjoy.njoy``.
 """
 
@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import Optional, Sequence
 
 from . import hooks, njoy, prustpro
-from ._core import Evaluation, Groupwise, Library, Pointwise, Product, Record, StepEvent
+from ._core import Evaluation, Groupwise, Library, OperationEvent, Pointwise, Product, Record
 from ._core import __version__ as __version__
 from ._core import PURE_LIBM as PURE_LIBM
 from ._core import formats as formats
@@ -33,8 +33,8 @@ from .errors import (
     PreproError,
     SettingError,
 )
-from .pipeline import Hook, Pipeline, Step, Tap, _plain
-from .steps import (
+from .pipeline import Hook, Operation, Pipeline, Step, Tap, _plain
+from .operations import (
     Broaden as Broaden,
     ClawLayout as ClawLayout,
     CpmLibrary as CpmLibrary,
@@ -58,8 +58,11 @@ from .steps import (
     Unresolved as Unresolved,
     WeightName as WeightName,
 )
-from .steps import _NJOY_ALL as _steps_all
+from .operations import _NJOY_ALL as _steps_all
 from . import _core
+
+StepEvent = OperationEvent
+"""The old name of ``OperationEvent`` (rustjoy 0.6.0)."""
 
 __all__ = [
     "Evaluation",
@@ -68,7 +71,9 @@ __all__ = [
     "Groupwise",
     "Product",
     "Record",
+    "OperationEvent",
     "StepEvent",
+    "Operation",
     "Step",
     "Pipeline",
     "Tap",
@@ -100,7 +105,7 @@ __all__ = [
 
 
 def names() -> dict[str, list[str]]:
-    """The names that steps take: "neutron_groups", "photon_groups",
+    """The names that operations take: "neutron_groups", "photon_groups",
     "kerma" and "weights"."""
     return _core.names()
 

@@ -23,22 +23,24 @@ __all__ = [
 class FlowError(Exception):
     """An error of rustjoy.
 
-    ``position`` (1 is the first step) and ``step`` tell where a run stopped
-    (None if the error is not in a run); ``detail`` is the message without
-    the step.
+    ``position`` (1 is the first operation) and ``operation`` tell where a
+    run stopped (None if the error is not in a run); ``detail`` is the
+    message without the operation. ``step`` is the old name of
+    ``operation``.
     """
 
     position: Optional[int] = None
+    operation: Optional[str] = None
     step: Optional[str] = None
     detail: Optional[str] = None
 
 
 class SettingError(FlowError, ValueError):
-    """A setting of a step has a bad value."""
+    """A setting of an operation has a bad value."""
 
 
 class PipelineError(FlowError):
-    """The steps are in an order that does not work, or a step does not fit
+    """The operations are in an order that does not work, or an operation does not fit
     the data that it gets. Found before any module runs."""
 
 

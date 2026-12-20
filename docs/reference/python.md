@@ -28,10 +28,10 @@
 .. autofunction:: rustjoy.formats
 ```
 
-## Steps
+## Operations
 
 ```{eval-rst}
-.. automodule:: rustjoy.steps
+.. automodule:: rustjoy.operations
    :no-members:
 
 .. autoclass:: rustjoy.Reconstruct
@@ -59,41 +59,41 @@
 ## Pipelines
 
 ```{eval-rst}
-.. autoclass:: rustjoy.Step
+.. autoclass:: rustjoy.Operation
    :members: run, check, describe, replace, pipeline
 
 .. autoclass:: rustjoy.Pipeline
-   :members: run, run_all, check, describe, replace, paths, steps, input_kind, output_kind
+   :members: run, run_all, check, describe, replace, paths, operations, input_kind, output_kind
 
 .. autoclass:: rustjoy.Tap
 ```
 
-## PREPRO steps and recipe steps
+## PREPRO operations and recipe operations
 
 See {doc}`../guide/recipes`.
 
 ```{eval-rst}
-.. autoclass:: rustjoy.steps.Linear
-.. autoclass:: rustjoy.steps.Recent
-.. autoclass:: rustjoy.steps.Sigma1
-.. autoclass:: rustjoy.steps.Activate
-.. autoclass:: rustjoy.steps.Fixup
-.. autoclass:: rustjoy.steps.Dictin
-.. autoclass:: rustjoy.steps.Groupie
-.. autodata:: rustjoy.steps.ALL
+.. autoclass:: rustjoy.operations.Linear
+.. autoclass:: rustjoy.operations.Recent
+.. autoclass:: rustjoy.operations.Sigma1
+.. autoclass:: rustjoy.operations.Activate
+.. autoclass:: rustjoy.operations.Fixup
+.. autoclass:: rustjoy.operations.Dictin
+.. autoclass:: rustjoy.operations.Groupie
+.. autodata:: rustjoy.operations.ALL
    :annotation:
-.. autoclass:: rustjoy.steps.Keep
-.. autoclass:: rustjoy.steps.Merger
-.. autoclass:: rustjoy.steps.Select
-.. autoclass:: rustjoy.steps.Sixpak
-.. autoclass:: rustjoy.steps.Fork
-.. autoclass:: rustjoy.pipeline.FuncStep
+.. autoclass:: rustjoy.operations.Keep
+.. autoclass:: rustjoy.operations.Merger
+.. autoclass:: rustjoy.operations.Select
+.. autoclass:: rustjoy.operations.Sixpak
+.. autoclass:: rustjoy.operations.Fork
+.. autoclass:: rustjoy.pipeline.FuncOperation
 ```
 
 ## Hooks
 
 ```{eval-rst}
-.. autoclass:: rustjoy.StepEvent
+.. autoclass:: rustjoy.OperationEvent
    :members:
 
 .. automodule:: rustjoy.hooks

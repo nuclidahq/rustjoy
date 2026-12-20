@@ -59,13 +59,23 @@ pub(crate) fn flow_error(py: Python<'_>, e: FlowError) -> PyErr {
     let text = e.to_string();
     match e {
         FlowError::Setting { step, message } => {
-            py_error(py, "SettingError", text, &[("step", obj(py, step)), ("detail", obj(py, message))])
+            py_error(
+                py,
+                "SettingError",
+                text,
+                &[("step", obj(py, step.clone())), ("operation", obj(py, step)), ("detail", obj(py, message))],
+            )
         }
         FlowError::Pipeline { position, step, message } => py_error(
             py,
             "PipelineError",
             text,
-            &[("position", obj(py, position)), ("step", obj(py, step)), ("detail", obj(py, message))],
+            &[
+                ("position", obj(py, position)),
+                ("step", obj(py, step.clone())),
+                ("operation", obj(py, step)),
+                ("detail", obj(py, message)),
+            ],
         ),
         FlowError::Format(m) => py_error(py, "FormatError", text, &[("detail", obj(py, m))]),
         FlowError::Data(m) => py_error(py, "DataError", text, &[("detail", obj(py, m))]),
@@ -78,7 +88,12 @@ pub(crate) fn flow_error(py: Python<'_>, e: FlowError) -> PyErr {
                 py,
                 "HookError",
                 text,
-                &[("position", obj(py, position)), ("step", obj(py, step)), ("detail", obj(py, error.to_string()))],
+                &[
+                    ("position", obj(py, position)),
+                    ("step", obj(py, step.clone())),
+                    ("operation", obj(py, step)),
+                    ("detail", obj(py, error.to_string())),
+                ],
             ),
         },
     }
@@ -97,13 +112,18 @@ impl<T> OrPy<T> for flow::Result<T> {
 // ---------------------------------------------------------------------------
 // Data types
 
-/// What one step did.
+/// What one operation did.
 #[pyclass(module = "rustjoy", frozen, name = "Record")]
 pub(crate) struct PyRecord(Arc<flow::Record>);
 
 #[pymethods]
 impl PyRecord {
-    /// The step, for example "Broaden(293.6 K)".
+    /// The operation, for example "Broaden(293.6 K)".
+    #[getter]
+    fn operation(&self) -> &str {
+        &self.0.step
+    }
+    /// The old name of `operation` (rustjoy 0.6.0).
     #[getter]
     fn step(&self) -> &str {
         &self.0.step
@@ -506,10 +526,10 @@ pub(crate) fn from_py(d: &Bound<'_, PyAny>) -> PyResult<AnyData> {
         return Ok(p.get().0.clone().into_any());
     }
     if d.cast::<PyLibrary>().is_ok() {
-        return Err(PyTypeError::new_err("a step takes one material: choose one, for example library[\"U235\"]"));
+        return Err(PyTypeError::new_err("an operation takes one material: choose one, for example library[\"U235\"]"));
     }
     Err(PyTypeError::new_err(format!(
-        "a step takes an Evaluation, Pointwise, Groupwise or Product, not {}",
+        "an operation takes an Evaluation, Pointwise, Groupwise or Product, not {}",
         d.get_type().name()?
     )))
 }
@@ -1091,7 +1111,7 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
                 temperature: s.get("temperature", d.temperature)?,
             })
         }
-        n => return Err(setting_error(n, format!("no step {:?}", n))),
+        n => return Err(setting_error(n, format!("no operation {:?}", n))),
     };
     s.done()?;
     Ok(step)
@@ -1274,7 +1294,7 @@ pub(crate) fn default_settings(py: Python<'_>, name: &str) -> PyResult<Py<PyDict
             d.set_item("structure_factor", s.structure_factor)?;
             d.set_item("coherent_fraction", s.coherent_fraction)?;
         }
-        n => return Err(setting_error(n, format!("no step {:?}", n))),
+        n => return Err(setting_error(n, format!("no operation {:?}", n))),
     }
     Ok(d.unbind())
 }
@@ -1334,18 +1354,18 @@ impl DynStep for PyTap {
 }
 
 /// One event of a run, for a hook.
-#[pyclass(module = "rustjoy", frozen, name = "StepEvent")]
+#[pyclass(module = "rustjoy", frozen, name = "OperationEvent")]
 pub(crate) struct PyStepEvent {
-    /// The position of the step (1 is the first).
+    /// The position of the operation (1 is the first).
     #[pyo3(get)]
     pub(crate) position: usize,
-    /// The number of steps.
+    /// The number of operations.
     #[pyo3(get)]
     pub(crate) total: usize,
-    /// The step, for example "Broaden(293.6 K)".
+    /// The operation, for example "Broaden(293.6 K)".
     #[pyo3(get)]
     pub(crate) step: String,
-    /// The name of the step class, for example "Broaden".
+    /// The name of the operation class, for example "Broaden".
     #[pyo3(get)]
     pub(crate) name: String,
     /// "start", "end" or "warning".
@@ -1354,20 +1374,20 @@ pub(crate) struct PyStepEvent {
     /// The text of a warning (None for the other phases).
     #[pyo3(get)]
     pub(crate) warning: Option<String>,
-    /// The input of the step (for a warning: the input of the run).
+    /// The input of the operation (for a warning: the input of the run).
     #[pyo3(get)]
     pub(crate) input: Py<PyAny>,
-    /// The output of the step (only at the end of a step).
+    /// The output of the operation (only at the end of an operation).
     #[pyo3(get)]
     pub(crate) output: Option<Py<PyAny>>,
-    /// The time the step took, in seconds (0 before the end).
+    /// The time the operation took, in seconds (0 before the end).
     #[pyo3(get)]
     pub(crate) seconds: f64,
-    /// The NJOY listing of the step (only at the end of a step).
+    /// The NJOY listing of the operation (only at the end of an operation).
     #[pyo3(get)]
     pub(crate) log: String,
-    /// Where the step is in a recipe, for example "branch 2 / Heating #2"
-    /// (in a pipeline without branches: the name of the step).
+    /// Where the operation is in a recipe, for example "branch 2 / Heating #2"
+    /// (in a pipeline without branches: the name of the operation).
     #[pyo3(get)]
     pub(crate) path: String,
 }
@@ -1375,7 +1395,12 @@ pub(crate) struct PyStepEvent {
 #[pymethods]
 impl PyStepEvent {
     fn __repr__(&self) -> String {
-        format!("<StepEvent {} [{}/{}] {}>", self.phase, self.position, self.total, self.step)
+        format!("<OperationEvent {} [{}/{}] {}>", self.phase, self.position, self.total, self.step)
+    }
+    /// The operation, for example "Broaden(293.6 K)" (`step` is the old name).
+    #[getter]
+    fn operation(&self) -> &str {
+        &self.step
     }
 }
 
@@ -1771,6 +1796,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyProduct>()?;
     m.add_class::<PyRecord>()?;
     m.add_class::<PyStepEvent>()?;
+    m.add("StepEvent", m.getattr("OperationEvent")?)?;
     m.add_function(wrap_pyfunction!(default_settings, m)?)?;
     m.add_function(wrap_pyfunction!(check_settings, m)?)?;
     m.add_function(wrap_pyfunction!(check_steps, m)?)?;

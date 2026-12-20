@@ -47,9 +47,9 @@ rustjoy keeps the results and changes the rest:
   cases, with safe multithreading that never changes a single output byte.
 * 📦 **Easy to install.** `pip install rustjoy` gives ready-made wheels for
   Linux, macOS and Windows. You do not need a Fortran compiler.
-* 🐍 **A library, not only a program.** Join steps with `|` in Python or
+* 🐍 **A library, not only a program.** Join operations with `|` in Python or
   Rust: data in, data out, no files, no input decks, no MAT numbers. The
-  order of the steps is checked before a module runs. Modules run without
+  order of the operations is checked before a module runs. Modules run without
   the Python GIL, so you can run many at the same time.
 * 🛡️ **Safer.** The comparison with NJOY2016 found places where the
   Fortran reads memory that is not set or writes past an array. In rustjoy,
@@ -76,14 +76,14 @@ pendf = sn119 | Reconstruct() | Broaden(temperatures=[293.6]) | Heating(kerma=["
 pendf.to_file("sn119.pendf")
 
 # A pipeline is a value: check it first, then run it.
-steps = Reconstruct(tolerance=0.001) | Broaden(temperatures=[293.6]) | GroupAverage(groups="vitamin-j-175")
-print(steps.check(sn119))   # the warnings; no module runs
-gendf = steps(sn119)
+pipeline = Reconstruct(tolerance=0.001) | Broaden(temperatures=[293.6]) | GroupAverage(groups="vitamin-j-175")
+print(pipeline.check(sn119))   # the warnings; no module runs
+gendf = pipeline(sn119)
 ```
 
-Each step is one NJOY module, with names that tell what it does:
+Each operation is one NJOY module, with names that tell what it does:
 
-| Step | NJOY | Input | Output |
+| Operation | NJOY | Input | Output |
 | --- | --- | --- | --- |
 | `Reconstruct` | RECONR | Evaluation | Pointwise |
 | `Broaden` | BROADR | Pointwise | Pointwise |
@@ -99,21 +99,21 @@ Each step is one NJOY module, with names that tell what it does:
 
 `mix` (MIXR), `resxs` (RESXSR) and `scattering_law` (LEAPR) are functions,
 because they take more than one input, or none. A bad setting is a
-`SettingError` when you make the step; a step in the wrong order is a
+`SettingError` when you make the operation; an operation in the wrong order is a
 `PipelineError` before the first module runs; an error in a module raises
-`NjoyError`, with the step, the listing and the terminal output. Hooks
+`NjoyError`, with the operation, the listing and the terminal output. Hooks
 (`hooks.progress`, `hooks.log`, `hooks.write_each`) and `Tap` let you see
-the data between steps.
+the data between operations.
 
 #### Recipes: NJOY and PREPRO together
 
 `&` makes a fork (the branches run at the same time, in Rust threads) and
 `Merger` joins the branches. A full processing chain is one expression,
-and the data stays in Rust from the first step to the last:
+and the data stays in Rust from the first operation to the last:
 
 ```python
 from rustjoy import Evaluation, hooks
-from rustjoy.steps import *
+from rustjoy.operations import *
 
 pointwise = (Linear(tolerance=1e-4)
              | Recent(tolerance_table=TOLERANCES, ranges=ALL)
@@ -124,7 +124,7 @@ heating = (Reconstruct(tolerance=0.001) | Broaden(temperatures=[293.6]) | Unreso
            | Heating(kerma=["photon", "kinematic", "damage"], local_photons=True)
            | GasProduction() | Select(MERGE_NJOY))
 recipe = (((pointwise | activated) & heating)
-          | Merger(MERGE_BOTH) | Select(MERGE_SELECT) | Step(add_mt5) | Select(MERGE_FINAL)
+          | Merger(MERGE_BOTH) | Select(MERGE_SELECT) | Operation(add_mt5) | Select(MERGE_FINAL)
           | Fixup(reconstruct_mode=1) | Dictin() | Groupie(group_bounds=bounds))
 
 print(recipe.describe())        # the tree, with the branches
@@ -134,8 +134,8 @@ product = recipe.run(evaluation, hooks=[hooks.progress()], threads=4)
 
 `Keep()` gives its input on (a reference, not a copy), `Select` is a
 `Merger` of one tape, `Sixpak` gives `None` when there is no MF=6 data (a
-`Merger` skips it), and `Step(function)` puts a Python function in the
-recipe. Mistakes, such as a tuple into a step that takes one tape, are
+`Merger` skips it), and `Operation(function)` puts a Python function in the
+recipe. Mistakes, such as a tuple into an operation that takes one tape, are
 errors when you make the recipe. See the
 [recipes guide](docs/guide/recipes.md).
 
@@ -187,8 +187,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-The steps are the same as in Python. A step that cannot take the data of
-the step before it (for example a `DtfTables` step just after
+The operations are the same as in Python. An operation that cannot take the data of
+the operation before it (for example a `DtfTables` operation just after
 `Reconstruct`) does not compile. The NJOY functions of 0.3 are in `rustjoy::api`.
 
 ### Build from source
@@ -377,13 +377,13 @@ The library has its own tests, in three groups:
   python -m pytest python/tests/unit
   ```
 
-* **Integration tests** run the steps on real ENDF files
+* **Integration tests** run the operations on real ENDF files
   (`tests/flow.rs` and `python/tests/integration/`).
 * **Example tests**: `python/tests/examples/` has one Python file for
   each of the 16 decks (`test_NAME.py` for `examples/NAME/input`). Each
-  file does the work of its deck with the Python steps and compares the
+  file does the work of its deck with the Python operations and compares the
   files with the same NJOY2016 checksums. The docs page "Validation of the
-  examples" tells where a step is not byte for byte the same as an NJOY
+  examples" tells where an operation is not byte for byte the same as an NJOY
   deck, and why.
 
   ```bash

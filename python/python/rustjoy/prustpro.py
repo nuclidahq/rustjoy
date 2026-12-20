@@ -1,6 +1,6 @@
-"""PREPRO 2026-1 (prustpro) pipeline steps and tape functions.
+"""PREPRO 2026-1 (prustpro) pipeline operations and tape functions.
 
-Import separately from NJOY so it is always explicit which steps come from
+Import separately from NJOY so it is always explicit which operations come from
 PREPRO and which come from NJOY::
 
     import rustjoy as rj
@@ -50,11 +50,11 @@ from ._core import (
     prepro_virgin as virgin,
 )
 from .errors import PreproError
-from .pipeline import Step, _Spec, _plain
+from .pipeline import Operation, _Spec, _plain
 
 __all__ = [
     "ALL",
-    # Pipeable flow steps (composable with rustjoy NJOY steps via |)
+    # Pipeable flow operations (composable with rustjoy NJOY operations via |)
     "Endf2c",
     "Linear",
     "Recent",
@@ -95,11 +95,11 @@ __all__ = [
 
 
 # ---------------------------------------------------------------------------
-# Pipeable PREPRO steps (composable with NJOY steps via |)
+# Pipeable PREPRO operations (composable with NJOY operations via |)
 
 
 @dataclass(frozen=True, kw_only=True)
-class Endf2c(Step[Evaluation, Evaluation]):
+class Endf2c(Operation[Evaluation, Evaluation]):
     """Convert ENDF data to standard FORTRAN/C/C++ number format (ENDF2C)."""
 
     _input: ClassVar[Optional[str]] = "Evaluation"
@@ -125,13 +125,13 @@ ranges=ALL)`` with a tolerance table."""
 
 
 class _Ranges:
-    """Gives ``ranges=ALL`` its value for the step."""
+    """Gives ``ranges=ALL`` its value for the operation."""
 
     _all_mat: ClassVar[list[tuple[int, ...]]] = [(1, 9999)]
     _all_za: ClassVar[list[tuple[int, ...]]] = [(1, 999999)]
 
     def _spec(self) -> _Spec:
-        name, settings = Step._spec(self)  # type: ignore[arg-type]
+        name, settings = Operation._spec(self)  # type: ignore[arg-type]
         if isinstance(getattr(self, "ranges"), _All):
             settings["ranges"] = list(self._all_za if getattr(self, "by_za") else self._all_mat)
         else:
@@ -140,7 +140,7 @@ class _Ranges:
 
 
 @dataclass(frozen=True, kw_only=True)
-class Linear(_Ranges, Step[Evaluation, Pointwise]):
+class Linear(_Ranges, Operation[Evaluation, Pointwise]):
     """Linearize ENDF/B cross sections to within an allowable tolerance (LINEAR)."""
 
     _input: ClassVar[Optional[str]] = "Evaluation"
@@ -160,7 +160,7 @@ class Linear(_Ranges, Step[Evaluation, Pointwise]):
 
 
 @dataclass(frozen=True, kw_only=True)
-class Recent(_Ranges, Step[Pointwise, Pointwise]):
+class Recent(_Ranges, Operation[Pointwise, Pointwise]):
     """Reconstruct resonance cross sections from MF=2 and add to MF=3 (RECENT)."""
 
     _input: ClassVar[Optional[str]] = "Pointwise"
@@ -180,7 +180,7 @@ class Recent(_Ranges, Step[Pointwise, Pointwise]):
 
 
 @dataclass(frozen=True, kw_only=True)
-class Sigma1(_Ranges, Step[Pointwise, Pointwise]):
+class Sigma1(_Ranges, Operation[Pointwise, Pointwise]):
     """Doppler broaden tabulated MF=3 cross sections (SIGMA1)."""
 
     _input: ClassVar[Optional[str]] = "Pointwise"
@@ -199,7 +199,7 @@ class Sigma1(_Ranges, Step[Pointwise, Pointwise]):
 
 
 @dataclass(frozen=True, kw_only=True)
-class Activate(Step[Pointwise, Pointwise]):
+class Activate(Operation[Pointwise, Pointwise]):
     """Create MF=10 activation cross sections from MF=3 and MF=9 (ACTIVATE)."""
 
     _input: ClassVar[Optional[str]] = "Pointwise"
@@ -207,7 +207,7 @@ class Activate(Step[Pointwise, Pointwise]):
 
 
 @dataclass(frozen=True, kw_only=True)
-class Dictin(Step[Pointwise, Pointwise]):
+class Dictin(Operation[Pointwise, Pointwise]):
     """Rebuild the MF=1/MT=451 section dictionary (DICTIN)."""
 
     _input: ClassVar[Optional[str]] = "Pointwise"
@@ -215,7 +215,7 @@ class Dictin(Step[Pointwise, Pointwise]):
 
 
 @dataclass(frozen=True, kw_only=True)
-class Legend(Step[Pointwise, Pointwise]):
+class Legend(Operation[Pointwise, Pointwise]):
     """Linearize MF=4 angular distributions (LEGEND)."""
 
     _input: ClassVar[Optional[str]] = "Pointwise"
@@ -230,7 +230,7 @@ class Legend(Step[Pointwise, Pointwise]):
 
 
 @dataclass(frozen=True, kw_only=True)
-class Fixup(Step[Pointwise, Pointwise]):
+class Fixup(Operation[Pointwise, Pointwise]):
     """Test and correct ENDF/B data (FIXUP).
 
     Maps all 14 FIXUP flags (``imops[1..=14]``): flag 1 (ZA/AWR) is always ``1``
@@ -256,7 +256,7 @@ class Fixup(Step[Pointwise, Pointwise]):
 
 
 @dataclass(frozen=True, kw_only=True)
-class Spectra(Step[Pointwise, Pointwise]):
+class Spectra(Operation[Pointwise, Pointwise]):
     """Linearize MF=5 and MF=15 energy spectra to tabulated LF=1 (SPECTRA)."""
 
     _input: ClassVar[Optional[str]] = "Pointwise"
@@ -269,7 +269,7 @@ class Spectra(Step[Pointwise, Pointwise]):
 
 
 @dataclass(frozen=True)
-class Select(Step[Pointwise, Pointwise]):
+class Select(Operation[Pointwise, Pointwise]):
     """Select MAT/MF/MT (or ZA/MF/MT) section ranges from a ``Pointwise`` tape (MERGER).
 
     ``requests`` are 1 to 100 ``(mat1, mf1, mt1, mat2, mf2, mt2)`` ranges
@@ -292,7 +292,7 @@ class Select(Step[Pointwise, Pointwise]):
 
 
 @dataclass(frozen=True, kw_only=True)
-class Groupie(Step[Pointwise, Product]):
+class Groupie(Operation[Pointwise, Product]):
     """Multi-group averages, self-shielded cross sections and multi-band parameters (GROUPIE)."""
 
     _input: ClassVar[Optional[str]] = "Pointwise"
@@ -312,7 +312,7 @@ class Groupie(Step[Pointwise, Product]):
 
 
 @dataclass(frozen=True, kw_only=True)
-class Virgin(Step[Pointwise, Product]):
+class Virgin(Operation[Pointwise, Product]):
     """Uncollided (virgin) flux and reaction rates through layers of material (VIRGIN)."""
 
     _input: ClassVar[Optional[str]] = "Pointwise"

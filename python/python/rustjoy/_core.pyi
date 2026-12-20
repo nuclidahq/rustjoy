@@ -40,15 +40,15 @@ class _Processed(_Material):
         """In K."""
     @property
     def log(self) -> str:
-        """The listings of the steps that made the data."""
+        """The listings of the operations that made the data."""
     @property
     def terminal(self) -> str: ...
     @property
     def history(self) -> list[Record]:
-        """The steps that made the data, the first first."""
+        """The operations that made the data, the first first."""
     @property
     def plots(self) -> list[tuple[str, Tape]]:
-        """The plot tapes of the steps, in order: (name, tape), for example
+        """The plot tapes of the operations, in order: (name, tape), for example
         ("heating", tape)."""
     def plot(self, name: str) -> Optional[Tape]:
         """The last plot tape with this name (None if there is none)."""
@@ -153,11 +153,14 @@ class Product:
 
 @final
 class Record:
-    """One step that made the data."""
+    """One operation that made the data."""
 
     @property
+    def operation(self) -> str:
+        """The operation, for example "Broaden(293.6 K)"."""
+    @property
     def step(self) -> str:
-        """The step, for example "Broaden(293.6 K)"."""
+        """The old name of ``operation``."""
     @property
     def listing(self) -> str: ...
     @property
@@ -166,23 +169,27 @@ class Record:
 Data = Union[Evaluation, Library, Pointwise, Groupwise, Product]
 
 @final
-class StepEvent:
-    """What a hook gets: a step starts or ends, or a check gives a warning."""
+class OperationEvent:
+    """What a hook gets: an operation starts or ends, or a check gives a warning."""
 
     @property
     def position(self) -> int:
-        """The position of the step (1 is the first)."""
+        """The position of the operation (1 is the first)."""
     @property
     def total(self) -> int: ...
     @property
-    def step(self) -> str: ...
+    def operation(self) -> str:
+        """The operation, for example "Broaden(293.6 K)"."""
+    @property
+    def step(self) -> str:
+        """The old name of ``operation``."""
     @property
     def name(self) -> str:
-        """The step class, for example "Broaden"."""
+        """The operation class, for example "Broaden"."""
     @property
     def path(self) -> str:
-        """Where the step is in a recipe, for example "branch 2 / Heating #2"
-        (the step name in a plain pipeline)."""
+        """Where the operation is in a recipe, for example "branch 2 / Heating #2"
+        (the operation name in a plain pipeline)."""
     @property
     def phase(self) -> Literal["start", "end", "warning"]: ...
     @property
@@ -191,7 +198,7 @@ class StepEvent:
     def input(self) -> Optional[Data]: ...
     @property
     def output(self) -> Optional[Data]:
-        """The output of the step (only at "end")."""
+        """The output of the operation (only at "end")."""
     @property
     def seconds(self) -> Optional[float]: ...
     @property

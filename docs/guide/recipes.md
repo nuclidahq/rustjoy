@@ -1,20 +1,20 @@
 # Recipes: branches and joins
 
-A recipe is a pipeline with branches. With a recipe, the NJOY steps and the
-PREPRO steps work together, and a full processing chain is one Python
-expression. The data stays in Rust from the first step to the last, and
+A recipe is a pipeline with branches. With a recipe, the NJOY operations and the
+PREPRO operations work together, and a full processing chain is one Python
+expression. The data stays in Rust from the first operation to the last, and
 the branches run at the same time.
 
-All the steps are in one namespace:
+All the operations are in one namespace:
 
 ```python
-from rustjoy.steps import *
+from rustjoy.operations import *
 ```
 
-This gives the NJOY steps (`Reconstruct`, `Broaden`, ...), the PREPRO steps
+This gives the NJOY operations (`Reconstruct`, `Broaden`, ...), the PREPRO operations
 (`Linear`, `Recent`, `Sigma1`, `Activate`, `Fixup`, `Dictin`, `Groupie`, ...),
-`ALL`, and the recipe steps of this page: `Keep`, `Merger`, `Select`,
-`Sixpak`, `Fork` and `Step`.
+`ALL`, and the recipe operations of this page: `Keep`, `Merger`, `Select`,
+`Sixpak`, `Fork` and `Operation`.
 
 ## The operators
 
@@ -26,30 +26,30 @@ This gives the NJOY steps (`Reconstruct`, `Broaden`, ...), the PREPRO steps
 | `data \| recipe` | Run the recipe on `data` |
 
 Python applies `&` before `|`. Thus `a | b & c` is `a | (b & c)`. Put each
-branch that has more than one step in brackets:
+branch that has more than one operation in brackets:
 
 ```python
 fork = (Linear() | Recent()) & (Reconstruct() | Broaden(temperatures=[293.6]))
 ```
 
-A step after a fork gets the tuple. Only a `Merger` or a `Step(function)`
-can take a tuple. A step that takes one tape and gets a tuple is an error
+An operation after a fork gets the tuple. Only a `Merger` or an `Operation(function)`
+can take a tuple. An operation that takes one tape and gets a tuple is an error
 when you make the recipe, not when it runs:
 
 ```text
-PipelineError: step 3 (Activate): Activate takes one tape, but it gets a
+PipelineError: operation 3 (Activate): Activate takes one tape, but it gets a
 tuple of 2 tapes (from a & b); join them with Merger(...) first
 ```
 
-## The recipe steps
+## The recipe operations
 
-| Step | Input | Output |
+| Operation | Input | Output |
 | --- | --- | --- |
 | `Keep()` | any | the input, as it is: a reference to the same data, not a copy |
 | `Merger(requests, label=..., tape_number=1, by_za=False)` | a tuple of tapes | one tape (PREPRO MERGER). A `None` item is skipped |
-| `Select(requests, ...)` | one tape | the sections in `requests` (a `Merger` of one tape; the PREPRO step `rustjoy.prustpro.Select`) |
+| `Select(requests, ...)` | one tape | the sections in `requests` (a `Merger` of one tape; the PREPRO operation `rustjoy.prustpro.Select`) |
 | `Sixpak(ranges=(), tolerance=0.01, ...)` | Pointwise | PREPRO SIXPAK, then LINEAR of its MF=9 data; **None** if there is no MF=6 data |
-| `Step(function, name=None)` | any | the output of `function(input)` |
+| `Operation(function, name=None)` | any | the output of `function(input)` |
 
 `requests` are `(mat1, mf1, mt1, mat2, mf2, mt2)` ranges, as in
 `rustjoy.prustpro.merger`. The output of a `Merger` is `Pointwise` data if
@@ -62,8 +62,8 @@ takes `None`, so use `Sixpak` in a fork that goes into a `Merger`:
 isomers = (Keep() & Sixpak()) | Merger(requests)   # the tape, and its MF=9 data if there is some
 ```
 
-`Step(function)` makes a Python function a step. The function gets the
-data (a tuple after a fork) and gives the data for the next step. It runs
+`Operation(function)` makes a Python function an operation. The function gets the
+data (a tuple after a fork) and gives the data for the next operation. It runs
 with the GIL, so it does not run at the same time as other Python code.
 
 ## Ranges of materials
@@ -84,14 +84,14 @@ Recent(tolerance_table=table, ranges=ALL)   # PREPRO RECENT uses tolerance_table
 
 The NIS processing of one evaluation: PREPRO for the pointwise data and the
 activation data, NJOY for the heating data, then the groups. The settings
-are those of NIS. `add_mt5` is a place for your own Python step (NIS adds
+are those of NIS. `add_mt5` is a place for your own Python operation (NIS adds
 the residual production data there). The test
 `python/tests/integration/test_recipe_nis.py` runs this example.
 
 <!-- example: full-recipe -->
 ```python
 from rustjoy import Evaluation, hooks
-from rustjoy.steps import *
+from rustjoy.operations import *
 
 T = 293.6     # the temperature (K)
 XS = 1e-10    # the minimum cross section (barns)
@@ -107,7 +107,7 @@ MERGE_FINAL = [(0, 1, 1, 0, 3, 999), (0, 8, 1, 0, 8, 999),
 
 
 def add_mt5(tape):
-    """Your own step: it gets the tape and gives the changed tape."""
+    """Your own operation: it gets the tape and gives the changed tape."""
     return tape
 
 
@@ -132,7 +132,7 @@ heating = (Reconstruct(tolerance=0.001)
 recipe = (((pointwise | activated) & heating)
           | Merger(MERGE_BOTH)
           | Select(MERGE_SELECT)
-          | Step(add_mt5)
+          | Operation(add_mt5)
           | Select(MERGE_FINAL)
           | Fixup(reconstruct_mode=1)
           | Dictin()
@@ -161,7 +161,7 @@ more than one thread or process at the same time.
 
 The output is the same for each number of threads.
 
-With `threads=n` (n of 2 or more), the hooks and the `Step` functions of a
+With `threads=n` (n of 2 or more), the hooks and the `Operation` functions of a
 branch run on a worker thread, not on the thread that calls `run`. Code
 that must run on the main thread (for example a matplotlib window) can
 fail there. Use `threads=1`, or keep that code out of the hooks.
@@ -173,16 +173,16 @@ U-238, the peak is 0.49 GB with 2 threads and 0.33 GB with 1 thread. Use
 `threads=1` when you process many evaluations in parallel processes, and
 memory is the limit.
 
-rustjoy frees the data of a step when no later step needs it. A recipe
-keeps no step outputs: only the output of the last step is given back. A
+rustjoy frees the data of an operation when no later operation needs it. A recipe
+keeps no operation outputs: only the output of the last operation is given back. A
 fork gives each branch a reference to its input, not a copy. Nothing is
 kept from one run to the next.
 
 ## Hooks, paths and errors
 
-The hooks get an event for each step, also for the steps in the branches.
-`event.path` tells where the step is in the recipe, for example
-`branch 2 / Heating #2`: the second `Heating` step of the second branch.
+The hooks get an event for each operation, also for the operations in the branches.
+`event.path` tells where the operation is in the recipe, for example
+`branch 2 / Heating #2`: the second `Heating` operation of the second branch.
 When a chain has more than one fork, the path also tells the fork, for
 example `fork 2 / branch 1 / Recent`. A fork in a branch adds a part for
 each level, for example `branch 2 / branch 1 / Sixpak`. Use these paths
@@ -197,33 +197,33 @@ print(recipe.describe())
 ```
 
 `hooks.progress` and `hooks.log` show the paths. `hooks.write_each(folder)`
-writes the output of each step to a file, and then the data can be freed:
+writes the output of each operation to a file, and then the data can be freed:
 it skips the tuples of the forks and the `None` of `Sixpak`.
 
-An error tells the step and its path. `error.step` is the path and
-`error.position` is the number of the step (depth first, 1 is the first):
+An error tells the operation and its path. `error.operation` is the path and
+`error.position` is the number of the operation (depth first, 1 is the first):
 
 ```text
-PipelineError: step 2 (branch 2 / Reconstruct): the evaluation has no cross sections (MF3, MF10, MF13 or MF23)
+PipelineError: operation 2 (branch 2 / Reconstruct): the evaluation has no cross sections (MF3, MF10, MF13 or MF23)
 ```
 
 When a module fails in a branch, the other branches stop at their next
-step.
+operation.
 
-The errors of a `Step(function)` keep their Python type, with the note
-`in step N (path) of the recipe`.
+The errors of an `Operation(function)` keep their Python type, with the note
+`in operation N (path) of the recipe`.
 
 ## Change a recipe
 
-`recipe.replace(target, new)` gives a copy with one step changed. The
-target is a path or a step:
+`recipe.replace(target, new)` gives a copy with one operation changed. The
+target is a path or an operation:
 
 ```python
 hot = recipe.replace("branch 2 / Broaden", Broaden(temperatures=[600.0]))
 hot = hot.replace("branch 1 / Sigma1", Sigma1(temperature=600.0))
 ```
 
-A path is the full path of `recipe.paths`: a step in a branch is
+A path is the full path of `recipe.paths`: an operation in a branch is
 `branch 1 / Sigma1`, not `Sigma1`.
 
 A target that is not in the recipe, or is there more than one time, is a
@@ -232,5 +232,5 @@ A target that is not in the recipe, or is there more than one time, is a
 ## The function API
 
 The functions (`rustjoy.prustpro.linear`, `merger`, ...) and the plain
-pipelines of rustjoy 0.6.0 are not changed. A pipeline with only 0.6.0 steps
+pipelines of rustjoy 0.6.0 are not changed. A pipeline with only 0.6.0 operations
 runs as in 0.6.0. (`Select` is new after 0.6.0.)

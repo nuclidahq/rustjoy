@@ -2,38 +2,57 @@
 
 ## From rustjoy 0.6
 
-The next release adds recipes ({doc}`guide/recipes`): the NJOY steps and the
-PREPRO steps in one pipeline, with forks (`&`) and joins (`Merger`). The
+The next release adds recipes ({doc}`guide/recipes`): the NJOY operations and the
+PREPRO operations in one pipeline, with forks (`&`) and joins (`Merger`). The
 0.6.0 code works with no change: the functions of `rustjoy.prustpro` and the
-plain pipelines made of 0.6.0 steps give the same bytes as in 0.6.0.
+plain pipelines made of 0.6.0 operations give the same bytes as in 0.6.0.
+
+### Steps are now operations
+
+The Python names with "step" now say "operation". The old names still
+work, so 0.6.0 code needs no change:
+
+| 0.6.0 name | New name |
+| --- | --- |
+| `rustjoy.steps` | `rustjoy.operations` |
+| `Step` (and `Step(function)`) | `Operation` (and `Operation(function)`) |
+| `StepEvent` | `OperationEvent` |
+| `event.step`, `record.step`, `error.step` | `event.operation`, `record.operation`, `error.operation` |
+| `Pipeline.steps` | `Pipeline.operations` |
+
+The error messages now start with `operation N (...)`, not `step N (...)`.
+Code that reads the message text must change; code that reads
+`error.position` and `error.operation` (or `error.step`) needs no change.
+
+### Recipes
 
 | 0.6.0 | With recipes |
 | --- | --- |
-| `from rustjoy import Reconstruct, ...` and `from rustjoy.prustpro import Linear, ...` | `from rustjoy.steps import *` (both; `from rustjoy import ...` still works) |
-| `prustpro.recent(tape, ..., ranges=[(1, 9999)])` | `Recent(..., ranges=ALL)` (the steps now have `ranges` and `by_za`) |
+| `from rustjoy import Reconstruct, ...` and `from rustjoy.prustpro import Linear, ...` | `from rustjoy.operations import *` (both; `from rustjoy import ...` still works) |
+| `prustpro.recent(tape, ..., ranges=[(1, 9999)])` | `Recent(..., ranges=ALL)` (the operations now have `ranges` and `by_za`) |
 | NJOY in a thread, PREPRO in another, then join | `(prepro & njoy) \| Merger(requests)` with `threads=2` or more |
 | `merger([a, b], requests=r)` | `(a_steps & b_steps) \| Merger(r)` |
 | `merger([t], requests=r)` | `Select(r)` |
 | `linearize_mf9(t)`, then a test for `None` | `(Keep() & Sixpak()) \| Merger(r)` (a `Merger` skips `None`) |
-| A Python function between two runs | `Step(function)` in the recipe |
+| A Python function between two runs | `Operation(function)` in the recipe |
 | `pipeline.run_all(data)` (all the outputs stay in memory) | `hooks.write_each(folder)`: each output is written, then freed (`run_all` takes no recipe) |
 
 In Rust, `Linear`, `Recent` and `Sigma1` of `rustjoy::flow` have the new
-public fields `ranges` and `by_za`. Code that makes these steps with
+public fields `ranges` and `by_za`. Code that makes these operations with
 `..Default::default()` needs no change; code that gives all the fields must
 add them. The recipes are in `rustjoy::flow::recipe`.
 
 ### The NIS pipeline
 
 The NIS pipeline adds MF10/MT5 (the residual production) after its
-last MERGER, from the SIGMA1 tape. In a recipe, the step comes before the
+last MERGER, from the SIGMA1 tape. In a recipe, the operation comes before the
 last `Select`, and it reads the MT5 data of its own input: that input still
 has the MT5 data of SIGMA1 (MF3 and MF6), and the last `Select` then takes
 out MF6. The output is byte for byte the same as the NIS pipeline of functions. The
 test `python/tests/integration/test_recipe_nis.py` checks this on Ar-37 and
 Ni-63 when `NIS_DIR` is a NIS checkout (for the MT5 function and the group
 bounds), and the NJOY2016 test resources are there. Without them, it
-checks the recipe with no MT5 step, or it skips.
+checks the recipe with no MT5 operation, or it skips.
 
 The same test file also runs the UKAEA input decks of NIS with the Fortran
 programs (NJOY2016 and PREPRO), and compares their output with the recipe:
@@ -88,9 +107,9 @@ from rustjoy import njoy as rustjoy
 | `to_text(pendf).to_file("tape35")` | `pendf.to_file("tape35")` |
 | `pendf.listing` | `pendf.log`, `pendf.history[-1].listing` |
 
-The steps give the same tapes as the functions (the tests check this).
+The operations give the same tapes as the functions (the tests check this).
 `data.tape` gives the NJOY tape for the functions of {mod}`rustjoy.njoy`.
 
-ERRORR, COVR, PLOTR, VIEWR and ACER do not have steps yet. Use their
+ERRORR, COVR, PLOTR, VIEWR and ACER do not have operations yet. Use their
 functions in {mod}`rustjoy.njoy` (`errorr`, `covr`, `plotr`, `viewr` and
 the `acer_*` functions) on `data.tape`.

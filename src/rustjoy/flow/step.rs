@@ -425,7 +425,7 @@ impl Pipeline {
                     position: self.steps.len() + 1,
                     step: step.describe(),
                     message: format!(
-                        "{} needs {} data, but the step before it gives {} data",
+                        "{} needs {} data, but the operation before it gives {} data",
                         step.name(),
                         need.name(),
                         have.name()
@@ -585,7 +585,7 @@ impl<'h> Runner<'h> {
         let out = self.run_steps(&steps, input.clone().into_any())?;
         let kind = out.kind();
         S::Output::from_any(out).ok_or_else(|| {
-            FlowError::Data(format!("the steps gave {:?} data, not the output type of the pipeline", kind))
+            FlowError::Data(format!("the operations gave {:?} data, not the output type of the pipeline", kind))
         })
     }
 
@@ -607,7 +607,7 @@ impl<'h> Runner<'h> {
             let err = |message: String| FlowError::Pipeline { position: i + 1, step: s.describe(), message };
             if let Some(need) = s.input_kind() {
                 if need != state.kind {
-                    let from = if i == 0 { "the input is".to_string() } else { "the step before it gives".to_string() };
+                    let from = if i == 0 { "the input is".to_string() } else { "the operation before it gives".to_string() };
                     return Err(err(format!("{} needs {} data, but {} {} data", s.name(), need.name(), from, state.kind.name())));
                 }
             }
@@ -650,14 +650,14 @@ impl<'h> Runner<'h> {
                 Failure::Njoy(e) => FlowError::Njoy { position, step: s.describe(), error: Box::new(e) },
                 Failure::Prepro(e) => FlowError::Prepro { position, step: s.describe(), error: Box::new(e) },
                 Failure::Hook(e) => FlowError::Hook { position, step: s.describe(), error: e },
-                Failure::Data(m) => FlowError::Data(format!("step {} ({}): {}", position, s.describe(), m)),
+                Failure::Data(m) => FlowError::Data(format!("operation {} ({}): {}", position, s.describe(), m)),
             })?;
             // A step (for example one written outside this crate) must give
             // the kind of data that it says it gives.
             if let Some(k) = s.output_kind() {
                 if out.kind() != k {
                     return Err(FlowError::Data(format!(
-                        "step {} ({}): the step gave {:?} data, not the {:?} data that it says it gives",
+                        "operation {} ({}): the operation gave {:?} data, not the {:?} data that it says it gives",
                         position,
                         s.describe(),
                         out.kind(),
@@ -871,7 +871,7 @@ mod tests {
     fn a_failed_step_stops_the_run_with_its_position() {
         let (r, seen) = events(&(Same { fail: Some("broken"), ..a() } | b()));
         let e = r.unwrap_err();
-        assert!(matches!(&e, FlowError::Data(m) if m == "step 1 (A): broken"), "{}", e);
+        assert!(matches!(&e, FlowError::Data(m) if m == "operation 1 (A): broken"), "{}", e);
         assert_eq!(seen, vec![Ev::Start(1, "A".into())]);
     }
 

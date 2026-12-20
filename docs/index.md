@@ -5,7 +5,7 @@ The output is byte for byte the same as NJOY2016.
 
 You can use rustjoy in three ways:
 
-* **Python** (`pip install rustjoy`): data types and steps joined with `|`.
+* **Python** (`pip install rustjoy`): data types and operations joined with `|`.
 * **Rust** (the `rustjoy` crate, `rustjoy::flow`): the same API.
 * **The `rustjoy` command**: a drop-in replacement for the `njoy`
   program. It reads the same input decks and writes the same files.
@@ -18,17 +18,17 @@ pendf = sn119 | Reconstruct() | Broaden(temperatures=[293.6]) | Heating(kerma=["
 pendf.to_file("sn119.pendf")
 ```
 
-Each step is one NJOY module, with descriptive settings and default
+Each operation is one NJOY module, with descriptive settings and default
 values. You do not give MAT numbers or NJOY card values. rustjoy checks the
-settings and the order of the steps before a module runs. All data stays
-in memory, and no data is copied between steps.
+settings and the order of the operations before a module runs. All data stays
+in memory, and no data is copied between operations.
 
 Where to start:
 
 * {doc}`install`, then {doc}`quickstart`: the first pipeline in five minutes.
-* {doc}`guide/steps`: the steps and their settings.
+* {doc}`guide/operations`: the operations and their settings.
 * {doc}`guide/pipelines`: how rustjoy checks a pipeline before it runs.
-* {doc}`guide/recipes`: NJOY and PREPRO steps together, with branches and joins.
+* {doc}`guide/recipes`: NJOY and PREPRO operations together, with branches and joins.
 * {doc}`guide/decks`: five NJOY decks next to the same work in Python.
 * {doc}`migration`: from rustjoy 0.6 (recipes), and from the NJOY functions of rustjoy 0.3.
 * {doc}`reference/python`: all the classes and functions.
@@ -48,7 +48,7 @@ quickstart
 :caption: User guide
 
 guide/data
-guide/steps
+guide/operations
 guide/pipelines
 guide/recipes
 guide/decks

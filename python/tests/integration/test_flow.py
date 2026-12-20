@@ -167,7 +167,7 @@ def test_formats(h2: Evaluation, h2_296: Pointwise, tmp_path: Path) -> None:
 
 def test_processed_data(h2_296: Pointwise, h2: Evaluation) -> None:
     assert h2_296.temperatures == [296.0]
-    assert [r.step for r in h2_296.history] == ["Reconstruct(tolerance 0.001)", "Broaden(296 K)"]
+    assert [r.operation for r in h2_296.history] == ["Reconstruct(tolerance 0.001)", "Broaden(296 K)"]
     assert "broadr" in h2_296.terminal
     assert "reconr" in h2_296.log and "broadr" in h2_296.log
     assert h2_296.plots == []
@@ -216,7 +216,7 @@ def test_nis_pipeline_gives_the_nis_checksums(sn119: Evaluation) -> None:
         assert sha256(b.plot("heating").to_bytes()) == sums["tape33"]  # type: ignore[union-attr]
     assert [name for name, _ in b.plots] == ["heating", "heating"]
     assert b.plot("no-such-plot") is None
-    names = [r.step.split("(")[0] for r in b.history]
+    names = [r.operation.split("(")[0] for r in b.history]
     assert names == ["Reconstruct", "Broaden", "Unresolved", "Heating", "Heating", "GasProduction"]
 
 
@@ -348,7 +348,7 @@ def test_a_pipeline_is_shared_between_python_threads(h2: Evaluation, h2_296: Poi
 
 
 def test_the_history_has_each_step(h2_296: Pointwise) -> None:
-    assert h2_296.history[1].step == "Broaden(296 K)"
+    assert h2_296.history[1].operation == "Broaden(296 K)"
 
 
 def test_other_setting_forms(h2_296: Pointwise) -> None:
@@ -462,7 +462,7 @@ def test_photon_data() -> None:
     ]:
         pos, m = pipeline_error(s, h)
         assert pos == 2 and "incident neutron" in m
-    with pytest.raises(DataError, match=r"step 2 \(PhotonGroupAverage\(lanl-12\)\): the evaluation of H has no form"):
+    with pytest.raises(DataError, match=r"operation 2 \(PhotonGroupAverage\(lanl-12\)\): the evaluation of H has no form"):
         h | (Reconstruct() | PhotonGroupAverage(groups="lanl-12"))
     t32 = Library.from_file(EXAMPLES / "photon-gaminr" / "tape32")
     # Found by the check, before RECONR runs.
@@ -496,7 +496,7 @@ def test_powr(h2: Evaluation) -> None:
 def test_hooks_see_each_step(h2: Evaluation) -> None:
     seen: list[tuple[str, int, int, str, object]] = []
 
-    def hook(e: rj.StepEvent) -> None:
+    def hook(e: rj.OperationEvent) -> None:
         if e.phase == "start":
             seen.append(("start", e.position, e.total, e.name, None))
         elif e.phase == "end":
@@ -553,11 +553,11 @@ def test_write_each(h2: Evaluation, h2_296: Pointwise, h2_0k: Pointwise, tmp_pat
 def test_a_hook_error_stops_the_run(h2_0k: Pointwise) -> None:
     ended = []
 
-    def record(e: rj.StepEvent) -> None:
+    def record(e: rj.OperationEvent) -> None:
         if e.phase == "end":
             ended.append(e.position)
 
-    def fail(e: rj.StepEvent) -> None:
+    def fail(e: rj.OperationEvent) -> None:
         if e.phase == "start" and e.position == 2:
             raise KeyboardInterrupt if False else RuntimeError("stop here")
 
@@ -604,7 +604,7 @@ def test_errors_carry_the_step(h2_296: Pointwise) -> None:
         h2_296 | (Heating() | Heating())
     except PipelineError as e:
         assert e.position == 2
-        assert e.step == "Heating(total)"
+        assert e.operation == "Heating(total)"
         assert e.detail is not None
     else:
         raise AssertionError("no error")

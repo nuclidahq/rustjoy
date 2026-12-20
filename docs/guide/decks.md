@@ -14,9 +14,9 @@ this page and compares the files with the NJOY2016 checksums
 | `moder 20 -21`, to read an ENDF tape | `Evaluation.from_file("tape20")` |
 | `moder -24 30`, to write a text tape | `pendf.to_file("tape30")` |
 | Negative units (binary tapes) | Not necessary: the data stays in memory |
-| The MAT number on each card | Not necessary: each step uses the material of its input |
-| A module and its cards | A step and its keyword settings |
-| The output tape of one module is the input tape of the next | `\|` between the steps |
+| The MAT number on each card | Not necessary: each operation uses the material of its input |
+| A module and its cards | An operation and its keyword settings |
+| The output tape of one module is the input tape of the next | `\|` between the operations |
 | The same input tape in two modules | The same variable, used two times |
 | Numbers for options (`iwt=2`) | Names (`weight="constant"`) |
 | A card value that is the default | Not necessary: the settings have the same defaults as NJOY |
@@ -74,7 +74,7 @@ pendf.to_file("tape40")
 * The tolerance `1.e-3` of RECONR and BROADR is the default, so the code
   does not give it.
 * The deck writes the GASPR tape on unit 22, over the RECONR tape. In
-  Python, each step gives new data, and no data is overwritten.
+  Python, each operation gives new data, and no data is overwritten.
 
 ## 2. Heating and damage (Sn-119)
 
@@ -395,8 +395,8 @@ production = group.replace(reactions=[
 :::
 
 * The deck gives the group bounds two times. In Python, the bounds are one
-  list, and `replace` gives a copy of the step with other reactions.
-* The same `pendf` goes into the two `GroupAverage` steps. RECONR and
+  list, and `replace` gives a copy of the operation with other reactions.
+* The same `pendf` goes into the two `GroupAverage` operations. RECONR and
   BROADR run one time only.
 * The card `2600 1 0 2 0 1 1 1` is `groups=...` (`ign=1`),
   `weight="constant"` (`iwt=2`), `legendre_order=0`, one temperature, one
@@ -496,6 +496,6 @@ pendf_25.to_file("tape25", format="njoy-binary")
 
 ## Next steps
 
-* {doc}`steps`: all the steps and their settings.
-* {doc}`recipes`: NJOY and PREPRO steps together, with branches and joins.
+* {doc}`operations`: all the operations and their settings.
+* {doc}`recipes`: NJOY and PREPRO operations together, with branches and joins.
 * {doc}`../cli`: the `rustjoy` command reads NJOY decks as they are.

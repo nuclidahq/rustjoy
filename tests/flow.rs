@@ -668,7 +668,7 @@ fn photon_data() {
         e => panic!("not a data error: {:?}", e),
     };
     let m = data_error((Reconstruct::default() | PhotonGroupAverage::new("lanl-12")).run(&h).unwrap_err());
-    assert!(m.contains("step 2 (PhotonGroupAverage(lanl-12)): the evaluation of H has no form factors (MF27)"), "{}", m);
+    assert!(m.contains("operation 2 (PhotonGroupAverage(lanl-12)): the evaluation of H has no form factors (MF27)"), "{}", m);
     let t32 = Library::from_file(examples().join("photon-gaminr").join("tape32")).unwrap();
     let wrong = PhotonGroupAverage { form_factors: Some(t32.get_mat(92).unwrap()), ..PhotonGroupAverage::new("lanl-12") };
     // Found by the check, before RECONR runs.
@@ -941,7 +941,7 @@ fn a_step_that_gives_the_wrong_kind_is_an_error_not_a_panic() {
     // The step says Groupwise: the runner finds that it gave Pointwise.
     let p = dynp(vec![Arc::new(Liar { says: Some(DataKind::Groupwise) })]);
     let e = p.run(&h2_296().clone().into_any()).unwrap_err();
-    assert!(e.to_string().contains("step 1 (Liar): the step gave Pointwise data, not the Groupwise data"), "{}", e);
+    assert!(e.to_string().contains("operation 1 (Liar): the operation gave Pointwise data, not the Groupwise data"), "{}", e);
     // The step says nothing; the typed pipeline wants Groupwise.
     let e = LiarStep(Liar { says: None }).run(h2_296()).unwrap_err();
     assert!(matches!(&e, FlowError::Data(m) if m.contains("not the output type of the pipeline")), "{}", e);

@@ -4,15 +4,15 @@
 
 ### Added
 
-* **Recipes**: the NJOY steps and the PREPRO steps in one pipeline, with
+* **Recipes**: the NJOY operations and the PREPRO operations in one pipeline, with
   branches and joins. See `docs/guide/recipes.md`.
-  * `from rustjoy.steps import *` gives all the steps: NJOY, PREPRO and the
-    recipe steps.
+  * `from rustjoy.operations import *` gives all the operations: NJOY, PREPRO and the
+    recipe operations.
   * `a & b` makes a fork; its output is a tuple (`a & b & c` is a 3-tuple).
   * `Keep()` gives its input on (a reference, not a copy).
   * `Merger(requests, label, tape_number, by_za)` joins a tuple of tapes
     (PREPRO MERGER); it skips `None` items.
-  * `Select(requests)` (the PREPRO step `rustjoy.prustpro.Select`) also
+  * `Select(requests)` (the PREPRO operation `rustjoy.prustpro.Select`) also
     works in a recipe, where it also takes an `Evaluation` or a `Tape` of
     many materials. `Select` came after 0.6.0; this release changes it:
     its default label and tape number are now those of MERGER
@@ -20,13 +20,13 @@
     `requests` can be given without its name: `Select(requests)`.
   * `Sixpak(ranges, ...)` is SIXPAK, then LINEAR of its MF=9 data
     (tolerance 0.01). It gives `None` when there is no MF=6 data.
-  * `Step(function, name=...)` makes a Python function a step.
+  * `Operation(function, name=...)` makes a Python function an operation.
   * `Pipeline.describe()`, `Pipeline.paths` and
     `Pipeline.replace(target, new)`; a fork has `paths` and
     `replace(target, new)` too.
   * `Tap(function)` also works after a fork: the function gets the tuple.
-  * The hooks get the steps in the branches. `StepEvent.path` tells where a
-    step is, for example `branch 2 / Heating #2` (with `fork k / ` first when a
+  * The hooks get the operations in the branches. `OperationEvent.path` tells where an
+    operation is, for example `branch 2 / Heating #2` (with `fork k / ` first when a
     chain has more than one fork). The errors give the path
     too.
   * The branches run at the same time in Rust threads, with the GIL
@@ -34,7 +34,7 @@
     other, with a lower peak memory.
   * Rust: the module `rustjoy::flow::recipe` (`Recipe`, `RecipeRunner`,
     `Node`, `Value`).
-* `ranges` and `by_za` for the `Linear`, `Recent` and `Sigma1` steps, with
+* `ranges` and `by_za` for the `Linear`, `Recent` and `Sigma1` operations, with
   the same meaning as in the functions. `ranges=ALL` selects all the
   materials (PREPRO RECENT uses `tolerance_table` only with ranges).
 * Docs: `docs/guide/decks.md` shows five NJOY decks of `examples/` next to
@@ -44,14 +44,27 @@
 
 ### Changed
 
+* Python: "steps" are now "operations". The old names still work.
+
+  | 0.6.0 name | New name |
+  | --- | --- |
+  | `rustjoy.steps` | `rustjoy.operations` |
+  | `Step` | `Operation` |
+  | `StepEvent` | `OperationEvent` |
+  | `event.step`, `record.step`, `error.step` | `.operation` |
+  | `Pipeline.steps` | `Pipeline.operations` |
+
+  The error messages now start with `operation N (...)` (was `step N (...)`),
+  also in the Rust crate. The Rust names (`flow::Step`, `StepEvent`, ...) do
+  not change.
 * Rust: `flow::Linear`, `flow::Recent` and `flow::Sigma1` have the new
   public fields `ranges` and `by_za`. Code that gives all the fields of
   these structs (with no `..Default::default()`) must add them.
-* Steps read the header of a tape faster: the numbers of a record are read
-  only for MF1/MT451. This makes each step after a PREPRO module about
+* Operations read the header of a tape faster: the numbers of a record are read
+  only for MF1/MT451. This makes each operation after a PREPRO module about
   0.02 s faster on a 4 MB tape.
 
 ### Not changed
 
 * The functions of `rustjoy.prustpro` and `rustjoy.njoy` of 0.6.0, and the
-  plain pipelines made of 0.6.0 steps, give the same bytes as in 0.6.0.
+  plain pipelines made of 0.6.0 operations, give the same bytes as in 0.6.0.

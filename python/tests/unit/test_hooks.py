@@ -40,7 +40,7 @@ def test_a_tap_alone_runs_with_call_and_with_or() -> None:
 def test_hooks_get_start_and_end_of_each_step() -> None:
     events: list[tuple[str, int, int, str]] = []
 
-    def hook(e: rj.StepEvent) -> None:
+    def hook(e: rj.OperationEvent) -> None:
         events.append((e.phase, e.position, e.total, e.name))
         if e.phase == "end":
             assert e.output is not None and e.seconds is not None and e.seconds >= 0
@@ -70,7 +70,7 @@ def test_an_error_in_a_tap_stops_the_run() -> None:
 def test_an_error_in_a_hook_stops_the_run() -> None:
     seen: list[str] = []
 
-    def fail(e: rj.StepEvent) -> None:
+    def fail(e: rj.OperationEvent) -> None:
         if e.phase == "start" and e.position == 2:
             raise RuntimeError("stop here")
 

@@ -36,7 +36,7 @@ import rustjoy as rj
 import rustjoy.prustpro as pp
 from rustjoy import Evaluation, Pointwise
 from rustjoy.njoy import Tape
-from rustjoy.steps import (
+from rustjoy.operations import (
     ALL,
     Activate,
     Broaden,
@@ -53,7 +53,7 @@ from rustjoy.steps import (
     Select,
     Sigma1,
     Sixpak,
-    Step,
+    Operation,
     Unresolved,
 )
 
@@ -168,7 +168,7 @@ def nis_recipe(mat: int) -> rj.Pipeline[Any, Any]:
     activated = (Keep() & Sixpak(minimum_cross_section=XS)) | Merger(MERGE_PREPRO, label="", tape_number=0) | Activate()
     heating = njoy(mat) | Select(MERGE_NJOY, label="", tape_number=0)
     add = mt5_function()
-    mt5: list[Any] = [Step(lambda t: add(t, t), name="add_mt5")] if add else []
+    mt5: list[Any] = [Operation(lambda t: add(t, t), name="add_mt5")] if add else []
     steps: list[Any] = [Merger(MERGE_BOTH, label="", tape_number=0), Select(MERGE_SELECT, label="", tape_number=0),
                         *mt5, Select(MERGE_FINAL, label="", tape_number=0)]
     p: rj.Pipeline[Any, Any] = ((pointwise | activated) & heating).pipeline()
@@ -259,7 +259,7 @@ def test_the_mt5_step_before_merge_final_gives_the_same_bytes_when_it_adds_produ
     m3t = Tape.from_bytes(m3.encode())
     m4 = pp.merger([m3t], label="", tape_number=0, requests=MERGE_FINAL)
     old = group().run(add(m4, s1)).to_bytes()
-    new = (Step(lambda x: add(x, x), name="add_mt5") | Select(MERGE_FINAL, label="", tape_number=0) | group()).run(
+    new = (Operation(lambda x: add(x, x), name="add_mt5") | Select(MERGE_FINAL, label="", tape_number=0) | group()).run(
         Pointwise.from_bytes(m3.encode()))
     assert b"10  5" in add(m4, s1).to_bytes()
     assert new.to_bytes() == old

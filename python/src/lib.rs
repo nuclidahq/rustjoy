@@ -200,7 +200,7 @@ pub(crate) fn options(threads: Option<usize>) -> PyResult<Options> {
 /// position and the step of a pipeline run).
 pub(crate) fn njoy_error_with(py: Python<'_>, e: deck::NjoyError, step: Option<(usize, String)>) -> PyErr {
     let text = match &step {
-        Some((p, s)) => format!("step {} ({}): {}", p, s, e),
+        Some((p, s)) => format!("operation {} ({}): {}", p, s, e),
         None => e.to_string(),
     };
     let make = || -> PyResult<PyErr> {
@@ -220,7 +220,8 @@ pub(crate) fn njoy_error_with(py: Python<'_>, e: deck::NjoyError, step: Option<(
             None => (None, None),
         };
         v.setattr("position", position)?;
-        v.setattr("step", name)?;
+        v.setattr("step", name.clone())?;
+        v.setattr("operation", name)?;
         Ok(PyErr::from_value(v))
     };
     make().unwrap_or_else(|e| e)

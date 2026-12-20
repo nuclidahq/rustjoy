@@ -14,7 +14,7 @@ from rustjoy import (
     PipelineError,
     Pointwise,
     Reconstruct,
-    Step,
+    Operation,
     Tap,
     Unresolved,
 )
@@ -43,13 +43,13 @@ def test_a_join_gives_a_new_pipeline() -> None:
     p = Reconstruct() | Broaden(temperatures=[300.0])
     q = p | Heating()
     assert len(p) == 2 and len(q) == 3
-    assert q.steps[:2] == p.steps
+    assert q.operations[:2] == p.operations
 
 
 def test_the_steps_keep_their_order() -> None:
     a, b, c = Reconstruct(), Broaden(temperatures=[300.0]), Heating()
-    assert (a | b | c).steps == (a, b, c)
-    assert (a | (b | c)).steps == (a, b, c)
+    assert (a | b | c).operations == (a, b, c)
+    assert (a | (b | c)).operations == (a, b, c)
     assert list(a | b | c) == [a, b, c]
 
 
@@ -71,7 +71,7 @@ def test_repr_gives_each_step() -> None:
 
 
 def test_only_steps_join() -> None:
-    with pytest.raises(TypeError, match="takes steps"):
+    with pytest.raises(TypeError, match="takes operations"):
         Pipeline([Heating(), "Broaden"])  # type: ignore[list-item]
 
 
@@ -92,11 +92,11 @@ def test_a_join_error_tells_the_position() -> None:
     with pytest.raises(PipelineError) as info:
         Reconstruct() | GroupAverage(groups="lanl-30") | Heating()  # type: ignore[operator]
     assert info.value.position == 3
-    assert info.value.step == "Heating(total)"
+    assert info.value.operation == "Heating(total)"
     assert info.value.detail is not None and "Heating needs Pointwise data" in info.value.detail
 
 
 def test_steps_are_steps() -> None:
-    assert isinstance(Heating(), Step)
-    assert isinstance(DtfTables.claw(tables=1, groups=30), Step)
-    assert isinstance(Unresolved(), Step)
+    assert isinstance(Heating(), Operation)
+    assert isinstance(DtfTables.claw(tables=1, groups=30), Operation)
+    assert isinstance(Unresolved(), Operation)

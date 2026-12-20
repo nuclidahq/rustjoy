@@ -1,5 +1,5 @@
 """Unit tests of recipes: ``&`` (forks), ``Keep``, ``Merger``, ``Select``,
-``Sixpak``, ``Step(function)``, hooks in branches, errors with paths, the
+``Sixpak``, ``Operation(function)``, hooks in branches, errors with paths, the
 checks when a recipe is built, ``describe`` and ``replace``."""
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import pytest
 
 import rustjoy as rj
 import rustjoy.prustpro as pp
-from rustjoy.steps import (
+from rustjoy.operations import (
     ALL,
     Activate,
     Broaden,
@@ -31,7 +31,7 @@ from rustjoy.steps import (
     Select,
     Sigma1,
     Sixpak,
-    Step,
+    Operation,
 )
 
 EXAMPLES = Path(__file__).resolve().parents[3] / "examples"
@@ -58,15 +58,15 @@ def recent_bytes(e: rj.Evaluation) -> bytes:
 
 
 def test_one_namespace_has_the_njoy_prepro_and_recipe_steps() -> None:
-    import rustjoy.steps as steps
+    import rustjoy.operations as operations
 
     for name in ("Reconstruct", "Broaden", "Heating", "GasProduction", "Linear", "Recent", "Sigma1", "Activate",
-                 "Fixup", "Dictin", "Groupie", "Keep", "Merger", "Select", "Sixpak", "Step", "ALL"):
-        assert name in steps.__all__, name
-        assert hasattr(steps, name), name
+                 "Fixup", "Dictin", "Groupie", "Keep", "Merger", "Select", "Sixpak", "Operation", "ALL"):
+        assert name in operations.__all__, name
+        assert hasattr(operations, name), name
     # The same classes as in rustjoy.prustpro (0.6.0 code keeps working).
-    assert steps.Linear is pp.Linear
-    assert steps.Step is rj.Step
+    assert operations.Linear is pp.Linear
+    assert operations.Operation is rj.Operation
 
 
 # --- Building: operators and shapes
@@ -78,7 +78,7 @@ def test_and_makes_a_fork_and_nests_on_the_right() -> None:
     assert isinstance(f, Fork) and len(f.branches) == 3
     g = a & (b & c)
     assert len(g.branches) == 2
-    assert isinstance(g.branches[1].steps[0], Fork)
+    assert isinstance(g.branches[1].operations[0], Fork)
     # A chain in a branch.
     h = (Linear() | Recent()) & Reconstruct()
     assert [len(x) for x in h.branches] == [2, 1]
@@ -102,14 +102,14 @@ def test_the_paths_name_the_branches_and_the_repeated_steps() -> None:
 def test_a_tuple_into_a_step_of_one_tape_is_an_error_when_built() -> None:
     with pytest.raises(rj.PipelineError, match="tuple of 2 tapes") as info:
         (Linear() & Reconstruct()) | Activate()
-    assert info.value.step == "Activate"
+    assert info.value.operation == "Activate"
     assert info.value.position == 3
 
 
 def test_one_tape_into_merger_is_an_error_when_built() -> None:
     with pytest.raises(rj.PipelineError, match=r"Select\(requests\)") as info:
         Linear() | Merger()
-    assert info.value.step == "Merger"
+    assert info.value.operation == "Merger"
 
 
 def test_a_tuple_into_select_is_an_error_when_built() -> None:
@@ -126,7 +126,7 @@ def test_sixpak_must_go_into_a_merger() -> None:
 def test_a_wrong_kind_in_a_branch_names_the_branch() -> None:
     with pytest.raises(rj.PipelineError, match="Linear needs Evaluation data, but it gets Groupwise") as info:
         Reconstruct() | GroupAverage(groups="lanl-30") | (Keep() & Linear())
-    assert info.value.step == "branch 2 / Linear"
+    assert info.value.operation == "branch 2 / Linear"
     assert info.value.position == 4
 
 
@@ -141,7 +141,7 @@ def test_settings_of_recipe_steps_are_checked() -> None:
     with pytest.raises(rj.SettingError):
         Sixpak(tolerance=2.0)
     with pytest.raises(TypeError):
-        Step(42)  # type: ignore[arg-type]
+        Operation(42)  # type: ignore[arg-type]
 
 
 def test_old_pipelines_keep_the_strict_checks() -> None:
@@ -172,7 +172,7 @@ def test_describe_and_replace() -> None:
     assert q2.paths[:2] == ["branch 1 / Linear", "branch 1 / Recent"]
     with pytest.raises(KeyError, match="2 times"):
         r.replace(Heating(), Heating(kerma=["damage"]))
-    with pytest.raises(KeyError, match="no step"):
+    with pytest.raises(KeyError, match="no operation"):
         r.replace("branch 3 / Heating", Heating())
 
 
@@ -200,17 +200,17 @@ def test_a_recipe_gives_the_bytes_of_the_functions(h2: rj.Evaluation) -> None:
 
 
 def test_one_select_inside_and_outside_recipes(h2: rj.Evaluation, sn119: rj.Evaluation) -> None:
-    # One Select: rustjoy.steps.Select is rustjoy.prustpro.Select.
+    # One Select: rustjoy.operations.Select is rustjoy.prustpro.Select.
     assert Select is pp.Select
     pw = h2 | (Linear() | Recent())
     mf3 = [(1, 1, 451, 9999, 1, 451), (1, 3, 1, 9999, 3, 999)]
     plain = pw | Select(mf3)
     assert not (Linear() | Select(mf3))._is_recipe()
     # In a recipe, the same step gives the same bytes and history.
-    in_recipe = (Keep() | Select(mf3) | Step(lambda x: x, name="same")).run(pw)
+    in_recipe = (Keep() | Select(mf3) | Operation(lambda x: x, name="same")).run(pw)
     assert in_recipe.to_bytes() == plain.to_bytes()
-    assert [r.step for r in in_recipe.history] == [r.step for r in plain.history]
-    assert plain.history[-1].step == "Select(2 ranges)"
+    assert [r.operation for r in in_recipe.history] == [r.operation for r in plain.history]
+    assert plain.history[-1].operation == "Select(2 ranges)"
     # The label and tape number are those of merger(), also label="".
     tape = pp.Tape.from_bytes(pw.to_bytes())
     cases: list[tuple[bytes, Select]] = [
@@ -239,7 +239,7 @@ def test_merger_skips_none(h2: rj.Evaluation) -> None:
 
 
 def test_merger_of_many_materials_gives_a_tape(h2: rj.Evaluation, sn119: rj.Evaluation) -> None:
-    out = (Step(lambda _: (h2, sn119), name="two") | Merger()).run(h2)
+    out = (Operation(lambda _: (h2, sn119), name="two") | Merger()).run(h2)
     assert isinstance(out, pp.Tape)
     assert out.materials() == [128, 5046]
 
@@ -251,15 +251,15 @@ def test_step_function_gets_and_gives_python_objects(h2: rj.Evaluation) -> None:
         seen.append(type(x).__name__)
         return x
 
-    r = (Keep() & Linear()) | Step(look) | Step(lambda t: t[1], name="second") | Recent()
+    r = (Keep() & Linear()) | Operation(look) | Operation(lambda t: t[1], name="second") | Recent()
     out = r.run(h2)
     assert seen == ["tuple"]
     assert out.to_bytes() == recent_bytes(h2)
     # A function can give a Tape, bytes are not data.
-    t = Step(lambda e: pp.Tape.from_bytes(e.to_bytes()), name="tape").run(h2)
+    t = Operation(lambda e: pp.Tape.from_bytes(e.to_bytes()), name="tape").run(h2)
     assert type(t).__name__ == "Pointwise"
     with pytest.raises(TypeError, match="a recipe takes or gives"):
-        Step(lambda e: b"bytes", name="bad").run(h2)
+        Operation(lambda e: b"bytes", name="bad").run(h2)
 
 
 def test_hooks_see_each_step_also_in_branches(h2: rj.Evaluation) -> None:
@@ -267,7 +267,7 @@ def test_hooks_see_each_step_also_in_branches(h2: rj.Evaluation) -> None:
         events: list[tuple[str, str, str]] = []
         lock = threading.Lock()
 
-        def hook(e: rj.StepEvent) -> None:
+        def hook(e: rj.OperationEvent) -> None:
             with lock:
                 events.append((e.phase, e.path, type(e.output).__name__))
             if e.phase == "end":
@@ -303,16 +303,16 @@ def test_an_error_names_the_step_and_its_path(h2: rj.Evaluation) -> None:
         raise ValueError("no")
 
     with pytest.raises(ValueError, match="no") as info:
-        (Linear() & (Keep() | Step(fail, name="fail"))).run(h2, threads=1)
-    assert "in step 3 (branch 2 / fail) of the recipe" in "".join(getattr(info.value, "__notes__", []))
+        (Linear() & (Keep() | Operation(fail, name="fail"))).run(h2, threads=1)
+    assert "in operation 3 (branch 2 / fail) of the recipe" in "".join(getattr(info.value, "__notes__", []))
     for threads in (1, 4):
-        with pytest.raises(rj.DataError, match=r"step 2 \(branch 1 / Activate\)"):
+        with pytest.raises(rj.DataError, match=r"operation 2 \(branch 1 / Activate\)"):
             # Activate cannot take a tuple: a run-time error of the data.
-            (Step(lambda e: (e, e), name="pair") | (Activate() & Keep()) | Merger()).run(h2, threads=threads)
+            (Operation(lambda e: (e, e), name="pair") | (Activate() & Keep()) | Merger()).run(h2, threads=threads)
 
 
 def test_a_hook_error_stops_the_run(h2: rj.Evaluation) -> None:
-    def hook(e: rj.StepEvent) -> None:
+    def hook(e: rj.OperationEvent) -> None:
         if e.phase == "end" and e.path == "branch 2 / Keep":
             raise RuntimeError("stop")
 
@@ -345,8 +345,8 @@ def test_the_kinds_and_the_descriptions_of_a_recipe() -> None:
     assert (Keep() & Activate()).pipeline().input_kind == "Pointwise"
     assert Merger([]).describe() == "Merger(all)"
     assert Select(EVERYTHING[:1]).describe() == "Select(1 range)"
-    with pytest.raises(TypeError, match="Step needs a function"):
-        Step()
+    with pytest.raises(TypeError, match="Operation needs a function"):
+        Operation()
 
 
 def test_run_all_is_not_for_a_recipe(h2: rj.Evaluation) -> None:
@@ -401,7 +401,7 @@ def test_tap_after_a_fork_gets_the_tuple(h2: rj.Evaluation) -> None:
 
 
 def test_tap_after_a_step_function_keeps_its_shape(h2: rj.Evaluation) -> None:
-    r = Linear() | Step(lambda x: (x, x)) | rj.Tap(lambda d: None) | Merger(EVERYTHING)
+    r = Linear() | Operation(lambda x: (x, x)) | rj.Tap(lambda d: None) | Merger(EVERYTHING)
     r.check(h2)
 
 
@@ -413,3 +413,30 @@ def test_a_fork_has_paths_and_replace() -> None:
     assert g.paths == ["branch 1 / Linear", "branch 2 / Sigma1"]
     with pytest.raises(TypeError, match="no settings"):
         f.replace(tolerance=0.01)
+
+
+def test_the_old_names_of_0_6_0_still_work(h2: rj.Evaluation) -> None:
+    import rustjoy.steps as steps
+
+    assert rj.Step is rj.Operation and steps.Step is rj.Operation
+    assert rj.StepEvent is rj.OperationEvent
+    assert steps.Linear is Linear and set(operations_all()) <= set(steps.__all__)
+    assert isinstance(Linear(), rj.Step)
+    f = rj.Step(lambda x: x, name="same")
+    assert f.describe() == "Operation(same)"
+    p = Linear() | Recent()
+    assert p.steps == p.operations
+    events: list[tuple[str, str]] = []
+    out = p.run(h2, hooks=[lambda e: events.append((e.step, e.operation))])
+    assert all(a == b for a, b in events)
+    assert out.history[-1].step == out.history[-1].operation
+    with pytest.raises(rj.PipelineError) as info:
+        (Linear() & Recent()) | Activate()
+    assert info.value.step == info.value.operation == "Activate"
+    assert str(info.value).startswith("operation 3 (Activate): ")
+
+
+def operations_all() -> list[str]:
+    import rustjoy.operations as operations
+
+    return list(operations.__all__)

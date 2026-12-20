@@ -182,8 +182,8 @@ pub fn convert(v: &Value, need: Option<DataKind>) -> std::result::Result<AnyData
         }
         (Value::Tape(t), Some(k)) => data(t, k),
         (Value::Tape(t), None) => data(t, DataKind::Pointwise),
-        (v, Some(k)) => Err(Failure::Data(format!("the step needs {} data, but it got {}", k.name(), v.what()))),
-        (v, None) => Err(Failure::Data(format!("the step needs one tape, but it got {}", v.what()))),
+        (v, Some(k)) => Err(Failure::Data(format!("the operation needs {} data, but it got {}", k.name(), v.what()))),
+        (v, None) => Err(Failure::Data(format!("the operation needs one tape, but it got {}", v.what()))),
     }
 }
 
@@ -344,7 +344,7 @@ impl Leaf for StepLeaf {
         if let Some(k) = self.0.output_kind() {
             if out.kind() != k {
                 return Err(Failure::Data(format!(
-                    "the step gave {:?} data, not the {:?} data that it says it gives",
+                    "the operation gave {:?} data, not the {:?} data that it says it gives",
                     out.kind(),
                     k
                 )));
@@ -938,7 +938,7 @@ fn failure(position: usize, path: &str, f: Failure) -> FlowError {
         Failure::Njoy(e) => FlowError::Njoy { position, step: path.to_string(), error: Box::new(e) },
         Failure::Prepro(e) => FlowError::Prepro { position, step: path.to_string(), error: Box::new(e) },
         Failure::Hook(e) => FlowError::Hook { position, step: path.to_string(), error: e },
-        Failure::Data(m) => FlowError::Data(format!("step {} ({}): {}", position, path, m)),
+        Failure::Data(m) => FlowError::Data(format!("operation {} ({}): {}", position, path, m)),
     }
 }
 

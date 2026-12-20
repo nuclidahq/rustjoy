@@ -1,16 +1,16 @@
-"""Steps, pipelines (recipes), branches and ``Tap``.
+"""Operations, pipelines (recipes), branches and ``Tap``.
 
-A step is one NJOY or PREPRO module with its settings. ``a | b`` joins two
-steps into a ``Pipeline``; ``data | step`` and ``data | pipeline`` run at
-once. A type checker (mypy) finds a step that cannot take the data of the
-step before it; at run time the same error is a ``PipelineError``.
+An operation is one NJOY or PREPRO module with its settings. ``a | b`` joins two
+operations into a ``Pipeline``; ``data | operation`` and ``data | pipeline`` run at
+once. A type checker (mypy) finds an operation that cannot take the data of the
+operation before it; at run time the same error is a ``PipelineError``.
 
 ``a & b`` makes branches (a ``Fork``): each branch gets the same input,
 and the output is a tuple. ``Merger`` joins a tuple into one tape,
 ``Select`` (of ``rustjoy.prustpro``) chooses sections of one tape, ``Keep`` gives its input on,
 ``Sixpak`` gives the linear MF=9 data of the MF=6 data (or None), and
-``Step(function)`` makes a Python function a step. A pipeline with these
-steps is a *recipe*: it runs in Rust, with the branches in parallel
+``Operation(function)`` makes a Python function an operation. A pipeline with these
+operations is a *recipe*: it runs in Rust, with the branches in parallel
 threads (see ``Pipeline.run``).
 """
 
@@ -24,16 +24,16 @@ from ._core import Pointwise
 from .errors import PipelineError
 
 if TYPE_CHECKING:
-    from ._core import StepEvent
+    from ._core import OperationEvent
 
-__all__ = ["Step", "Pipeline", "Tap", "Hook", "Fork", "Keep", "Merger", "Sixpak", "FuncStep"]
+__all__ = ["Operation", "Pipeline", "Tap", "Hook", "Fork", "Keep", "Merger", "Sixpak", "FuncOperation", "Step", "FuncStep"]
 
 I = TypeVar("I")
 O = TypeVar("O")
 T = TypeVar("T")
 
-Hook = Callable[["StepEvent"], object]
-"""A function that a run calls for each event (see ``StepEvent``)."""
+Hook = Callable[["OperationEvent"], object]
+"""A function that a run calls for each event (see ``OperationEvent``)."""
 
 _Spec = tuple[str, dict[str, Any]]
 
@@ -55,31 +55,31 @@ def _plain(v: Any) -> Any:
     return v
 
 
-class Step(Generic[I, O]):
-    """One step: an NJOY module with its settings.
+class Operation(Generic[I, O]):
+    """One operation: an NJOY module with its settings.
 
-    ``step(data)`` or ``data | step`` runs it; ``step | other`` makes a
+    ``operation(data)`` or ``data | operation`` runs it; ``operation | other`` makes a
     ``Pipeline``.
     """
 
     _input: ClassVar[Optional[str]] = None
     _output: ClassVar[Optional[str]] = None
     _graph: ClassVar[bool] = False
-    """True for the recipe steps (Fork, Keep, Merger, Sixpak,
-    Step(function)): a pipeline with one of them runs as a recipe."""
+    """True for the recipe operations (Fork, Keep, Merger, Sixpak,
+    Operation(function)): a pipeline with one of them runs as a recipe."""
 
     if TYPE_CHECKING:
 
-        def __init__(self: Step[Any, Any], function: Callable[[Any], Any] = ..., *, name: Optional[str] = None) -> None: ...
+        def __init__(self: Operation[Any, Any], function: Callable[[Any], Any] = ..., *, name: Optional[str] = None) -> None: ...
 
     else:
 
         def __new__(cls, *args: Any, **kwargs: Any) -> Any:
-            # ``Step(function, name=...)`` makes a Python function a step.
-            if cls is Step:
+            # ``Operation(function, name=...)`` makes a Python function an operation.
+            if cls is Operation:
                 if not args and "function" not in kwargs:
-                    raise TypeError("Step needs a function: Step(function, name=...)")
-                return FuncStep(*args, **kwargs)
+                    raise TypeError("Operation needs a function: Operation(function, name=...)")
+                return FuncOperation(*args, **kwargs)
             return super().__new__(cls)
 
     def _spec(self) -> _Spec:
@@ -98,45 +98,45 @@ class Step(Generic[I, O]):
         return _core.check_settings(*self._spec())
 
     def pipeline(self) -> Pipeline[I, O]:
-        """A pipeline of this one step."""
+        """A pipeline of this one operation."""
         return Pipeline((self,))
 
-    def __or__(self, other: Union[Step[O, T], Pipeline[O, T]]) -> Pipeline[I, T]:
+    def __or__(self, other: Union[Operation[O, T], Pipeline[O, T]]) -> Pipeline[I, T]:
         return self.pipeline() | other
 
-    def __and__(self, other: Union[Step[Any, Any], Pipeline[Any, Any]]) -> Fork:
+    def __and__(self, other: Union[Operation[Any, Any], Pipeline[Any, Any]]) -> Fork:
         return Fork(self, other)
 
     def __ror__(self, data: I) -> O:
         return self.run(data)
 
     def run(self, data: I, *, hooks: Sequence[Hook] = (), threads: Optional[int] = None) -> O:
-        """Run the step on ``data``."""
+        """Run the operation on ``data``."""
         return self.pipeline().run(data, hooks=hooks, threads=threads)
 
     __call__ = run
 
     def check(self, data: I) -> list[tuple[int, str]]:
-        """Check the step for ``data`` (no module runs). Returns the
+        """Check the operation for ``data`` (no module runs). Returns the
         warnings as (position, text)."""
         return self.pipeline().check(data)
 
 
 class Pipeline(Generic[I, O]):
-    """Steps that run one after the other. A pipeline does not change: ``|``
+    """Operations that run one after the other. A pipeline does not change: ``|``
     gives a new one. It can run many times, also in many threads."""
 
-    def __init__(self, steps: Sequence[Step[Any, Any]] = ()) -> None:
-        self._steps: tuple[Step[Any, Any], ...] = ()
+    def __init__(self, steps: Sequence[Operation[Any, Any]] = ()) -> None:
+        self._steps: tuple[Operation[Any, Any], ...] = ()
         for s in steps:
             self._add(s)
 
-    def _add(self, step: Step[Any, Any]) -> None:
-        if not isinstance(step, Step):
-            raise TypeError(f"a pipeline takes steps, not {type(step).__name__}")
+    def _add(self, step: Operation[Any, Any]) -> None:
+        if not isinstance(step, Operation):
+            raise TypeError(f"a pipeline takes operations, not {type(step).__name__}")
         if step._graph or self._is_recipe():
             # The checks of Rust: the shapes (one tape, a tuple, None) and
-            # the kinds of data, with the path of the step in the error.
+            # the kinds of data, with the path of the operation in the error.
             _core.recipe_check(("Chain", [s._spec() for s in self._steps + (step,)]))
             self._steps += (step,)
             return
@@ -144,17 +144,23 @@ class Pipeline(Generic[I, O]):
         if have is not None and need is not None and have != need:
             position = len(self._steps) + 1
             e = PipelineError(
-                f"step {position} ({step.describe()}): {type(step).__name__} needs {need} data, "
-                f"but the step before it gives {have} data"
+                f"operation {position} ({step.describe()}): {type(step).__name__} needs {need} data, "
+                f"but the operation before it gives {have} data"
             )
-            e.position, e.step = position, step.describe()
+            e.position, e.operation = position, step.describe()
+            e.step = e.operation
             e.detail = str(e).split(": ", 1)[1]
             raise e
         self._steps += (step,)
 
     @property
-    def steps(self) -> tuple[Step[Any, Any], ...]:
-        """The steps, in order."""
+    def operations(self) -> tuple[Operation[Any, Any], ...]:
+        """The operations, in order."""
+        return self._steps
+
+    @property
+    def steps(self) -> tuple[Operation[Any, Any], ...]:
+        """The old name of ``operations`` (rustjoy 0.6.0)."""
         return self._steps
 
     def _is_recipe(self) -> bool:
@@ -187,13 +193,13 @@ class Pipeline(Generic[I, O]):
                 kind = s._output
         return kind
 
-    def __or__(self, other: Union[Step[O, T], Pipeline[O, T]]) -> Pipeline[I, T]:
-        if not isinstance(other, (Step, Pipeline)):
+    def __or__(self, other: Union[Operation[O, T], Pipeline[O, T]]) -> Pipeline[I, T]:
+        if not isinstance(other, (Operation, Pipeline)):
             return NotImplemented
         p: Pipeline[I, T] = Pipeline(self._steps)
         others = other._steps if isinstance(other, Pipeline) else (other,)
         if any(s._graph for s in others) and not p._is_recipe():
-            # Check the whole recipe once (not one step at a time).
+            # Check the whole recipe once (not one operation at a time).
             p._steps += others
             _core.recipe_check(p._tree())
             return p
@@ -201,7 +207,7 @@ class Pipeline(Generic[I, O]):
             p._add(s)
         return p
 
-    def __and__(self, other: Union[Step[Any, Any], Pipeline[Any, Any]]) -> Fork:
+    def __and__(self, other: Union[Operation[Any, Any], Pipeline[Any, Any]]) -> Fork:
         return Fork(self, other)
 
     def __ror__(self, data: I) -> O:
@@ -210,34 +216,34 @@ class Pipeline(Generic[I, O]):
     def __len__(self) -> int:
         return len(self._steps)
 
-    def __iter__(self) -> Iterator[Step[Any, Any]]:
+    def __iter__(self) -> Iterator[Operation[Any, Any]]:
         return iter(self._steps)
 
     def __repr__(self) -> str:
         return "Pipeline(" + " | ".join(s.describe() for s in self._steps) + ")"
 
     def describe(self) -> str:
-        """A readable description: one step a line, with the branches of
+        """A readable description: one operation a line, with the branches of
         a fork indented."""
         text: str = _core.recipe_describe(self._tree())
         return text
 
     @property
     def paths(self) -> list[str]:
-        """The path of each step, in order, for example
+        """The path of each operation, in order, for example
         ``"branch 2 / Heating #2"``. The errors and the hooks use them."""
         paths: list[str] = _core.recipe_paths(self._tree())
         return paths
 
-    def replace(self, target: Union[str, Step[Any, Any]], new: Union[Step[Any, Any], Pipeline[Any, Any]]) -> Pipeline[I, O]:
-        """A copy with one step changed. ``target`` is the path of the step
-        (see ``paths``, for example ``"branch 2 / Heating #2"``) or a step
-        that is in the pipeline once. ``new`` is a step or a pipeline (its
-        steps take the place of the one step)."""
+    def replace(self, target: Union[str, Operation[Any, Any]], new: Union[Operation[Any, Any], Pipeline[Any, Any]]) -> Pipeline[I, O]:
+        """A copy with one operation changed. ``target`` is the path of the operation
+        (see ``paths``, for example ``"branch 2 / Heating #2"``) or an operation
+        that is in the pipeline once. ``new`` is an operation or a pipeline (its
+        operations take the place of the one operation)."""
         paths = self.paths
         if isinstance(target, str):
             if target not in paths:
-                raise KeyError(f"no step {target!r} in the recipe; the steps are: {', '.join(paths)}")
+                raise KeyError(f"no operation {target!r} in the recipe; the operations are: {', '.join(paths)}")
             index = paths.index(target)
         else:
             found = [i for i, s in enumerate(self._leaves()) if s == target]
@@ -249,7 +255,7 @@ class Pipeline(Generic[I, O]):
         counter = [0]
 
         def walk(p: Pipeline[Any, Any]) -> Pipeline[Any, Any]:
-            out: list[Step[Any, Any]] = []
+            out: list[Operation[Any, Any]] = []
             for s in p._steps:
                 if isinstance(s, Fork):
                     out.append(Fork(*(walk(b) for b in s.branches)))
@@ -263,9 +269,9 @@ class Pipeline(Generic[I, O]):
 
         return walk(self)
 
-    def _leaves(self) -> list[Step[Any, Any]]:
-        """The steps that are not forks, in the order of ``paths``."""
-        out: list[Step[Any, Any]] = []
+    def _leaves(self) -> list[Operation[Any, Any]]:
+        """The operations that are not forks, in the order of ``paths``."""
+        out: list[Operation[Any, Any]] = []
         for s in self._steps:
             if isinstance(s, Fork):
                 for b in s.branches:
@@ -281,7 +287,7 @@ class Pipeline(Generic[I, O]):
         """Check the pipeline for ``data`` (no module runs). Returns the
         warnings as (position, text); raises ``SettingError`` or
         ``PipelineError``. In a recipe, the text starts with the path of
-        the step."""
+        the operation."""
         if self._is_recipe():
             _, warnings = _core.recipe_check(self._tree(), data)
             return [(pos, f"{path}: {text}") for pos, path, text in warnings]
@@ -289,8 +295,8 @@ class Pipeline(Generic[I, O]):
 
     def run(self, data: I, *, hooks: Sequence[Hook] = (), threads: Optional[int] = None) -> O:
         """Run the pipeline on ``data``. The hooks get an event before and
-        after each step, and the warnings of the checks. Only the output
-        is kept: the data between the steps is freed.
+        after each operation, and the warnings of the checks. Only the output
+        is kept: the data between the operations is freed.
 
         ``threads`` is the number of threads (default: as many as CPUs).
         In a recipe, the branches of a fork run at the same time when
@@ -306,19 +312,19 @@ class Pipeline(Generic[I, O]):
     __call__ = run
 
     def run_all(self, data: I, *, hooks: Sequence[Hook] = (), threads: Optional[int] = None) -> list[Any]:
-        """Run the pipeline on ``data`` and give the output of each step,
+        """Run the pipeline on ``data`` and give the output of each operation,
         in order. Not for a recipe (use a hook, for example
         ``hooks.write_each``)."""
         if self._is_recipe():
-            raise TypeError("run_all is not for a recipe with branches; use a hook to see the output of each step")
+            raise TypeError("run_all is not for a recipe with branches; use a hook to see the output of each operation")
         _, kept = _core.run_steps(self._specs(), data, hooks=list(hooks), threads=threads, keep=True)
         return kept
 
 
 @dataclasses.dataclass(frozen=True)
-class Tap(Step[T, T]):
-    """A step that calls ``function(data)`` and gives the same data on (for
-    example to print or to save the data between two steps). It takes any
+class Tap(Operation[T, T]):
+    """An operation that calls ``function(data)`` and gives the same data on (for
+    example to print or to save the data between two operations). It takes any
     kind of data. An exception in the function stops the run."""
 
     function: Callable[[T], object]
@@ -337,18 +343,18 @@ class Tap(Step[T, T]):
 
 
 # ---------------------------------------------------------------------------
-# Recipe steps
+# Recipe operations
 
 
-def _pipeline(x: Union[Step[Any, Any], Pipeline[Any, Any]]) -> Pipeline[Any, Any]:
+def _pipeline(x: Union[Operation[Any, Any], Pipeline[Any, Any]]) -> Pipeline[Any, Any]:
     if isinstance(x, Pipeline):
         return x
-    if isinstance(x, Step):
+    if isinstance(x, Operation):
         return Pipeline((x,))
-    raise TypeError(f"a branch is a step or a pipeline, not {type(x).__name__}")
+    raise TypeError(f"a branch is an operation or a pipeline, not {type(x).__name__}")
 
 
-class Fork(Step[Any, Any]):
+class Fork(Operation[Any, Any]):
     """Branches: ``a & b & c``. Each branch gets the same input (a
     reference, not a copy); the output is the tuple of the branch outputs.
 
@@ -363,13 +369,13 @@ class Fork(Step[Any, Any]):
 
     _graph: ClassVar[bool] = True
 
-    def __init__(self, *branches: Union[Step[Any, Any], Pipeline[Any, Any]]) -> None:
+    def __init__(self, *branches: Union[Operation[Any, Any], Pipeline[Any, Any]]) -> None:
         if len(branches) < 2:
             raise TypeError("a fork needs 2 or more branches")
         self.branches: tuple[Pipeline[Any, Any], ...] = tuple(_pipeline(b) for b in branches)
         _core.recipe_check(self._spec())
 
-    def __and__(self, other: Union[Step[Any, Any], Pipeline[Any, Any]]) -> Fork:
+    def __and__(self, other: Union[Operation[Any, Any], Pipeline[Any, Any]]) -> Fork:
         return Fork(*self.branches, other)
 
     def __eq__(self, other: object) -> bool:
@@ -393,17 +399,17 @@ class Fork(Step[Any, Any]):
 
     @property
     def paths(self) -> list[str]:
-        """The path of each step in the branches, as ``Pipeline.paths``
+        """The path of each operation in the branches, as ``Pipeline.paths``
         gives it, for example ``"branch 2 / Heating"``."""
         return self.pipeline().paths
 
     def replace(
         self,
-        target: Union[str, Step[Any, Any], None] = None,
-        new: Union[Step[Any, Any], Pipeline[Any, Any], None] = None,
+        target: Union[str, Operation[Any, Any], None] = None,
+        new: Union[Operation[Any, Any], Pipeline[Any, Any], None] = None,
         **changes: Any,
     ) -> Any:
-        """A copy with one step of a branch changed, as
+        """A copy with one operation of a branch changed, as
         ``Pipeline.replace(target, new)``. A fork has no settings of its
         own."""
         if changes or target is None or new is None:
@@ -413,7 +419,7 @@ class Fork(Step[Any, Any]):
 
 
 @dataclasses.dataclass(frozen=True)
-class Keep(Step[Any, Any]):
+class Keep(Operation[Any, Any]):
     """Gives its input on as it is: a reference to the same data, not a
     copy. Use it to keep the input of a fork: ``(Keep() & Sixpak())``."""
 
@@ -433,7 +439,7 @@ Request = tuple[int, int, int, int, int, int]
 
 
 @dataclasses.dataclass(frozen=True)
-class Merger(Step[Any, Pointwise]):
+class Merger(Operation[Any, Pointwise]):
     """Merge a tuple of tapes into one (PREPRO MERGER), as
     ``rustjoy.prustpro.merger``. It takes the tuple that a fork gives; a
     None item (for example of ``Sixpak``) is skipped. ``requests`` are
@@ -465,7 +471,7 @@ class Merger(Step[Any, Pointwise]):
         return f"{type(self).__name__}({'all' if n == 0 else '1 range' if n == 1 else f'{n} ranges'})"
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class Sixpak(Step[Any, Any]):
+class Sixpak(Operation[Any, Any]):
     """PREPRO SIXPAK, then LINEAR of the MF=9 data that it makes (as
     ``rustjoy.prustpro.linearize_mf9``, default tolerance 0.01).
 
@@ -490,11 +496,11 @@ class Sixpak(Step[Any, Any]):
 
 
 @dataclasses.dataclass(frozen=True)
-class FuncStep(Step[Any, Any]):
-    """A Python function as a step: ``Step(function, name=...)``. The
+class FuncOperation(Operation[Any, Any]):
+    """A Python function as an operation: ``Operation(function, name=...)``. The
     function gets the input (a data object, a ``Tape``, None, or a tuple)
     and returns the output. The data is converted to Python objects only
-    for this step: a reference, not a copy."""
+    for this operation: a reference, not a copy."""
 
     function: Callable[[Any], Any]
     name: Optional[str] = None
@@ -503,12 +509,18 @@ class FuncStep(Step[Any, Any]):
 
     def __post_init__(self) -> None:
         if not callable(self.function):
-            raise TypeError("Step needs a function")
+            raise TypeError("Operation needs a function")
 
     def _spec(self) -> _Spec:
         name = self.name or getattr(self.function, "__name__", "function")
         return ("Func", {"function": self.function, "name": name})
 
     def describe(self) -> str:
-        return f"Step({self._spec()[1]['name']})"
+        return f"Operation({self._spec()[1]['name']})"
 
+
+
+# The names of rustjoy 0.6.0: ``Step`` is ``Operation``. ``Step(function)``
+# and ``isinstance(x, Step)`` work as before.
+Step = Operation
+FuncStep = FuncOperation

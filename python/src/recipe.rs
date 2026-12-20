@@ -77,7 +77,7 @@ struct PyFunc {
 
 impl std::fmt::Debug for PyFunc {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Step({})", self.name)
+        write!(f, "Operation({})", self.name)
     }
 }
 
@@ -86,7 +86,7 @@ impl Leaf for PyFunc {
         &self.name
     }
     fn describe(&self) -> String {
-        format!("Step({})", self.name)
+        format!("Operation({})", self.name)
     }
     fn shape(&self, _input: &Shape) -> Result<Shape, String> {
         Ok(Shape::Any)
@@ -196,7 +196,7 @@ fn node(spec: &Bound<'_, PyAny>) -> PyResult<Node> {
         "Merger" | "Select" => Node::leaf(merger(&name, &body)?),
         "Sixpak" => Node::leaf(sixpak(&body)?),
         "Func" => {
-            let (f, name) = function("Step", &body)?;
+            let (f, name) = function("Operation", &body)?;
             Node::leaf(PyFunc { f, name })
         }
         "Tap" => {
@@ -311,7 +311,7 @@ fn run_recipe(
 /// function or a hook gets a note with the step and its path.
 fn error_with_path(py: Python<'_>, e: FlowError) -> PyErr {
     let note = match &e {
-        FlowError::Hook { position, step, .. } => Some(format!("in step {} ({}) of the recipe", position, step)),
+        FlowError::Hook { position, step, .. } => Some(format!("in operation {} ({}) of the recipe", position, step)),
         _ => None,
     };
     let err = flow_error(py, e);

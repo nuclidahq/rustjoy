@@ -187,7 +187,7 @@ def test_select_step_and_pointwise_merge() -> None:
     merged_pw_tape = pp.merge_pointwise([sigma1, ref])
     assert isinstance(merged_pw_tape, rj.Pointwise)
     assert merged_pw_tape.evaluation is not None
-    step_names = [r.step for r in merged_pw_tape.history]
+    step_names = [r.operation for r in merged_pw_tape.history]
     assert any(s.startswith("Linear") for s in step_names)
     assert any(s.startswith("Recent") for s in step_names)
     assert any(s.startswith("Sigma1") for s in step_names)
@@ -198,7 +198,7 @@ def test_select_step_and_pointwise_merge() -> None:
 
     merged_both = pp.merge_pointwise([activated, njoy_filtered])
     assert isinstance(merged_both, rj.Pointwise)
-    both_steps = [r.step for r in merged_both.history]
+    both_steps = [r.operation for r in merged_both.history]
     assert any(s.startswith("Activate") for s in both_steps)
     assert any(s.startswith("Select") for s in both_steps)
     assert both_steps[-1] == "Merger"

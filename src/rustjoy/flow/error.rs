@@ -66,13 +66,13 @@ impl fmt::Display for FlowError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             FlowError::Setting { step, message } => write!(f, "{}: {}", step, message),
-            FlowError::Pipeline { position, step, message } => write!(f, "step {} ({}): {}", position, step, message),
+            FlowError::Pipeline { position, step, message } => write!(f, "operation {} ({}): {}", position, step, message),
             FlowError::Format(m) => write!(f, "format: {}", m),
             FlowError::Data(m) => write!(f, "data: {}", m),
             FlowError::Io(e) => write!(f, "{}", e),
-            FlowError::Njoy { position, step, error } => write!(f, "step {} ({}): {}", position, step, error),
-            FlowError::Prepro { position, step, error } => write!(f, "step {} ({}): {}", position, step, error),
-            FlowError::Hook { position, step, error } => write!(f, "step {} ({}): hook: {}", position, step, error),
+            FlowError::Njoy { position, step, error } => write!(f, "operation {} ({}): {}", position, step, error),
+            FlowError::Prepro { position, step, error } => write!(f, "operation {} ({}): {}", position, step, error),
+            FlowError::Hook { position, step, error } => write!(f, "operation {} ({}): hook: {}", position, step, error),
         }
     }
 }
