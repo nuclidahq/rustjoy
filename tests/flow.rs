@@ -126,6 +126,38 @@ fn evaluation_needs_one_material() {
     assert!(Library::merge(&[]).is_err());
 }
 
+/// Runs `f` on a new thread; fails if it takes more than `secs` seconds
+/// (a loop in a module would hang the test run).
+fn within<T: Send + 'static>(secs: u64, f: impl FnOnce() -> T + Send + 'static) -> T {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(secs)).expect("time limit: the call did not return")
+}
+
+/// MODER writes MAT 1 on the label of its tapes, so the label of MAT 1 of
+/// the photon library, taken out with MODER, has the MAT of the material.
+/// The MODER material search (findf) then went back to the start of the
+/// tape and read the label for ever (NJOY2016 does the same).
+#[test]
+fn merge_of_mat_1_has_no_loop() {
+    let lib = within(30, || {
+        let p = examples().join("photon-gaminr").join("tape30");
+        let lib = Library::from_file(p).unwrap();
+        let h = lib.get_mat(1).unwrap();
+        let u = lib.get_mat(92).unwrap();
+        (Library::merge(&[&h]).unwrap(), Library::merge(&[&u]).unwrap(), Library::merge(&[&h, &u]).unwrap())
+    });
+    let mats = |l: &Library| l.materials().iter().map(|m| m.mat).collect::<Vec<_>>();
+    assert_eq!(mats(&lib.0), vec![1]);
+    assert_eq!(mats(&lib.1), vec![92]);
+    assert_eq!(mats(&lib.2), vec![1, 92]);
+    // The material data are the same as in the evaluation.
+    let h = Evaluation::from_tape(lib.0.tape().clone()).unwrap();
+    assert_eq!(h.sections(), lib.2.get_mat(1).unwrap().sections());
+}
+
 #[test]
 fn library() {
     let lib = Library::merge(&[h2(), sn119()]).unwrap();
