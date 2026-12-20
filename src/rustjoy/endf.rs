@@ -1714,7 +1714,16 @@ impl Ctx {
                 }
                 300 => {
                     self.skiprz(ntape, -2);
+                    // Not in NJOY2016: at the start of the tape the card read
+                    // is the tape label, the card before the first HEAD card.
+                    // A label with the MAT of the material (MODER writes MAT 1
+                    // on its labels) passes the tests below, and NJOY2016 then
+                    // backspaces to the start and reads the label for ever.
+                    let at_start = self.io.position(itape) == 0;
                     let r = self.findf_read(ntape);
+                    if at_start {
+                        return;
+                    }
                     ff = r;
                     let (math, mfh, mth) = r;
                     if mth > 0 {
