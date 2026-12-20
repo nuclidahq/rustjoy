@@ -168,6 +168,11 @@ class Record:
 
 Data = Union[Evaluation, Library, Pointwise, Groupwise, Product]
 
+EventData = Union[Data, Tape, tuple[Any, ...]]
+"""What a hook can get as the input or the output: a data object, or in a
+recipe also a ``Tape`` (the output of a ``Merger`` of many materials) or a
+tuple (the output of a fork)."""
+
 @final
 class OperationEvent:
     """What a hook gets: an operation starts or ends, or a check gives a warning."""
@@ -195,9 +200,9 @@ class OperationEvent:
     @property
     def warning(self) -> Optional[str]: ...
     @property
-    def input(self) -> Optional[Data]: ...
+    def input(self) -> Optional[EventData]: ...
     @property
-    def output(self) -> Optional[Data]:
+    def output(self) -> Optional[EventData]:
         """The output of the operation (only at "end")."""
     @property
     def seconds(self) -> Optional[float]: ...
@@ -250,3 +255,6 @@ def sixpak(data: Pointwise, *, ranges: Sequence[tuple[int, int, int, int]] = ())
 def formats() -> list[str]:
     """The names of the file formats."""
 def names() -> dict[str, list[str]]: ...
+
+StepEvent = OperationEvent
+"""The old name of ``OperationEvent`` (rustjoy 0.6.0)."""

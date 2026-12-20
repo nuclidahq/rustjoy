@@ -32,8 +32,9 @@ branch that has more than one operation in brackets:
 fork = (Linear() | Recent()) & (Reconstruct() | Broaden(temperatures=[293.6]))
 ```
 
-An operation after a fork gets the tuple. Only a `Merger` or an `Operation(function)`
-can take a tuple. An operation that takes one tape and gets a tuple is an error
+An operation after a fork gets the tuple. Only `Merger`, `Operation(function)`,
+`Tap` and `Keep` can take a tuple (`Tap` and `Keep` give it on as it is).
+An operation that takes one tape and gets a tuple is an error
 when you make the recipe, not when it runs:
 
 ```text
@@ -186,8 +187,8 @@ The hooks get an event for each operation, also for the operations in the branch
 When a chain has more than one fork, the path also tells the fork, for
 example `fork 2 / branch 1 / Recent`. A fork in a branch adds a part for
 each level, for example `branch 2 / branch 1 / Sixpak`. Use these paths
-with `recipe.replace(path, new_step)`; a fork also has `fork.paths` and
-`fork.replace(path, new_step)`.
+with `recipe.replace(path, new_operation)`; a fork also has `fork.paths` and
+`fork.replace(path, new_operation)`.
 `event.output` is a read-only view of the output; the data is freed when
 the hook no longer holds it.
 

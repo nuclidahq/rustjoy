@@ -105,6 +105,8 @@ class Operation(Generic[I, O]):
         return self.pipeline() | other
 
     def __and__(self, other: Union[Operation[Any, Any], Pipeline[Any, Any]]) -> Fork:
+        if not isinstance(other, (Operation, Pipeline)):
+            return NotImplemented
         return Fork(self, other)
 
     def __ror__(self, data: I) -> O:
@@ -185,7 +187,8 @@ class Pipeline(Generic[I, O]):
         for s in self._leaves():
             if s._input is not None:
                 return s._input
-            if s._output is not None:
+            if not isinstance(s, (Tap, Keep)):
+                # A Python function, a Merger, ...: any input.
                 return None
         return None
 
@@ -206,9 +209,11 @@ class Pipeline(Generic[I, O]):
     def __or__(self, other: Union[Operation[O, T], Pipeline[O, T]]) -> Pipeline[I, T]:
         if not isinstance(other, (Operation, Pipeline)):
             return NotImplemented
-        p: Pipeline[I, T] = Pipeline(self._steps)
+        # ``self`` is already checked: copy its operations, do not check them again.
+        p: Pipeline[I, T] = Pipeline()
+        p._steps = self._steps
         others = other._steps if isinstance(other, Pipeline) else (other,)
-        if any(s._graph for s in others) and not p._is_recipe():
+        if p._is_recipe() or any(s._graph for s in others):
             # Check the whole recipe once (not one operation at a time).
             p._steps += others
             _core.recipe_check(p._tree())
@@ -218,6 +223,8 @@ class Pipeline(Generic[I, O]):
         return p
 
     def __and__(self, other: Union[Operation[Any, Any], Pipeline[Any, Any]]) -> Fork:
+        if not isinstance(other, (Operation, Pipeline)):
+            return NotImplemented
         return Fork(self, other)
 
     def __ror__(self, data: I) -> O:
@@ -386,6 +393,8 @@ class Fork(Operation[Any, Any]):
         _core.recipe_check(self._spec())
 
     def __and__(self, other: Union[Operation[Any, Any], Pipeline[Any, Any]]) -> Fork:
+        if not isinstance(other, (Operation, Pipeline)):
+            return NotImplemented
         return Fork(*self.branches, other)
 
     def __eq__(self, other: object) -> bool:

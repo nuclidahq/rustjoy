@@ -107,7 +107,9 @@ impl Value {
     pub fn shape(&self) -> Shape {
         match self {
             Value::None => Shape::MaybeNone(None),
-            Value::Data(d) => Shape::One { kind: Some(d.kind()), loose: true },
+            // Data keeps its kind, as in a plain pipeline: an evaluation does
+            // not go into an operation that needs pointwise data.
+            Value::Data(d) => Shape::One { kind: Some(d.kind()), loose: false },
             Value::Tape(_) => Shape::One { kind: None, loose: true },
             Value::Tuple(v) => Shape::Tuple(v.iter().map(Value::shape).collect()),
         }
@@ -196,9 +198,8 @@ pub enum Shape {
     /// Not known (the output of a Python function).
     Any,
     /// One tape of the kind (`None`: any kind). `loose`: the tape converts
-    /// to an evaluation or to pointwise data (the input of the recipe, and
-    /// the output of a merger); else it must be the kind that the next step
-    /// takes.
+    /// to an evaluation or to pointwise data (a tape, and the output of a
+    /// merger); else it must be the kind that the next step takes.
     One {
         /// The kind of data.
         kind: Option<DataKind>,
@@ -955,7 +956,7 @@ impl Run<'_, '_> {
         match c {
             Compiled::Leaf { leaf, path, position } => {
                 if self.stop.load(Ordering::Relaxed) {
-                    return Err(FlowError::Data("stopped: an other branch failed".into()));
+                    return Err(FlowError::Data("stopped: another branch failed".into()));
                 }
                 let ev = |phase, output, seconds| RecipeEvent {
                     position: *position,

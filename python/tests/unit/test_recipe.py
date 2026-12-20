@@ -394,7 +394,7 @@ def test_fixup_dictin_after_a_merger(h2: rj.Evaluation) -> None:
 
 def test_tap_after_a_fork_gets_the_tuple(h2: rj.Evaluation) -> None:
     seen: list[str] = []
-    r = (Linear() & Recent()) | rj.Tap(lambda d: seen.append(type(d).__name__)) | Merger(EVERYTHING)
+    r = (Linear() & (Linear() | Recent())) | rj.Tap(lambda d: seen.append(type(d).__name__)) | Merger(EVERYTHING)
     out = r.run(h2)
     assert seen == ["tuple"]
     assert isinstance(out, rj.Pointwise)
@@ -444,3 +444,29 @@ def operations_all() -> list[str]:
     import rustjoy.operations as operations
 
     return list(operations.__all__)
+
+
+def test_a_recipe_does_not_take_an_evaluation_for_pointwise_data(h2: rj.Evaluation) -> None:
+    # As in a plain pipeline: Broaden needs Reconstruct (or Linear) first.
+    r = Keep() & Broaden(temperatures=[300.0])
+    with pytest.raises(rj.PipelineError, match="Broaden needs Pointwise data, but it gets Evaluation data"):
+        r.run(h2)
+    with pytest.raises(rj.PipelineError, match="Broaden needs Pointwise data"):
+        r.check(h2)
+
+
+def test_the_input_kind_after_a_python_function_is_any() -> None:
+    assert (Operation(lambda x: x) | Reconstruct()).input_kind is None
+    assert (Keep() | rj.Tap(print) | Reconstruct()).input_kind == "Evaluation"
+
+
+def test_and_gives_the_other_side_a_chance() -> None:
+    class Other:
+        def __rand__(self, left: object) -> str:
+            return "other"
+
+    assert (Linear() & Other()) == "other"
+    assert ((Linear() | Recent()) & Other()) == "other"
+    assert ((Linear() & Recent()) & Other()) == "other"
+    with pytest.raises(TypeError):
+        Linear() & 42  # type: ignore[operator]
