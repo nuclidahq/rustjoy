@@ -37,8 +37,8 @@ can take a tuple. A step that takes one tape and gets a tuple is an error
 when you make the recipe, not when it runs:
 
 ```text
-PipelineError: Activate takes one tape, but it gets a tuple of 2 tapes
-(from a & b); join them with Merger(...) first
+PipelineError: step 3 (Activate): Activate takes one tape, but it gets a
+tuple of 2 tapes (from a & b); join them with Merger(...) first
 ```
 
 ## The recipe steps
@@ -83,22 +83,50 @@ Recent(tolerance_table=table, ranges=ALL)   # PREPRO RECENT uses tolerance_table
 ## A full recipe
 
 The NIS processing of one evaluation: PREPRO for the pointwise data and the
-activation data, NJOY for the heating data, then the groups.
+activation data, NJOY for the heating data, then the groups. The settings
+are those of NIS. `add_mt5` is a place for your own Python step (NIS adds
+the residual production data there). The test
+`python/tests/integration/test_recipe_nis.py` runs this example.
 
+<!-- example: full-recipe -->
 ```python
-from rustjoy import Evaluation
+from rustjoy import Evaluation, hooks
 from rustjoy.steps import *
 
-pointwise = (Linear(tolerance=1e-4, minimum_cross_section=1e-10)
-             | Recent(tolerance_table=TOLERANCES, minimum_cross_section=1e-10, ranges=ALL)
-             | Sigma1(temperature=293.6, tolerance_table=TOLERANCES, minimum_cross_section=1e-10))
-activated = (Keep() & Sixpak(minimum_cross_section=1e-10)) | Merger(MERGE_PREPRO) | Activate()
+T = 293.6     # the temperature (K)
+XS = 1e-10    # the minimum cross section (barns)
+TOLERANCES = [(0.0, 1e-4), (1.0, 1e-4), (2.0, 1e-3), (2e8, 1e-3)]
+MERGE_PREPRO = [(0, 1, 1, 0, 99, 999), (0, 1, 1, 0, 99, 999)]
+MERGE_NJOY = [(1, 1, 1, 9999, 99, 220), (1, 1, 222, 9999, 99, 999)]
+MERGE_BOTH = [(0, 1, 1, 0, 99, 999), (0, 3, 203, 0, 3, 447)]
+MERGE_SELECT = [(1, 1, 1, 9999, 2, 999), (1, 3, 1, 9999, 3, 2),
+                (1, 3, 4, 9999, 3, 999), (1, 4, 1, 9999, 99, 999)]
+MERGE_FINAL = [(0, 1, 1, 0, 3, 999), (0, 8, 1, 0, 8, 999),
+               (0, 10, 1, 0, 10, 999), (0, 33, 1, 0, 33, 999),
+               (0, 40, 1, 0, 40, 999)]
+
+
+def add_mt5(tape):
+    """Your own step: it gets the tape and gives the changed tape."""
+    return tape
+
+
+pointwise = (Linear(tolerance=1e-4, minimum_cross_section=XS)
+             | Recent(tolerance_table=TOLERANCES, minimum_cross_section=XS,
+                      ranges=ALL)
+             | Sigma1(temperature=T, tolerance_table=TOLERANCES,
+                      minimum_cross_section=XS))
+activated = ((Keep() & Sixpak(minimum_cross_section=XS))
+             | Merger(MERGE_PREPRO)
+             | Activate())
 heating = (Reconstruct(tolerance=0.001)
-           | Broaden(temperatures=[293.6], tolerance=0.001)
-           | Unresolved(temperatures=[293.6], sigma_zeros=[1e10])
-           | Heating(kerma=["elastic", "nonelastic", "inelastic", "fission", "disappearance", "proton", "alpha"],
+           | Broaden(temperatures=[T], tolerance=0.001)
+           | Unresolved(temperatures=[T], sigma_zeros=[1e10])
+           | Heating(kerma=["elastic", "nonelastic", "inelastic", "fission",
+                            "disappearance", "proton", "alpha"],
                      local_photons=True)
-           | Heating(kerma=["photon", "kinematic", "damage"], local_photons=True)
+           | Heating(kerma=["photon", "kinematic", "damage"],
+                     local_photons=True)
            | GasProduction()
            | Select(MERGE_NJOY))
 recipe = (((pointwise | activated) & heating)
@@ -108,11 +136,15 @@ recipe = (((pointwise | activated) & heating)
           | Select(MERGE_FINAL)
           | Fixup(reconstruct_mode=1)
           | Dictin()
-          | Groupie(group_bounds=bounds, ranges=[(1, 1, 1, 9999, 99, 999)]))
+          | Groupie(ranges=[(1, 1, 1, 9999, 99, 999)]))
 
-product = Evaluation.from_file("n-028_Ni_063.endf") | recipe
-product = recipe.run(evaluation, hooks=[hooks.progress()], threads=4)
+ni63 = Evaluation.from_file("n-028_Ni_063.endf")
+groups = recipe.run(ni63, hooks=[hooks.progress()], threads=4)
+groups.to_file("ni63-groups.endf")
 ```
+
+`data | recipe` is the same as `recipe.run(data)` with the default
+settings.
 
 The recipe is a value: make it once and run it on each evaluation, from
 more than one thread or process at the same time.
@@ -128,6 +160,11 @@ more than one thread or process at the same time.
   one) for its modules. The default is the number of CPUs.
 
 The output is the same for each number of threads.
+
+With `threads=n` (n of 2 or more), the hooks and the `Step` functions of a
+branch run on a worker thread, not on the thread that calls `run`. Code
+that must run on the main thread (for example a matplotlib window) can
+fail there. Use `threads=1`, or keep that code out of the hooks.
 
 The peak memory is different. With `threads=1`, only one branch holds its
 data at a time. With more threads, all the branches hold their data at the
@@ -147,7 +184,10 @@ The hooks get an event for each step, also for the steps in the branches.
 `event.path` tells where the step is in the recipe, for example
 `branch 2 / Heating #2`: the second `Heating` step of the second branch.
 When a chain has more than one fork, the path also tells the fork, for
-example `fork 2 / branch 1 / Recent`.
+example `fork 2 / branch 1 / Recent`. A fork in a branch adds a part for
+each level, for example `branch 2 / branch 1 / Sixpak`. Use these paths
+with `recipe.replace(path, new_step)`; a fork also has `fork.paths` and
+`fork.replace(path, new_step)`.
 `event.output` is a read-only view of the output; the data is freed when
 the hook no longer holds it.
 
@@ -192,5 +232,5 @@ A target that is not in the recipe, or is there more than one time, is a
 ## The function API
 
 The functions (`rustjoy.prustpro.linear`, `merger`, ...) and the plain
-pipelines of rustjoy 0.6.0 are not changed. A pipeline with no recipe step
-runs as in 0.6.0.
+pipelines of rustjoy 0.6.0 are not changed. A pipeline with only 0.6.0 steps
+runs as in 0.6.0. (`Select` is new after 0.6.0.)

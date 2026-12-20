@@ -262,7 +262,7 @@ to operations that must stay as they are:
 ## Recipes against the NIS pipeline of 0.6.0
 
 The NIS processing of one evaluation, as one recipe
-({doc}`guide/recipes`), against the same processing with the functions of 0.6.0: the PREPRO
+([recipes guide](guide/recipes.md)), against the same processing with the functions of 0.6.0: the PREPRO
 functions one by one on the main thread, with the NJOY pipeline in a
 parallel Python thread (`threads=1`), then the MERGER calls, the MT5 step
 and the PREPRO group steps. The outputs are byte for byte the same.

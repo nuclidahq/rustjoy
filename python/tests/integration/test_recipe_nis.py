@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -299,3 +301,14 @@ def test_the_nis_recipe_gives_the_bytes_of_the_fortran_decks(name: str, tmp_path
     assert result["ok"], result["error"]
     decks = Path(result["output"]).read_bytes()
     assert nis_recipe(mat).run(Evaluation.from_file(file), threads=1).to_bytes() == decks
+
+
+def test_the_full_recipe_of_the_guide_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The example "A full recipe" of docs/guide/recipes.md runs as it is."""
+    guide = (HERE.parents[3] / "docs" / "guide" / "recipes.md").read_text()
+    m = re.search(r"<!-- example: full-recipe -->\n```python\n(.*?)```", guide, re.S)
+    assert m, "no full-recipe example in recipes.md"
+    shutil.copy(path("Ni63"), tmp_path / "n-028_Ni_063.endf")
+    monkeypatch.chdir(tmp_path)
+    exec(compile(m.group(1), "recipes.md", "exec"), {})
+    assert (tmp_path / "ni63-groups.endf").stat().st_size > 0

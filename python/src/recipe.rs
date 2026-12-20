@@ -16,10 +16,10 @@ use pyo3::types::{PyDict, PyTuple};
 
 use njoy::deck::Options;
 use njoy::flow::recipe::{self, Keep, Leaf, Merger, Node, Recipe, RecipeEvent, RecipeRunner, Shape, Sixpak, StepLeaf, Value};
-use njoy::flow::{Failure, FlowError, Phase};
+use njoy::flow::{Failure, FlowError, Phase, State};
 use njoy::prepro::{LinearOpts, MergerOpts};
 
-use crate::flow::{build, flow_error, from_py, to_py, OrPy, PyHook, PyStepEvent, PyTap, Settings};
+use crate::flow::{build, flow_error, from_py, to_py, OrPy, PyHook, PyStepEvent, Settings};
 use crate::{get, options, Tape};
 
 // ---------------------------------------------------------------------------
@@ -102,6 +102,47 @@ impl Leaf for PyFunc {
 }
 
 // ---------------------------------------------------------------------------
+// Tap in a recipe
+
+/// `Tap(function)` in a recipe: it calls the function with its input and
+/// gives the same input on. It takes any value, also the tuple of a fork, and
+/// it changes neither the shape nor the state of the data.
+struct PyTapLeaf {
+    f: Py<PyAny>,
+    name: String,
+}
+
+impl std::fmt::Debug for PyTapLeaf {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Tap({})", self.name)
+    }
+}
+
+impl Leaf for PyTapLeaf {
+    fn name(&self) -> &str {
+        "Tap"
+    }
+    fn describe(&self) -> String {
+        format!("Tap({})", self.name)
+    }
+    fn shape(&self, input: &Shape) -> Result<Shape, String> {
+        Ok(input.clone())
+    }
+    fn check_state(&self, state: Option<State>, _input: &Shape) -> Result<(Option<State>, Vec<String>), String> {
+        Ok((state, Vec::new()))
+    }
+    fn apply(&self, input: &Value, _options: &Options) -> Result<Value, Failure> {
+        Python::attach(|py| {
+            let arg = value_to_py(py, input)?;
+            self.f.call1(py, (arg,))?;
+            Ok::<_, PyErr>(())
+        })
+        .map_err(|e| Failure::Hook(Box::new(e)))?;
+        Ok(input.clone())
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Specs
 
 fn merger(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Merger> {
@@ -160,7 +201,7 @@ fn node(spec: &Bound<'_, PyAny>) -> PyResult<Node> {
         }
         "Tap" => {
             let (f, name) = function("Tap", &body)?;
-            Node::Leaf(Arc::new(StepLeaf(Arc::new(PyTap { f, name }))))
+            Node::leaf(PyTapLeaf { f, name })
         }
         _ => Node::Leaf(Arc::new(StepLeaf(build(&name, &body)?))),
     })

@@ -391,8 +391,25 @@ class Fork(Step[Any, Any]):
     def __repr__(self) -> str:
         return f"Fork{self.describe()}"
 
-    def replace(self, **changes: Any) -> Any:
-        raise TypeError("a fork has no settings; use Pipeline.replace(path, step)")
+    @property
+    def paths(self) -> list[str]:
+        """The path of each step in the branches, as ``Pipeline.paths``
+        gives it, for example ``"branch 2 / Heating"``."""
+        return self.pipeline().paths
+
+    def replace(
+        self,
+        target: Union[str, Step[Any, Any], None] = None,
+        new: Union[Step[Any, Any], Pipeline[Any, Any], None] = None,
+        **changes: Any,
+    ) -> Any:
+        """A copy with one step of a branch changed, as
+        ``Pipeline.replace(target, new)``. A fork has no settings of its
+        own."""
+        if changes or target is None or new is None:
+            raise TypeError("a fork has no settings; use fork.replace(target, new), with a path from fork.paths")
+        (fork,) = self.pipeline().replace(target, new)._steps
+        return fork
 
 
 @dataclasses.dataclass(frozen=True)
@@ -421,7 +438,12 @@ class Merger(Step[Any, Pointwise]):
     ``rustjoy.prustpro.merger``. It takes the tuple that a fork gives; a
     None item (for example of ``Sixpak``) is skipped. ``requests`` are
     ``(mat1, mf1, mt1, mat2, mf2, mt2)`` ranges to keep (empty: all). The
-    output is ``Pointwise`` data if it has one material, else a ``Tape``."""
+    output is ``Pointwise`` data if it has one material, else a ``Tape``.
+
+    For type checkers the output is ``Pointwise`` (the usual case), so that
+    ``Merger(...) | Activate()`` checks. With more than one material, the
+    output is a ``Tape`` at run time: check ``isinstance(out, Tape)`` before
+    you use methods of ``Pointwise``."""
 
     requests: Sequence[Request] = ()
     label: str = "MERGED ENDF TAPE"

@@ -14,14 +14,17 @@
     (PREPRO MERGER); it skips `None` items.
   * `Select(requests)` (the PREPRO step `rustjoy.prustpro.Select`) also
     works in a recipe, where it also takes an `Evaluation` or a `Tape` of
-    many materials. Its default label and tape number are now those of
-    MERGER (`MERGED ENDF TAPE`, 1), and `label=""` goes to MERGER as it is.
+    many materials. `Select` came after 0.6.0; this release changes it:
+    its default label and tape number are now those of MERGER
+    (`MERGED ENDF TAPE`, 1), and `label=""` goes to MERGER as it is.
     `requests` can be given without its name: `Select(requests)`.
   * `Sixpak(ranges, ...)` is SIXPAK, then LINEAR of its MF=9 data
     (tolerance 0.01). It gives `None` when there is no MF=6 data.
   * `Step(function, name=...)` makes a Python function a step.
   * `Pipeline.describe()`, `Pipeline.paths` and
-    `Pipeline.replace(target, new)`.
+    `Pipeline.replace(target, new)`; a fork has `paths` and
+    `replace(target, new)` too.
+  * `Tap(function)` also works after a fork: the function gets the tuple.
   * The hooks get the steps in the branches. `StepEvent.path` tells where a
     step is, for example `branch 2 / Heating #2` (with `fork k / ` first when a
     chain has more than one fork). The errors give the path
@@ -50,5 +53,5 @@
 
 ### Not changed
 
-* The functions of `rustjoy.prustpro` and `rustjoy.njoy`, and the plain
-  pipelines, give the same bytes as in 0.6.0.
+* The functions of `rustjoy.prustpro` and `rustjoy.njoy` of 0.6.0, and the
+  plain pipelines made of 0.6.0 steps, give the same bytes as in 0.6.0.

@@ -278,7 +278,8 @@ class Select(Step[Pointwise, Pointwise]):
     ``label=""`` as it is. In a recipe, ``Select`` also takes an
     ``Evaluation`` or a ``Tape`` of many materials (for example the output
     of a ``Merger``); it gives ``Pointwise`` data if the output has one
-    material, else a ``Tape``.
+    material, else a ``Tape``. For type checkers the output is always
+    ``Pointwise``, the usual case.
     """
 
     _input: ClassVar[Optional[str]] = "Pointwise"

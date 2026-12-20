@@ -5,7 +5,7 @@
 The next release adds recipes ({doc}`guide/recipes`): the NJOY steps and the
 PREPRO steps in one pipeline, with forks (`&`) and joins (`Merger`). The
 0.6.0 code works with no change: the functions of `rustjoy.prustpro` and the
-plain pipelines give the same bytes as in 0.6.0.
+plain pipelines made of 0.6.0 steps give the same bytes as in 0.6.0.
 
 | 0.6.0 | With recipes |
 | --- | --- |

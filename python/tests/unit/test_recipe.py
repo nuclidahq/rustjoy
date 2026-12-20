@@ -390,3 +390,26 @@ def test_fixup_dictin_after_a_merger(h2: rj.Evaluation) -> None:
     out = (Linear() | Recent() | (Keep() & Sixpak()) | Merger(EVERYTHING) | Activate() | Fixup() | Dictin()).run(h2)
     t = pp.merger([pp.Tape.from_bytes(recent_bytes(h2))], requests=EVERYTHING)
     assert out.to_bytes() == pp.dictin(pp.fixup(pp.activate(t))).to_bytes()
+
+
+def test_tap_after_a_fork_gets_the_tuple(h2: rj.Evaluation) -> None:
+    seen: list[str] = []
+    r = (Linear() & Recent()) | rj.Tap(lambda d: seen.append(type(d).__name__)) | Merger(EVERYTHING)
+    out = r.run(h2)
+    assert seen == ["tuple"]
+    assert isinstance(out, rj.Pointwise)
+
+
+def test_tap_after_a_step_function_keeps_its_shape(h2: rj.Evaluation) -> None:
+    r = Linear() | Step(lambda x: (x, x)) | rj.Tap(lambda d: None) | Merger(EVERYTHING)
+    r.check(h2)
+
+
+def test_a_fork_has_paths_and_replace() -> None:
+    f = Linear() & Recent()
+    assert f.paths == ["branch 1 / Linear", "branch 2 / Recent"]
+    g = f.replace("branch 2 / Recent", Sigma1())
+    assert isinstance(g, Fork)
+    assert g.paths == ["branch 1 / Linear", "branch 2 / Sigma1"]
+    with pytest.raises(TypeError, match="no settings"):
+        f.replace(tolerance=0.01)
