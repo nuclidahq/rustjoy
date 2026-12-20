@@ -10,7 +10,7 @@
 #![allow(dead_code)]
 
 use std::collections::HashMap;
-use std::io::Write;
+use std::io::{BufRead, Write};
 use std::sync::Arc;
 
 use crate::ffmt;
@@ -152,11 +152,21 @@ pub struct WorkerAbort;
 
 impl Io {
     pub fn new(input_text: Vec<u8>, tapes: TapeStore) -> Box<Io> {
+        Self::with_input(ListInput::new(input_text), tapes)
+    }
+
+    /// An `Io` that reads its input records from `reader` one at a time,
+    /// when a READ needs them (see [`ListInput::from_reader`]).
+    pub fn from_reader(reader: Box<dyn BufRead + Send>, tapes: TapeStore) -> Box<Io> {
+        Self::with_input(ListInput::from_reader(reader), tapes)
+    }
+
+    fn with_input(input: ListInput, tapes: TapeStore) -> Box<Io> {
         Box::new(Io {
             units: HashMap::new(),
             tapes,
             out: Vec::new(),
-            input: ListInput::new(input_text),
+            input,
             quiet: false,
             touched: false,
             term: None,
@@ -470,6 +480,8 @@ pub fn getc(v: &Option<Val>, n: usize, d: &str) -> String {
 pub struct ListInput {
     lines: Vec<Vec<u8>>,
     rec: usize,
+    /// where the records after `lines` come from; None: `lines` is all
+    source: Option<Box<dyn BufRead + Send>>,
 }
 
 enum Tok {
@@ -491,7 +503,38 @@ impl ListInput {
         if start < text.len() {
             lines.push(text[start..].to_vec());
         }
-        ListInput { lines, rec: 0 }
+        ListInput { lines, rec: 0, source: None }
+    }
+
+    /// Input that reads its records from `reader` only when a READ needs
+    /// them, as gfortran reads standard input. NJOY2016 reads its deck this
+    /// way, so a program that writes the deck to a pipe and keeps the pipe
+    /// open (OpenMC's `openmc.data.njoy`) gets its run, as with NJOY2016.
+    pub fn from_reader(reader: Box<dyn BufRead + Send>) -> Self {
+        ListInput { lines: Vec::new(), rec: 0, source: Some(reader) }
+    }
+
+    /// Whether record `i` exists: records up to `i` are read from the
+    /// source if they are not read yet.
+    fn has_line(&mut self, i: usize) -> bool {
+        while i >= self.lines.len() {
+            let Some(src) = self.source.as_mut() else { return false };
+            let mut buf = Vec::new();
+            match src.read_until(b'\n', &mut buf) {
+                Ok(0) => {
+                    self.source = None;
+                    return false;
+                }
+                Ok(_) => {
+                    if buf.last() == Some(&b'\n') {
+                        buf.pop();
+                    }
+                    self.lines.push(buf);
+                }
+                Err(e) => panic!("reading standard input: {}", e),
+            }
+        }
+        true
     }
 
     /// Perform one list-directed READ for the given item kinds. Items that
@@ -512,7 +555,7 @@ impl ListInput {
     /// list. A slash ends the READ early: the result is then shorter.
     pub fn read_dyn(&mut self, mut next: impl FnMut(&[Option<Val>]) -> Option<Kind>) -> Vec<Option<Val>> {
         let mut out: Vec<Option<Val>> = Vec::new();
-        if self.rec >= self.lines.len() {
+        if !self.has_line(self.rec) {
             fatal_runtime("Fortran runtime error: End of file (standard input)");
         }
         let mut line = self.rec;
@@ -620,7 +663,7 @@ impl ListInput {
         _kind: Kind,
     ) -> Tok {
         loop {
-            if *line >= self.lines.len() {
+            if !self.has_line(*line) {
                 fatal_runtime("Fortran runtime error: End of file (standard input)");
             }
             let l = &self.lines[*line];
@@ -661,7 +704,7 @@ impl ListInput {
                     if *p >= l.len() {
                         *line += 1;
                         *p = 0;
-                        if *line >= self.lines.len() {
+                        if !self.has_line(*line) {
                             fatal_runtime("Fortran runtime error: End of file (standard input)");
                         }
                         continue;

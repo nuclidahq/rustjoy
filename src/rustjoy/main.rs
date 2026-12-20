@@ -12,7 +12,6 @@
 use rustjoy::deck::{DeckState, Options};
 use rustjoy::{ffmt, fio, tape, util};
 
-use std::io::Read;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::path::Path;
 
@@ -26,11 +25,13 @@ fn main() {
         println!("rustjoy {} (NJOY2016 {}, {})", rustjoy::VERSION, rustjoy::NJOY_VERSION, rustjoy::NJOY_COMMIT);
         return;
     }
-    let mut input = Vec::new();
-    std::io::stdin().read_to_end(&mut input).expect("reading standard input");
+    // The deck is read one record at a time, when a card needs it, as
+    // NJOY2016 reads it: a program that writes the deck to a pipe and keeps
+    // the pipe open does not wait for ever.
+    let input = Box::new(std::io::BufReader::new(std::io::stdin()));
     // A tape is read from its file the first time a unit opens it.
     let tapes = tape::TapeStore::with_source(Box::new(|name| std::fs::read(name).ok()));
-    let io = fio::Io::new(input, tapes);
+    let io = fio::Io::from_reader(input, tapes);
     let opts = Options { threads: util::threads_from_env() };
     let mut deck = DeckState::new(io, &opts);
 
