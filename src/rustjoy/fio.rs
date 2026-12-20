@@ -290,6 +290,12 @@ impl Io {
         }
     }
 
+    /// The number of records before the position of unit nun (0 at the
+    /// start of the tape, or for a unit that is not open).
+    pub fn position(&self, nun: i32) -> usize {
+        self.units.get(&nun).map_or(0, |u| u.pos)
+    }
+
     pub fn backspace(&mut self, nun: i32) {
         if let Some(u) = self.units.get_mut(&nun) {
             if u.pos > 0 {
