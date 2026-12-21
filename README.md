@@ -154,6 +154,13 @@ with Cargo:
 cargo install rustjoy
 ```
 
+With [cargo-binstall](https://github.com/cargo-bins/cargo-binstall), Cargo
+installs the release binaries and does not compile:
+
+```bash
+cargo binstall rustjoy
+```
+
 Then run your NJOY input deck as before. The deck comes from standard input,
 the listing goes to `output`, and the tapes are `tapeNN` files:
 
