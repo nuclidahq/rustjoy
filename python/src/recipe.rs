@@ -1,10 +1,10 @@
 //! Python bindings of `rustjoy::flow::recipe`: recipes with branches (`&`),
-//! joins (`Merger`), `Keep`, `Sixpak` and Python functions as steps.
+//! joins (`Merger`), `Keep`, `Sixpak` and Python functions as operations.
 //!
 //! A recipe comes from Python as a tree of specs:
-//! `("Chain", [spec, ...])`, `("Fork", [spec, ...])`, or a step
+//! `("Chain", [spec, ...])`, `("Fork", [spec, ...])`, or an operation
 //! `(name, settings)`. The names "Keep", "Merger", "Select", "Sixpak",
-//! "Func" and "Tap" are the recipe steps; the other names are module steps
+//! "Func" and "Tap" are the recipe operations; the other names are module operations
 //! (see `flow::build`).
 
 use std::error::Error;
@@ -15,11 +15,11 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
 
 use njoy::deck::Options;
-use njoy::flow::recipe::{self, Keep, Leaf, Merger, Node, Recipe, RecipeEvent, RecipeRunner, Shape, Sixpak, StepLeaf, Value};
+use njoy::flow::recipe::{self, Keep, Leaf, Merger, Node, Recipe, RecipeEvent, RecipeRunner, Shape, Sixpak, OperationLeaf, Value};
 use njoy::flow::{Failure, FlowError, Phase, State};
 use njoy::prepro::{LinearOpts, MergerOpts};
 
-use crate::flow::{build, flow_error, from_py, to_py, OrPy, PyHook, PyStepEvent, Settings};
+use crate::flow::{build, flow_error, from_py, to_py, OrPy, PyHook, PyOperationEvent, Settings};
 use crate::{get, options, Tape};
 
 // ---------------------------------------------------------------------------
@@ -40,7 +40,7 @@ fn value_to_py(py: Python<'_>, v: &Value) -> PyResult<Py<PyAny>> {
 }
 
 /// The value of a Python object (the input of a recipe, or what a Python
-/// function step gives).
+/// function operation gives).
 fn value_from_py(o: &Bound<'_, PyAny>) -> PyResult<Value> {
     if o.is_none() {
         return Ok(Value::None);
@@ -65,11 +65,11 @@ fn value_from_py(o: &Bound<'_, PyAny>) -> PyResult<Value> {
 }
 
 // ---------------------------------------------------------------------------
-// A Python function as a step
+// A Python function as an operation
 
-/// A step that calls a Python function with its input and gives what the
+/// An operation that calls a Python function with its input and gives what the
 /// function returns. The data is converted to Python objects only for this
-/// step (a reference, not a copy).
+/// operation (a reference, not a copy).
 struct PyFunc {
     f: Py<PyAny>,
     name: String,
@@ -203,7 +203,7 @@ fn node(spec: &Bound<'_, PyAny>) -> PyResult<Node> {
             let (f, name) = function("Tap", &body)?;
             Node::leaf(PyTapLeaf { f, name })
         }
-        _ => Node::Leaf(Arc::new(StepLeaf(build(&name, &body)?))),
+        _ => Node::Leaf(Arc::new(OperationLeaf(build(&name, &body)?))),
     })
 }
 
@@ -222,11 +222,11 @@ impl recipe::RecipeHook for PyHook {
                 Phase::End => ("end", None),
                 Phase::Warning(w) => ("warning", Some(w.to_string())),
             };
-            let ev = PyStepEvent {
+            let ev = PyOperationEvent {
                 position: e.position,
                 total: e.total,
-                step: e.step.describe(),
-                name: e.step.name().to_string(),
+                operation: e.operation.describe(),
+                name: e.operation.name().to_string(),
                 phase,
                 warning,
                 input: value_to_py(py, e.input)?,
@@ -245,8 +245,8 @@ impl recipe::RecipeHook for PyHook {
 // ---------------------------------------------------------------------------
 // Functions
 
-/// Check a recipe. With no data: the settings and that each step can take
-/// what the step before it gives (as Python builds the recipe). With data:
+/// Check a recipe. With no data: the settings and that each operation can take
+/// what the operation before it gives (as Python builds the recipe). With data:
 /// also the state rules. Returns (the kind of output: "Pointwise",
 /// "tuple[2]", "any", ...; the warnings as (position, path, text)).
 #[pyfunction]
@@ -268,7 +268,7 @@ fn recipe_check(
     }
 }
 
-/// The path of each step of a recipe, in order.
+/// The path of each operation of a recipe, in order.
 #[pyfunction]
 fn recipe_paths(spec: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
     Ok(recipe_of(spec)?.paths().to_vec())
@@ -307,11 +307,11 @@ fn run_recipe(
     }
 }
 
-/// The Python exception of a recipe error. A Python exception of a step
-/// function or a hook gets a note with the step and its path.
+/// The Python exception of a recipe error. A Python exception of an operation
+/// function or a hook gets a note with the operation and its path.
 fn error_with_path(py: Python<'_>, e: FlowError) -> PyErr {
     let note = match &e {
-        FlowError::Hook { position, step, .. } => Some(format!("in operation {} ({}) of the recipe", position, step)),
+        FlowError::Hook { position, operation: step, .. } => Some(format!("in operation {} ({}) of the recipe", position, step)),
         _ => None,
     };
     let err = flow_error(py, e);

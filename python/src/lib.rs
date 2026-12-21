@@ -1,6 +1,6 @@
 //! The native part of the `rustjoy` Python package (`rustjoy._core`).
 //!
-//! * `flow`: the data types, steps and runs of `rustjoy::flow` (the
+//! * `flow`: the data types, operations and runs of `rustjoy::flow` (the
 //!   Python API of `rustjoy`).
 //! * The typed NJOY functions of `rustjoy::api` (the Python module
 //!   `rustjoy.njoy`):
@@ -197,7 +197,7 @@ pub(crate) fn options(threads: Option<usize>) -> PyResult<Options> {
 }
 
 /// A Python `rustjoy.errors.NjoyError` with the fields of `e` (and the
-/// position and the step of a pipeline run).
+/// position and the operation of a pipeline run).
 pub(crate) fn njoy_error_with(py: Python<'_>, e: deck::NjoyError, step: Option<(usize, String)>) -> PyErr {
     let text = match &step {
         Some((p, s)) => format!("operation {} ({}): {}", p, s, e),
@@ -220,7 +220,6 @@ pub(crate) fn njoy_error_with(py: Python<'_>, e: deck::NjoyError, step: Option<(
             None => (None, None),
         };
         v.setattr("position", position)?;
-        v.setattr("step", name.clone())?;
         v.setattr("operation", name)?;
         Ok(PyErr::from_value(v))
     };

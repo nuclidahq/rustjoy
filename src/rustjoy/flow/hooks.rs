@@ -5,11 +5,11 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use super::data::AnyData;
-use super::step::{Hook, Phase, StepEvent};
+use super::operation::{Hook, Phase, OperationEvent};
 
 type HookResult = Result<(), Box<dyn Error + Send + Sync>>;
 
-/// Writes one line for each step when it ends (and each warning):
+/// Writes one line for each operation when it ends (and each warning):
 ///
 /// ```text
 /// [1/3] Reconstruct(tolerance 0.001) ... 0.05 s
@@ -39,16 +39,16 @@ impl<W: Write> Progress<W> {
 }
 
 /// The text that [`Progress`] writes for an event (`None`: nothing).
-pub fn progress_line(e: &StepEvent<'_>) -> Option<String> {
+pub fn progress_line(e: &OperationEvent<'_>) -> Option<String> {
     match e.phase {
         Phase::Start => None,
-        Phase::End => Some(format!("[{}/{}] {} ... {:.2} s\n", e.position, e.total, e.step.describe(), e.seconds)),
-        Phase::Warning(w) => Some(format!("[{}/{}] warning: {}: {}\n", e.position, e.total, e.step.describe(), w)),
+        Phase::End => Some(format!("[{}/{}] {} ... {:.2} s\n", e.position, e.total, e.operation.describe(), e.seconds)),
+        Phase::Warning(w) => Some(format!("[{}/{}] warning: {}: {}\n", e.position, e.total, e.operation.describe(), w)),
     }
 }
 
 impl<W: Write> Hook for Progress<W> {
-    fn on_event(&mut self, e: &StepEvent<'_>) -> HookResult {
+    fn on_event(&mut self, e: &OperationEvent<'_>) -> HookResult {
         if let Some(l) = progress_line(e) {
             self.out.write_all(l.as_bytes())?;
             self.out.flush()?;
@@ -57,7 +57,7 @@ impl<W: Write> Hook for Progress<W> {
     }
 }
 
-/// Writes the NJOY listing of each step when it ends.
+/// Writes the NJOY listing of each operation when it ends.
 pub struct Log<W: Write> {
     out: W,
 }
@@ -82,17 +82,17 @@ impl<W: Write> Log<W> {
 }
 
 /// The text that [`Log`] writes for an event (`None`: nothing).
-pub fn log_text(e: &StepEvent<'_>) -> Option<String> {
+pub fn log_text(e: &OperationEvent<'_>) -> Option<String> {
     match (e.phase, e.output) {
         (Phase::End, Some(out)) => {
-            Some(format!("==== [{}/{}] {} ====\n{}", e.position, e.total, e.step.describe(), out.last_listing()))
+            Some(format!("==== [{}/{}] {} ====\n{}", e.position, e.total, e.operation.describe(), out.last_listing()))
         }
         _ => None,
     }
 }
 
 impl<W: Write> Hook for Log<W> {
-    fn on_event(&mut self, e: &StepEvent<'_>) -> HookResult {
+    fn on_event(&mut self, e: &OperationEvent<'_>) -> HookResult {
         if let Some(t) = log_text(e) {
             self.out.write_all(t.as_bytes())?;
             self.out.flush()?;
@@ -101,7 +101,7 @@ impl<W: Write> Hook for Log<W> {
     }
 }
 
-/// Writes the result of each step to a file in a folder:
+/// Writes the result of each operation to a file in a folder:
 /// `01-reconstruct.endf`, `02-broaden.endf`, ... (a product in its own
 /// format: `.dtf`, `.powr`, `.resxs`).
 pub struct WriteEach {
@@ -129,7 +129,7 @@ impl WriteEach {
 }
 
 impl Hook for WriteEach {
-    fn on_event(&mut self, e: &StepEvent<'_>) -> HookResult {
+    fn on_event(&mut self, e: &OperationEvent<'_>) -> HookResult {
         let (Phase::End, Some(out)) = (e.phase, e.output) else { return Ok(()) };
         let ext = match out {
             AnyData::Product(p) => p.what().to_string(),
@@ -138,7 +138,7 @@ impl Hook for WriteEach {
                 Some(f) => f.to_string(),
             },
         };
-        let name = format!("{:02}-{}.{}", e.position, e.step.name().to_ascii_lowercase(), ext);
+        let name = format!("{:02}-{}.{}", e.position, e.operation.name().to_ascii_lowercase(), ext);
         let path = self.folder.join(name);
         let format = if matches!(out, AnyData::Product(_)) { None } else { self.format.as_deref() };
         std::fs::write(&path, out.to_bytes(format)?)?;

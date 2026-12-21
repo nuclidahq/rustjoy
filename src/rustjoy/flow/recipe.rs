@@ -1,4 +1,4 @@
-//! Recipes: steps joined in a graph, with branches (`&`) and joins
+//! Recipes: operations joined in a graph, with branches (`&`) and joins
 //! ([`Merger`]).
 //!
 //! A [`Recipe`] is a tree of [`Node`]s. A chain runs its nodes one after
@@ -11,8 +11,8 @@
 //! use rustjoy::flow::recipe::*;
 //!
 //! # fn main() -> rustjoy::flow::Result<()> {
-//! let pointwise = Node::chain([Node::step(prustpro::Linear::default()), Node::step(prustpro::Recent::default())]);
-//! let njoy = Node::step(Reconstruct::default());
+//! let pointwise = Node::chain([Node::operation(prustpro::Linear::default()), Node::operation(prustpro::Recent::default())]);
+//! let njoy = Node::operation(Reconstruct::default());
 //! let recipe = Recipe::new(Node::chain([
 //!     Node::fork([pointwise, njoy]),
 //!     Node::leaf(Merger::new(Vec::new())),
@@ -24,11 +24,11 @@
 //!
 //! # Data and memory
 //!
-//! The data stays in Rust between the steps: a [`Value`] holds the same
+//! The data stays in Rust between the operations: a [`Value`] holds the same
 //! reference-counted tapes as the data types, so a clone copies no data.
-//! The runner moves each value along: the input of a step is freed when the
-//! step ends (unless a later step or a hook still holds it). The input of a
-//! fork is kept until the last branch has used it. No step keeps its output.
+//! The runner moves each value along: the input of an operation is freed when the
+//! operation ends (unless a later operation or a hook still holds it). The input of a
+//! fork is kept until the last branch has used it. No operation keeps its output.
 //!
 //! # Branches in parallel
 //!
@@ -53,7 +53,7 @@ use super::data::{AnyData, Evaluation, Groupwise, Pointwise, Processed, Record};
 use super::error::{FlowError, Result};
 use super::format::DataKind;
 use super::header;
-use super::step::{DynStep, Failure, Phase, State};
+use super::operation::{DynOperation, Failure, Phase, State};
 
 // ---------------------------------------------------------------------------
 // Value
@@ -132,7 +132,7 @@ impl Value {
         }
     }
 
-    /// The listing of the last step that made the value ("" if none).
+    /// The listing of the last operation that made the value ("" if none).
     pub fn last_listing(&self) -> &str {
         match self {
             Value::Data(d) => d.last_listing(),
@@ -199,7 +199,7 @@ pub enum Shape {
     Any,
     /// One tape of the kind (`None`: any kind). `loose`: the tape converts
     /// to an evaluation or to pointwise data (a tape, and the output of a
-    /// merger); else it must be the kind that the next step takes.
+    /// merger); else it must be the kind that the next operation takes.
     One {
         /// The kind of data.
         kind: Option<DataKind>,
@@ -231,7 +231,7 @@ impl Shape {
         Shape::One { kind: Some(kind), loose: false }
     }
 
-    /// The shape as Python would name it: "Pointwise", "tuple[2]", "any".
+    /// The shape as Python would name it: `Pointwise`, `tuple[2]`, `any`.
     pub fn short(&self) -> String {
         match self {
             Shape::Any => "any".into(),
@@ -242,7 +242,7 @@ impl Shape {
     }
 }
 
-/// The check of a step that takes one tape of kind `need` (`None`: any
+/// The check of an operation that takes one tape of kind `need` (`None`: any
 /// kind). Returns true if the data must be converted.
 pub fn takes_one(name: &str, need: Option<DataKind>, have: &Shape) -> std::result::Result<bool, String> {
     match have {
@@ -270,7 +270,7 @@ pub fn takes_one(name: &str, need: Option<DataKind>, have: &Shape) -> std::resul
 // ---------------------------------------------------------------------------
 // Leaf
 
-/// One step of a recipe.
+/// One operation of a recipe.
 pub trait Leaf: Send + Sync + fmt::Debug {
     /// The name, for example `Merger`.
     fn name(&self) -> &str;
@@ -281,9 +281,9 @@ pub trait Leaf: Send + Sync + fmt::Debug {
         Ok(())
     }
     /// The shape of the output for an input of shape `input`, or why the
-    /// step cannot take it.
+    /// operation cannot take it.
     fn shape(&self, input: &Shape) -> std::result::Result<Shape, String>;
-    /// The state after the step. `state` is the state of the input if it is
+    /// The state after the operation. `state` is the state of the input if it is
     /// known. Returns the state of the output (`None`: not known) and the
     /// warnings.
     fn check_state(
@@ -293,18 +293,18 @@ pub trait Leaf: Send + Sync + fmt::Debug {
     ) -> std::result::Result<(Option<State>, Vec<String>), String> {
         Ok((None, Vec::new()))
     }
-    /// Run the step. `input` is borrowed: the step copies no data that it
+    /// Run the operation. `input` is borrowed: the operation copies no data that it
     /// does not change.
     fn apply(&self, input: &Value, options: &Options) -> std::result::Result<Value, Failure>;
 }
 
-/// A module step ([`DynStep`]) as a leaf. Pointwise data and evaluations
+/// A module operation ([`DynOperation`]) as a leaf. Pointwise data and evaluations
 /// convert to each other when the data comes from the input of the recipe,
 /// a merger or a function.
 #[derive(Clone, Debug)]
-pub struct StepLeaf(pub Arc<dyn DynStep>);
+pub struct OperationLeaf(pub Arc<dyn DynOperation>);
 
-impl Leaf for StepLeaf {
+impl Leaf for OperationLeaf {
     fn name(&self) -> &str {
         self.0.name()
     }
@@ -386,7 +386,7 @@ impl Leaf for Keep {
 ///
 /// `Merger` takes a tuple of tapes (from a fork); a `None` item is skipped.
 /// `Select` ([`Merger::select`]) takes one tape and keeps the sections of
-/// the requests. On pointwise data, `Select` is the module step
+/// the requests. On pointwise data, `Select` is the module operation
 /// [`prustpro::Select`](super::prustpro::Select), with the same checks and
 /// output. The output is pointwise data if it has one material, else a tape
 /// of many materials. It keeps the history of the first `Pointwise` item
@@ -412,9 +412,9 @@ impl Merger {
         Merger { opts: MergerOpts { requests, ..Default::default() }, select: true }
     }
 
-    /// The module step of a `Select`.
-    fn select_step(&self) -> StepLeaf {
-        StepLeaf(Arc::new(super::prustpro::Select {
+    /// The module operation of a `Select`.
+    fn select_operation(&self) -> OperationLeaf {
+        OperationLeaf(Arc::new(super::prustpro::Select {
             requests: self.opts.requests.clone(),
             label: self.opts.label.clone(),
             tape_number: self.opts.tape_number,
@@ -452,13 +452,13 @@ impl Leaf for Merger {
     }
     fn describe(&self) -> String {
         if self.select {
-            return self.select_step().describe();
+            return self.select_operation().describe();
         }
         super::prustpro::ranges_text("Merger", self.opts.requests.len())
     }
     fn validate(&self) -> std::result::Result<(), String> {
         if self.select {
-            return self.select_step().validate();
+            return self.select_operation().validate();
         }
         if self.opts.requests.len() > 100 {
             return Err(format!("Merger allows at most 100 request ranges, got {}", self.opts.requests.len()));
@@ -470,10 +470,10 @@ impl Leaf for Merger {
         state: Option<State>,
         input: &Shape,
     ) -> std::result::Result<(Option<State>, Vec<String>), String> {
-        // The checks of the module step, on pointwise data.
+        // The checks of the module operation, on pointwise data.
         match input {
             Shape::One { kind: Some(DataKind::Pointwise), .. } if self.select => {
-                self.select_step().check_state(state, input)
+                self.select_operation().check_state(state, input)
             }
             _ => Ok((None, Vec::new())),
         }
@@ -507,7 +507,7 @@ impl Leaf for Merger {
     }
     fn apply(&self, input: &Value, options: &Options) -> std::result::Result<Value, Failure> {
         if self.select && matches!(input, Value::Data(AnyData::Pointwise(_))) {
-            return self.select_step().apply(input, options);
+            return self.select_operation().apply(input, options);
         }
         let items: Vec<&Value> = match (self.select, input) {
             (false, Value::Tuple(v)) => v.iter().filter(|x| !matches!(x, Value::None)).collect(),
@@ -527,11 +527,11 @@ impl Leaf for Merger {
             return Err(Failure::Data(format!("{}: all the items are None", self.name())));
         }
         let out = prepro::merger(&tapes, &self.opts)?;
-        let rec = Record {
-            step: self.describe(),
-            listing: String::from_utf8_lossy(&out.listing).into_owned(),
-            terminal: String::from_utf8_lossy(&out.terminal).into_owned(),
-        };
+        let rec = Record::new(
+            self.describe(),
+            String::from_utf8_lossy(&out.listing).into_owned(),
+            String::from_utf8_lossy(&out.terminal).into_owned(),
+        );
         let first = items.iter().find_map(|v| match v {
             Value::Data(AnyData::Pointwise(p)) => Some(p),
             _ => None,
@@ -603,19 +603,11 @@ impl Leaf for Sixpak {
         drop((out.mf3, out.mf4, out.mf5, out.mf12, out.mf14, out.mf15));
         let lin = prepro::linear(&mf9, &self.linear)?;
         drop(mf9);
-        let rec = Record {
-            step: self.describe(),
-            listing: format!(
-                "{}{}",
-                String::from_utf8_lossy(&out.listing),
-                String::from_utf8_lossy(&lin.listing)
-            ),
-            terminal: format!(
-                "{}{}",
-                String::from_utf8_lossy(&out.terminal),
-                String::from_utf8_lossy(&lin.terminal)
-            ),
-        };
+        let rec = Record::new(
+            self.describe(),
+            format!("{}{}", String::from_utf8_lossy(&out.listing), String::from_utf8_lossy(&lin.listing)),
+            format!("{}{}", String::from_utf8_lossy(&out.terminal), String::from_utf8_lossy(&lin.terminal)),
+        );
         let p = match input {
             Value::Data(AnyData::Pointwise(f)) => Processed::after(&f.p, lin.tape, rec, Vec::new(), "pointwise")?,
             _ => Processed::first(lin.tape, rec, Vec::new(), "pointwise")?,
@@ -627,10 +619,10 @@ impl Leaf for Sixpak {
 // ---------------------------------------------------------------------------
 // Node and Recipe
 
-/// A node of a recipe: one step, steps in order, or branches.
+/// A node of a recipe: one operation, operations in order, or branches.
 #[derive(Clone, Debug)]
 pub enum Node {
-    /// One step.
+    /// One operation.
     Leaf(Arc<dyn Leaf>),
     /// Nodes that run one after the other.
     Chain(Vec<Node>),
@@ -644,9 +636,9 @@ impl Node {
         Node::Leaf(Arc::new(l))
     }
 
-    /// A module step as a node.
-    pub fn step(s: impl DynStep + 'static) -> Node {
-        Node::Leaf(Arc::new(StepLeaf(Arc::new(s))))
+    /// A module operation as a node.
+    pub fn operation(s: impl DynOperation + 'static) -> Node {
+        Node::Leaf(Arc::new(OperationLeaf(Arc::new(s))))
     }
 
     /// A chain of nodes.
@@ -668,7 +660,7 @@ enum Compiled {
     Fork(Vec<Compiled>),
 }
 
-/// A recipe: a node with the path of each step. It does not change, and it
+/// A recipe: a node with the path of each operation. It does not change, and it
 /// can run many times, also in many threads at once.
 #[derive(Debug)]
 pub struct Recipe {
@@ -757,8 +749,8 @@ struct Checked {
 }
 
 impl Recipe {
-    /// A recipe of `node`. Checks the settings of each step and that each
-    /// step can take what the step before it gives.
+    /// A recipe of `node`. Checks the settings of each operation and that each
+    /// operation can take what the operation before it gives.
     pub fn new(node: Node) -> Result<Recipe> {
         let r = Recipe::unchecked(node);
         r.validate()?;
@@ -773,29 +765,29 @@ impl Recipe {
         Recipe { root, paths }
     }
 
-    /// The path of each step, in the order of the run with one thread, for
+    /// The path of each operation, in the order of the run with one thread, for
     /// example `branch 2 / Heating #2`.
     pub fn paths(&self) -> &[String] {
         &self.paths
     }
 
-    /// The number of steps.
+    /// The number of operations.
     pub fn len(&self) -> usize {
         self.paths.len()
     }
 
-    /// True if the recipe has no step.
+    /// True if the recipe has no operation.
     pub fn is_empty(&self) -> bool {
         self.paths.is_empty()
     }
 
-    /// Check the settings of each step.
+    /// Check the settings of each operation.
     pub fn validate(&self) -> Result<()> {
         fn walk(c: &Compiled) -> Result<()> {
             match c {
                 Compiled::Leaf { leaf, path, .. } => leaf
                     .validate()
-                    .map_err(|m| FlowError::Setting { step: format!("{} ({})", path, leaf.describe()), message: m }),
+                    .map_err(|m| FlowError::setting(format!("{} ({})", path, leaf.describe()), m)),
                 Compiled::Chain(v) | Compiled::Fork(v) => v.iter().try_for_each(walk),
             }
         }
@@ -803,7 +795,7 @@ impl Recipe {
     }
 
     /// The shape of the output for an input of shape `input`, or a
-    /// [`FlowError::Pipeline`] that names the step.
+    /// [`FlowError::Pipeline`] that names the operation.
     pub fn shape(&self, input: &Shape) -> Result<Shape> {
         self.check_with(input.clone(), None).map(|(s, _)| s)
     }
@@ -821,7 +813,7 @@ impl Recipe {
         fn walk(c: &Compiled, s: Shape, st: Option<State>, out: &mut Checked) -> Result<(Shape, Option<State>)> {
             match c {
                 Compiled::Leaf { leaf, path, position } => {
-                    let err = |message: String| FlowError::Pipeline { position: *position, step: path.clone(), message };
+                    let err = |message: String| FlowError::pipeline(*position, path.clone(), message);
                     let shape = leaf.shape(&s).map_err(err)?;
                     let (st, w) = leaf.check_state(st, &s).map_err(err)?;
                     out.warnings.extend(w.into_iter().map(|w| (*position, path.clone(), w)));
@@ -848,7 +840,7 @@ impl Recipe {
         Ok((shape, out))
     }
 
-    /// A readable description: one step a line, with the branches indented.
+    /// A readable description: one operation a line, with the branches indented.
     pub fn describe(&self) -> String {
         fn walk(c: &Compiled, indent: usize, out: &mut String) {
             let pad = "    ".repeat(indent);
@@ -882,22 +874,22 @@ impl Recipe {
 /// An event of a recipe run, for the hooks.
 #[derive(Clone, Copy, Debug)]
 pub struct RecipeEvent<'a> {
-    /// The position of the step in the order of a run with one thread (1 is
+    /// The position of the operation in the order of a run with one thread (1 is
     /// the first).
     pub position: usize,
-    /// The number of steps.
+    /// The number of operations.
     pub total: usize,
-    /// The path of the step, for example `branch 2 / Heating #2`.
+    /// The path of the operation, for example `branch 2 / Heating #2`.
     pub path: &'a str,
-    /// The step.
-    pub step: &'a dyn Leaf,
+    /// The operation.
+    pub operation: &'a dyn Leaf,
     /// What happens.
     pub phase: Phase<'a>,
-    /// The input of the step (for a warning: the input of the recipe).
+    /// The input of the operation (for a warning: the input of the recipe).
     pub input: &'a Value,
-    /// The output of the step (only at the end of a step).
+    /// The output of the operation (only at the end of an operation).
     pub output: Option<&'a Value>,
-    /// The time the step took, in seconds (0 before the end).
+    /// The time the operation took, in seconds (0 before the end).
     pub seconds: f64,
 }
 
@@ -936,9 +928,9 @@ struct Run<'a, 'h> {
 
 fn failure(position: usize, path: &str, f: Failure) -> FlowError {
     match f {
-        Failure::Njoy(e) => FlowError::Njoy { position, step: path.to_string(), error: Box::new(e) },
-        Failure::Prepro(e) => FlowError::Prepro { position, step: path.to_string(), error: Box::new(e) },
-        Failure::Hook(e) => FlowError::Hook { position, step: path.to_string(), error: e },
+        Failure::Njoy(e) => FlowError::njoy(position, path.to_string(), e),
+        Failure::Prepro(e) => FlowError::prepro(position, path.to_string(), e),
+        Failure::Hook(e) => FlowError::hook(position, path.to_string(), e),
         Failure::Data(m) => FlowError::Data(format!("operation {} ({}): {}", position, path, m)),
     }
 }
@@ -947,7 +939,7 @@ impl Run<'_, '_> {
     fn emit(&self, ev: &RecipeEvent<'_>) -> Result<()> {
         let mut hooks = self.hooks.lock().unwrap_or_else(|e| e.into_inner());
         for h in hooks.iter_mut() {
-            h.on_event(ev).map_err(|e| FlowError::Hook { position: ev.position, step: ev.path.to_string(), error: e })?;
+            h.on_event(ev).map_err(|e| FlowError::hook(ev.position, ev.path.to_string(), e))?;
         }
         Ok(())
     }
@@ -962,7 +954,7 @@ impl Run<'_, '_> {
                     position: *position,
                     total: self.total,
                     path,
-                    step: leaf.as_ref(),
+                    operation: leaf.as_ref(),
                     phase,
                     input: &input,
                     output,
@@ -1066,17 +1058,17 @@ impl<'h> RecipeRunner<'h> {
     }
 
     /// Check, then run the recipe on `input`. The hooks first get the
-    /// warnings of the checks, then an event before and after each step.
+    /// warnings of the checks, then an event before and after each operation.
     pub fn run(&self, recipe: &Recipe, input: Value) -> Result<Value> {
         let warnings = recipe.check(&input)?;
         let run = Run { hooks: &self.hooks, total: recipe.len(), stop: AtomicBool::new(false) };
         for (position, path, w) in &warnings {
-            let leaf = find(&recipe.root, *position).expect("a warning has a step");
+            let leaf = find(&recipe.root, *position).expect("a warning has an operation");
             run.emit(&RecipeEvent {
                 position: *position,
                 total: run.total,
                 path,
-                step: leaf,
+                operation: leaf,
                 phase: Phase::Warning(w),
                 input: &input,
                 output: None,
@@ -1104,11 +1096,11 @@ mod tests {
     }
 
     fn same(n: &'static str) -> Node {
-        Node::step(Same::named(n))
+        Node::operation(Same::named(n))
     }
 
     #[test]
-    fn paths_name_branches_and_repeated_steps() {
+    fn paths_name_branches_and_repeated_operations() {
         let r = Recipe::unchecked(Node::chain([
             Node::fork([Node::chain([same("A"), same("B")]), Node::chain([same("B"), same("B")])]),
             same("C"),
@@ -1147,10 +1139,10 @@ mod tests {
     }
 
     #[test]
-    fn a_tuple_into_a_step_of_one_tape_is_an_error_before_the_run() {
+    fn a_tuple_into_an_operation_of_one_tape_is_an_error_before_the_run() {
         let e = Recipe::new(Node::chain([Node::fork([same("A"), same("B")]), same("C")])).unwrap_err();
         match e {
-            FlowError::Pipeline { position: 3, step, message } => {
+            FlowError::Pipeline { position: 3, operation: step, message, .. } => {
                 assert_eq!(step, "C");
                 assert!(message.contains("tuple of 2 tapes"), "{}", message);
             }
@@ -1165,13 +1157,13 @@ mod tests {
     }
 
     #[test]
-    fn sixpak_into_a_step_of_one_tape_is_an_error_before_the_run() {
+    fn sixpak_into_an_operation_of_one_tape_is_an_error_before_the_run() {
         let e = Recipe::new(Node::chain([Node::leaf(Sixpak::default()), same("A")])).unwrap_err();
         assert!(e.to_string().contains("Merger"), "{}", e);
     }
 
     #[test]
-    fn hooks_get_the_path_of_the_steps_in_branches() {
+    fn hooks_get_the_path_of_the_operations_in_branches() {
         let r = Recipe::new(Node::fork([same("A"), Node::chain([same("B"), same("B")])])).unwrap();
         let seen = Mutex::new(Vec::new());
         let mut h = |e: &RecipeEvent<'_>| {

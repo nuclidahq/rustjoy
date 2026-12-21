@@ -9,8 +9,9 @@ plain pipelines made of 0.6.0 operations give the same bytes as in 0.6.0.
 
 ### Steps are now operations
 
-The Python names with "step" now say "operation". The old names still
-work, so 0.6.0 code needs no change:
+The names with "step" now say "operation", in Python and in Rust. The old
+names still work, but they are deprecated: in Python each one gives a
+`DeprecationWarning`. Change them to the new names:
 
 | 0.6.0 name | New name |
 | --- | --- |
@@ -20,11 +21,33 @@ work, so 0.6.0 code needs no change:
 | `event.step`, `record.step`, `error.step` | `event.operation`, `record.operation`, `error.operation` |
 | `Pipeline.steps`, `Pipeline(steps=...)` | `Pipeline.operations`, `Pipeline(operations=...)` |
 
+To find the old names in your code, run it with the warnings as errors:
+
+```bash
+python -W error::DeprecationWarning my_script.py
+```
+
 The error messages now start with `operation N (...)`, not `step N (...)`.
 A Python function operation now describes itself as `Operation(name)`, not
 `Step(name)` (in `describe()`, `paths`, the hooks and `record.operation`).
 Code that reads the message text must change; code that reads
-`error.position` and `error.operation` (or `error.step`) needs no change.
+`error.position` and `error.operation` needs no change.
+
+In Rust:
+
+| 0.6.0 name | New name |
+| --- | --- |
+| `flow::step`, `flow::steps` | `flow::operation`, `flow::operations` |
+| `Step`, `DynStep`, `StepEvent` | `Operation`, `DynOperation`, `OperationEvent` |
+| `Step::steps` (the method to implement) | `Operation::operations` |
+| `Pipeline::steps`, `Runner::run_steps` | `Pipeline::operations`, `Runner::run_operations` |
+| the `step` field of `FlowError`, `Record` and `StepEvent` | `operation` |
+
+The compiler gives a warning for the old fields, methods and `StepEvent`.
+It cannot give one for the old trait and module names. The new field
+`operation` breaks two kinds of code: a pattern that gives all the fields
+of a `FlowError` variant (add `..`), and a `Record { ... }` literal (use
+`Record::new`).
 
 ### Recipes
 

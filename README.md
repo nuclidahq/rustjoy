@@ -69,7 +69,8 @@ pip install rustjoy
 ```
 
 ```python
-from rustjoy import Evaluation, Reconstruct, Broaden, Heating, GroupAverage
+from rustjoy import Evaluation
+from rustjoy.operations import Reconstruct, Broaden, Heating, GroupAverage
 
 sn119 = Evaluation.from_file("n-050_Sn_119-ENDF8.0.endf")
 pendf = sn119 | Reconstruct() | Broaden(temperatures=[293.6]) | Heating(kerma=["elastic", "capture"])
@@ -179,8 +180,8 @@ use rustjoy::flow::*;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let sn119 = Evaluation::from_file("n-050_Sn_119-ENDF8.0.endf")?;
 
-    let steps = Reconstruct::default() | Broaden::new([293.6]) | Heating::new([Kerma::Elastic, Kerma::Capture]);
-    let pendf = steps.run(&sn119)?;
+    let pipeline = Reconstruct::default() | Broaden::new([293.6]) | Heating::new([Kerma::Elastic, Kerma::Capture]);
+    let pendf = pipeline.run(&sn119)?;
 
     pendf.to_file("sn119.pendf")?;
     Ok(())

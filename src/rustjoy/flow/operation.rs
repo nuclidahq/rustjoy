@@ -1,19 +1,19 @@
-//! Steps, pipelines, the checks before a run, and hooks.
+//! Operations, pipelines, the checks before a run, and hooks.
 //!
-//! A *process* is one step: one NJOY module with its settings (see
-//! [`super::steps`]). `a | b` joins two steps into a [`Chain`]; it compiles
-//! only when the output of `a` is the input of `b`. A chain is a step, so
+//! A *process* is one operation: one NJOY module with its settings (see
+//! [`super::operations`]). `a | b` joins two operations into a [`Chain`]; it compiles
+//! only when the output of `a` is the input of `b`. A chain is an operation, so
 //! `a | b | c` works and can be run many times.
 //!
 //! Before any module runs, a run checks the whole pipeline:
 //!
-//! 1. the settings of each step ([`FlowError::Setting`]);
-//! 2. that each step fits the data that it gets: the kind of data, the
-//!    material, the temperatures and the steps that came before
+//! 1. the settings of each operation ([`FlowError::Setting`]);
+//! 2. that each operation fits the data that it gets: the kind of data, the
+//!    material, the temperatures and the operations that came before
 //!    ([`FlowError::Pipeline`]).
 //!
-//! Then each step runs in order. [`Hook`]s get an event before and after
-//! each step, and the warnings of the checks.
+//! Then each operation runs in order. [`Hook`]s get an event before and after
+//! each operation, and the warnings of the checks.
 
 use std::collections::BTreeSet;
 use std::error::Error;
@@ -33,7 +33,7 @@ use super::header::MaterialKind;
 // State
 
 /// What the checks know about the data at one point of a pipeline. Each
-/// step's check changes it as the step would change the data.
+/// operation's check changes it as the operation would change the data.
 #[derive(Clone, Debug, PartialEq)]
 pub struct State {
     /// The kind of data.
@@ -46,7 +46,7 @@ pub struct State {
     pub temperatures: Vec<f64>,
     /// The sections (MF, MT) on the data (all the temperatures).
     pub sections: BTreeSet<(i32, i32)>,
-    /// The steps that were done (from the history and from the sections on
+    /// The operations that were done (from the history and from the sections on
     /// the data).
     pub done: BTreeSet<String>,
     /// The evaluation is known (pointwise data).
@@ -70,7 +70,7 @@ impl State {
             }
             AnyData::Product(_) => (MaterialKind::Other(0), Vec::new(), BTreeSet::new()),
         };
-        let mut done: BTreeSet<String> = data.history().iter().map(|r| step_name(&r.step).to_string()).collect();
+        let mut done: BTreeSet<String> = data.history().iter().map(|r| operation_name(&r.operation).to_string()).collect();
         // MF2/MT152 is no evidence: RECONR writes it too.
         let evidence = [((3, 301), "Heating"), ((2, 153), "ProbabilityTables")];
         if data.kind() == DataKind::Pointwise {
@@ -101,31 +101,31 @@ impl State {
         }
     }
 
-    /// True if the step `name` was done.
+    /// True if the operation `name` was done.
     pub fn was_done(&self, name: &str) -> bool {
         self.done.contains(name)
     }
 }
 
-/// The step name of a step description (`Broaden(...)` gives `Broaden`).
-fn step_name(description: &str) -> &str {
+/// The operation name of an operation description (`Broaden(...)` gives `Broaden`).
+fn operation_name(description: &str) -> &str {
     description.split('(').next().unwrap_or(description).trim()
 }
 
 // ---------------------------------------------------------------------------
-// Process and DynStep
+// Process and DynOperation
 
-/// Why a step failed while it ran.
+/// Why an operation failed while it ran.
 #[derive(Debug)]
 pub enum Failure {
     /// The NJOY module stopped with an error.
     Njoy(NjoyError),
     /// The PREPRO module stopped with an error.
     Prepro(crate::prustpro::PreproError),
-    /// The function of a `Tap` step (or a step written in another language)
+    /// The function of a `Tap` operation (or an operation written in another language)
     /// returned an error.
     Hook(Box<dyn Error + Send + Sync>),
-    /// The result was not what the step needs.
+    /// The result was not what the operation needs.
     Data(String),
 }
 
@@ -147,15 +147,15 @@ impl From<FlowError> for Failure {
     }
 }
 
-/// One step of a pipeline, with its input and output types.
+/// One operation of a pipeline, with its input and output types.
 pub trait Process: Send + Sync + fmt::Debug {
-    /// The data that the step takes.
+    /// The data that the operation takes.
     type Input: Data;
-    /// The data that the step gives.
+    /// The data that the operation gives.
     type Output: Data;
-    /// The name of the step (for example `Broaden`).
+    /// The name of the operation (for example `Broaden`).
     fn name(&self) -> &'static str;
-    /// The step and its main settings, on one line (for example
+    /// The operation and its main settings, on one line (for example
     /// `Broaden(293.6 K)`).
     fn describe(&self) -> String {
         self.name().to_string()
@@ -164,34 +164,34 @@ pub trait Process: Send + Sync + fmt::Debug {
     fn validate(&self) -> std::result::Result<(), String> {
         Ok(())
     }
-    /// Check that the step fits the data in `state`, and change `state` as
-    /// the step would change the data. Returns warnings, or a message that
+    /// Check that the operation fits the data in `state`, and change `state` as
+    /// the operation would change the data. Returns warnings, or a message that
     /// tells what is wrong.
     fn check_state(&self, state: &mut State) -> std::result::Result<Vec<String>, String>;
-    /// Run the step.
+    /// Run the operation.
     fn apply(&self, input: &Self::Input, options: &Options) -> std::result::Result<Self::Output, Failure>;
 }
 
-/// A step without types, as a pipeline built at run time holds it (for
-/// example from Python). Each [`Process`] is a `DynStep`.
-pub trait DynStep: Send + Sync + fmt::Debug {
-    /// The name of the step.
+/// An operation without types, as a pipeline built at run time holds it (for
+/// example from Python). Each [`Process`] is a `DynOperation`.
+pub trait DynOperation: Send + Sync + fmt::Debug {
+    /// The name of the operation.
     fn name(&self) -> &str;
-    /// The step and its main settings, on one line.
+    /// The operation and its main settings, on one line.
     fn describe(&self) -> String;
-    /// The kind of data that the step takes (`None`: any).
+    /// The kind of data that the operation takes (`None`: any).
     fn input_kind(&self) -> Option<DataKind>;
-    /// The kind of data that the step gives (`None`: the input kind).
+    /// The kind of data that the operation gives (`None`: the input kind).
     fn output_kind(&self) -> Option<DataKind>;
     /// Check the settings.
     fn validate(&self) -> std::result::Result<(), String>;
-    /// Check that the step fits the data (see [`Process::check_state`]).
+    /// Check that the operation fits the data (see [`Process::check_state`]).
     fn check_state(&self, state: &mut State) -> std::result::Result<Vec<String>, String>;
-    /// Run the step.
+    /// Run the operation.
     fn apply_any(&self, input: &AnyData, options: &Options) -> std::result::Result<AnyData, Failure>;
 }
 
-impl<P: Process> DynStep for P {
+impl<P: Process> DynOperation for P {
     fn name(&self) -> &str {
         Process::name(self)
     }
@@ -218,18 +218,28 @@ impl<P: Process> DynStep for P {
 }
 
 // ---------------------------------------------------------------------------
-// Step, Chain and |
+// Operation, Chain and |
 
-/// A step or a pipeline of steps, with types: `Input` in, `Output` out.
-pub trait Step: Send + Sync {
+/// An operation or a pipeline of operations, with types: `Input` in, `Output` out.
+pub trait Operation: Send + Sync {
     /// The data that the pipeline takes.
     type Input: Data;
     /// The data that the pipeline gives.
     type Output: Data;
-    /// The steps, in order.
-    fn steps<'a>(&'a self, out: &mut Vec<&'a dyn DynStep>);
+    /// Add the operations to `out`, in order. Implement this method (or
+    /// `steps`, its old name): each one calls the other.
+    fn operations<'a>(&'a self, out: &mut Vec<&'a dyn DynOperation>) {
+        #[allow(deprecated)]
+        self.steps(out)
+    }
 
-    /// Run the steps on `input`.
+    /// Deprecated: the old name of [`Operation::operations`].
+    #[deprecated(note = "use operations")]
+    fn steps<'a>(&'a self, out: &mut Vec<&'a dyn DynOperation>) {
+        self.operations(out)
+    }
+
+    /// Run the operations on `input`.
     fn run(&self, input: &Self::Input) -> Result<Self::Output>
     where
         Self: Sized,
@@ -237,64 +247,64 @@ pub trait Step: Send + Sync {
         Runner::new().run(self, input)
     }
 
-    /// Check the steps on `input` without a run: the settings, the kinds of
+    /// Check the operations on `input` without a run: the settings, the kinds of
     /// data and the order rules. Returns the warnings (position, text).
     fn check(&self, input: &Self::Input) -> Result<Vec<(usize, String)>>
     where
         Self: Sized,
     {
         let mut v = Vec::new();
-        self.steps(&mut v);
+        self.operations(&mut v);
         Runner::check(&v, &input.clone().into_any())
     }
 
-    /// The number of steps.
+    /// The number of operations.
     fn len(&self) -> usize {
         let mut v = Vec::new();
-        self.steps(&mut v);
+        self.operations(&mut v);
         v.len()
     }
 }
 
-impl<P: Process> Step for P {
+impl<P: Process> Operation for P {
     type Input = P::Input;
     type Output = P::Output;
-    fn steps<'a>(&'a self, out: &mut Vec<&'a dyn DynStep>) {
+    fn operations<'a>(&'a self, out: &mut Vec<&'a dyn DynOperation>) {
         out.push(self);
     }
 }
 
-/// Two steps, one after the other: `a | b`.
+/// Two operations, one after the other: `a | b`.
 #[derive(Clone, Debug)]
 pub struct Chain<A, B>(pub A, pub B);
 
-impl<A: Step, B: Step<Input = A::Output>> Step for Chain<A, B> {
+impl<A: Operation, B: Operation<Input = A::Output>> Operation for Chain<A, B> {
     type Input = A::Input;
     type Output = B::Output;
-    fn steps<'a>(&'a self, out: &mut Vec<&'a dyn DynStep>) {
-        self.0.steps(out);
-        self.1.steps(out);
+    fn operations<'a>(&'a self, out: &mut Vec<&'a dyn DynOperation>) {
+        self.0.operations(out);
+        self.1.operations(out);
     }
 }
 
-impl<A: Step, B: Step<Input = A::Output>, C: Step<Input = B::Output>> BitOr<C> for Chain<A, B> {
+impl<A: Operation, B: Operation<Input = A::Output>, C: Operation<Input = B::Output>> BitOr<C> for Chain<A, B> {
     type Output = Chain<Chain<A, B>, C>;
     fn bitor(self, c: C) -> Self::Output {
         Chain(self, c)
     }
 }
 
-/// `impl BitOr` for a step type: `step | next` gives a [`Chain`]. Also the
+/// `impl BitOr` for an operation type: `operation | next` gives a [`Chain`]. Also the
 /// methods `name`, `describe` and `validate` on the type itself, so that a
-/// call needs no trait name (both [`Process`] and [`DynStep`] have them).
+/// call needs no trait name (both [`Process`] and [`DynOperation`] have them).
 macro_rules! pipe {
     ($($t:ty),* $(,)?) => {$(
         impl $t {
-            /// The name of the step.
+            /// The name of the operation.
             pub fn name(&self) -> &'static str {
                 <$t as $crate::flow::Process>::name(self)
             }
-            /// The step and its main settings, on one line.
+            /// The operation and its main settings, on one line.
             pub fn describe(&self) -> String {
                 <$t as $crate::flow::Process>::describe(self)
             }
@@ -303,7 +313,7 @@ macro_rules! pipe {
                 <$t as $crate::flow::Process>::validate(self)
             }
         }
-        impl<B: $crate::flow::Step<Input = <$t as $crate::flow::Process>::Output>> ::std::ops::BitOr<B> for $t {
+        impl<B: $crate::flow::Operation<Input = <$t as $crate::flow::Process>::Output>> ::std::ops::BitOr<B> for $t {
             type Output = $crate::flow::Chain<$t, B>;
             fn bitor(self, b: B) -> Self::Output {
                 $crate::flow::Chain(self, b)
@@ -316,7 +326,7 @@ pub(crate) use pipe;
 // ---------------------------------------------------------------------------
 // Tap
 
-/// A step that calls a function with the data and gives the same data on,
+/// An operation that calls a function with the data and gives the same data on,
 /// without a change (and without a copy). For example, to print or keep
 /// the data in the middle of a pipeline.
 pub struct Tap<T, F> {
@@ -366,7 +376,7 @@ impl<T, F, B> BitOr<B> for Tap<T, F>
 where
     T: Data,
     F: Fn(&T) -> std::result::Result<(), Box<dyn Error + Send + Sync>> + Send + Sync,
-    B: Step<Input = T>,
+    B: Operation<Input = T>,
 {
     type Output = Chain<Tap<T, F>, B>;
     fn bitor(self, b: B) -> Self::Output {
@@ -377,12 +387,12 @@ where
 // ---------------------------------------------------------------------------
 // Pipeline (built at run time)
 
-/// A pipeline built at run time: steps in a list. The kinds of data are
-/// checked when a step is added. Use it when the steps are not known when
+/// A pipeline built at run time: operations in a list. The kinds of data are
+/// checked when an operation is added. Use it when the operations are not known when
 /// the program is compiled (the Python package uses it).
 #[derive(Clone, Debug, Default)]
 pub struct Pipeline {
-    steps: Vec<Arc<dyn DynStep>>,
+    steps: Vec<Arc<dyn DynOperation>>,
 }
 
 impl Pipeline {
@@ -416,28 +426,24 @@ impl Pipeline {
         None
     }
 
-    /// Add a step at the end. An error if the step cannot take the data
+    /// Add an operation at the end. An error if the operation cannot take the data
     /// that the pipeline gives.
-    pub fn then(mut self, step: Arc<dyn DynStep>) -> Result<Pipeline> {
+    pub fn then(mut self, step: Arc<dyn DynOperation>) -> Result<Pipeline> {
         if let (Some(have), Some(need)) = (self.output_kind(), step.input_kind()) {
             if have != need {
-                return Err(FlowError::Pipeline {
-                    position: self.steps.len() + 1,
-                    step: step.describe(),
-                    message: format!(
+                return Err(FlowError::pipeline(self.steps.len() + 1, step.describe(), format!(
                         "{} needs {} data, but the operation before it gives {} data",
                         step.name(),
                         need.name(),
                         have.name()
-                    ),
-                });
+                    )));
             }
         }
         self.steps.push(step);
         Ok(self)
     }
 
-    /// Add all the steps of `other` at the end.
+    /// Add all the operations of `other` at the end.
     pub fn extend(self, other: &Pipeline) -> Result<Pipeline> {
         let mut p = self;
         for s in &other.steps {
@@ -446,17 +452,23 @@ impl Pipeline {
         Ok(p)
     }
 
-    /// The steps.
-    pub fn steps(&self) -> &[Arc<dyn DynStep>] {
+    /// The operations.
+    pub fn operations(&self) -> &[Arc<dyn DynOperation>] {
         &self.steps
     }
 
-    /// The number of steps.
+    /// Deprecated: the old name of [`Pipeline::operations`].
+    #[deprecated(note = "use operations")]
+    pub fn steps(&self) -> &[Arc<dyn DynOperation>] {
+        self.operations()
+    }
+
+    /// The number of operations.
     pub fn len(&self) -> usize {
         self.steps.len()
     }
 
-    /// True if there is no step.
+    /// True if there is no operation.
     pub fn is_empty(&self) -> bool {
         self.steps.is_empty()
     }
@@ -473,43 +485,46 @@ impl Pipeline {
 /// What happens in a run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase<'a> {
-    /// A step starts.
+    /// An operation starts.
     Start,
-    /// A step ended; the event has its output.
+    /// An operation ended; the event has its output.
     End,
     /// A check found something that is not an error. Sent before the first
-    /// step starts.
+    /// operation starts.
     Warning(&'a str),
 }
 
 /// An event of a run, for the hooks.
 #[derive(Clone, Copy, Debug)]
-pub struct StepEvent<'a> {
-    /// The position of the step (1 is the first).
+pub struct OperationEvent<'a> {
+    /// The position of the operation (1 is the first).
     pub position: usize,
-    /// The number of steps.
+    /// The number of operations.
     pub total: usize,
-    /// The step.
-    pub step: &'a dyn DynStep,
+    /// The operation.
+    pub operation: &'a dyn DynOperation,
+    /// Deprecated: the old name of `operation` (the same operation).
+    #[deprecated(note = "use operation")]
+    pub step: &'a dyn DynOperation,
     /// What happens.
     pub phase: Phase<'a>,
-    /// The input of the step (for a warning: the input of the pipeline).
+    /// The input of the operation (for a warning: the input of the pipeline).
     pub input: &'a AnyData,
-    /// The output of the step (only at the end of a step).
+    /// The output of the operation (only at the end of an operation).
     pub output: Option<&'a AnyData>,
-    /// The time the step took, in seconds (0 before the end).
+    /// The time the operation took, in seconds (0 before the end).
     pub seconds: f64,
 }
 
 /// A function that a run calls for each event. A closure
-/// `|e: &StepEvent| ...` is a hook. An error stops the run.
+/// `|e: &OperationEvent| ...` is a hook. An error stops the run.
 pub trait Hook {
     /// Called for each event.
-    fn on_event(&mut self, event: &StepEvent<'_>) -> std::result::Result<(), Box<dyn Error + Send + Sync>>;
+    fn on_event(&mut self, event: &OperationEvent<'_>) -> std::result::Result<(), Box<dyn Error + Send + Sync>>;
 }
 
-impl<F: FnMut(&StepEvent<'_>)> Hook for F {
-    fn on_event(&mut self, event: &StepEvent<'_>) -> std::result::Result<(), Box<dyn Error + Send + Sync>> {
+impl<F: FnMut(&OperationEvent<'_>)> Hook for F {
+    fn on_event(&mut self, event: &OperationEvent<'_>) -> std::result::Result<(), Box<dyn Error + Send + Sync>> {
         self(event);
         Ok(())
     }
@@ -518,7 +533,7 @@ impl<F: FnMut(&StepEvent<'_>)> Hook for F {
 // ---------------------------------------------------------------------------
 // Runner
 
-/// Runs steps with options and hooks:
+/// Runs operations with options and hooks:
 ///
 /// ```no_run
 /// # use rustjoy::flow::*;
@@ -561,28 +576,28 @@ impl<'h> Runner<'h> {
         self
     }
 
-    /// Keep the result of each step (see [`Runner::kept`]).
+    /// Keep the result of each operation (see [`Runner::kept`]).
     pub fn keep(mut self, keep: bool) -> Runner<'h> {
         self.keep = keep;
         self
     }
 
-    /// The results of the steps of the last run, in order, when
+    /// The results of the operations of the last run, in order, when
     /// [`Runner::keep`] is set.
     pub fn kept(&self) -> &[AnyData] {
         &self.kept
     }
 
-    /// Take the results of the steps of the last run.
+    /// Take the results of the operations of the last run.
     pub fn take_kept(&mut self) -> Vec<AnyData> {
         std::mem::take(&mut self.kept)
     }
 
-    /// Run a step or a typed pipeline.
-    pub fn run<S: Step>(&mut self, step: &S, input: &S::Input) -> Result<S::Output> {
+    /// Run an operation or a typed pipeline.
+    pub fn run<S: Operation>(&mut self, step: &S, input: &S::Input) -> Result<S::Output> {
         let mut steps = Vec::new();
-        step.steps(&mut steps);
-        let out = self.run_steps(&steps, input.clone().into_any())?;
+        step.operations(&mut steps);
+        let out = self.run_operations(&steps, input.clone().into_any())?;
         let kind = out.kind();
         S::Output::from_any(out).ok_or_else(|| {
             FlowError::Data(format!("the operations gave {:?} data, not the output type of the pipeline", kind))
@@ -591,20 +606,20 @@ impl<'h> Runner<'h> {
 
     /// Run a pipeline built at run time.
     pub fn run_pipeline(&mut self, p: &Pipeline, input: &AnyData) -> Result<AnyData> {
-        let steps: Vec<&dyn DynStep> = p.steps.iter().map(|s| s.as_ref()).collect();
-        self.run_steps(&steps, input.clone())
+        let steps: Vec<&dyn DynOperation> = p.steps.iter().map(|s| s.as_ref()).collect();
+        self.run_operations(&steps, input.clone())
     }
 
-    /// Check the steps on `input` without a run: the settings, the kinds of
+    /// Check the operations on `input` without a run: the settings, the kinds of
     /// data and the state rules. Returns the warnings (position, text).
-    pub fn check(steps: &[&dyn DynStep], input: &AnyData) -> Result<Vec<(usize, String)>> {
+    pub fn check(steps: &[&dyn DynOperation], input: &AnyData) -> Result<Vec<(usize, String)>> {
         for s in steps {
-            s.validate().map_err(|m| FlowError::Setting { step: s.describe(), message: m })?;
+            s.validate().map_err(|m| FlowError::setting(s.describe(), m))?;
         }
         let mut state = State::of(input);
         let mut warnings = Vec::new();
         for (i, s) in steps.iter().enumerate() {
-            let err = |message: String| FlowError::Pipeline { position: i + 1, step: s.describe(), message };
+            let err = |message: String| FlowError::pipeline(i + 1, s.describe(), message);
             if let Some(need) = s.input_kind() {
                 if need != state.kind {
                     let from = if i == 0 { "the input is".to_string() } else { "the operation before it gives".to_string() };
@@ -622,15 +637,17 @@ impl<'h> Runner<'h> {
         Ok(warnings)
     }
 
-    /// Run steps without types on `input`.
-    pub fn run_steps(&mut self, steps: &[&dyn DynStep], input: AnyData) -> Result<AnyData> {
+    /// Run operations without types on `input`.
+    #[allow(deprecated)] // fills the old `step` field of the events
+    pub fn run_operations(&mut self, steps: &[&dyn DynOperation], input: AnyData) -> Result<AnyData> {
         self.kept.clear();
         let total = steps.len();
         let warnings = Runner::check(steps, &input)?;
         for (pos, w) in &warnings {
-            let ev = StepEvent {
+            let ev = OperationEvent {
                 position: *pos,
                 total,
+                operation: steps[pos - 1],
                 step: steps[pos - 1],
                 phase: Phase::Warning(w),
                 input: &input,
@@ -643,16 +660,16 @@ impl<'h> Runner<'h> {
         for (i, s) in steps.iter().enumerate() {
             let position = i + 1;
             let start =
-                StepEvent { position, total, step: *s, phase: Phase::Start, input: &cur, output: None, seconds: 0.0 };
+                OperationEvent { position, total, operation: *s, step: *s, phase: Phase::Start, input: &cur, output: None, seconds: 0.0 };
             self.emit(&start)?;
             let t0 = Instant::now();
             let out = s.apply_any(&cur, &self.options).map_err(|f| match f {
-                Failure::Njoy(e) => FlowError::Njoy { position, step: s.describe(), error: Box::new(e) },
-                Failure::Prepro(e) => FlowError::Prepro { position, step: s.describe(), error: Box::new(e) },
-                Failure::Hook(e) => FlowError::Hook { position, step: s.describe(), error: e },
+                Failure::Njoy(e) => FlowError::njoy(position, s.describe(), e),
+                Failure::Prepro(e) => FlowError::prepro(position, s.describe(), e),
+                Failure::Hook(e) => FlowError::hook(position, s.describe(), e),
                 Failure::Data(m) => FlowError::Data(format!("operation {} ({}): {}", position, s.describe(), m)),
             })?;
-            // A step (for example one written outside this crate) must give
+            // An operation (for example one written outside this crate) must give
             // the kind of data that it says it gives.
             if let Some(k) = s.output_kind() {
                 if out.kind() != k {
@@ -665,9 +682,10 @@ impl<'h> Runner<'h> {
                     )));
                 }
             }
-            let end = StepEvent {
+            let end = OperationEvent {
                 position,
                 total,
+                operation: *s,
                 step: *s,
                 phase: Phase::End,
                 input: &cur,
@@ -683,9 +701,15 @@ impl<'h> Runner<'h> {
         Ok(cur)
     }
 
-    fn emit(&mut self, ev: &StepEvent<'_>) -> Result<()> {
+    /// Deprecated: the old name of [`Runner::run_operations`].
+    #[deprecated(note = "use run_operations")]
+    pub fn run_steps(&mut self, steps: &[&dyn DynOperation], input: AnyData) -> Result<AnyData> {
+        self.run_operations(steps, input)
+    }
+
+    fn emit(&mut self, ev: &OperationEvent<'_>) -> Result<()> {
         for h in self.hooks.iter_mut() {
-            h.on_event(ev).map_err(|e| FlowError::Hook { position: ev.position, step: ev.step.describe(), error: e })?;
+            h.on_event(ev).map_err(|e| FlowError::hook(ev.position, ev.operation.describe(), e))?;
         }
         Ok(())
     }
@@ -709,34 +733,34 @@ mod tests {
         Same::named("B")
     }
 
-    /// The names of the steps of a typed pipeline.
-    fn names<S: Step>(s: &S) -> Vec<String> {
+    /// The names of the operations of a typed pipeline.
+    fn names<S: Operation>(s: &S) -> Vec<String> {
         let mut v = Vec::new();
-        s.steps(&mut v);
+        s.operations(&mut v);
         v.iter().map(|s| s.name().to_string()).collect()
     }
 
     // --- | and Chain
 
     #[test]
-    fn pipe_joins_two_steps_in_order() {
+    fn pipe_joins_two_operations_in_order() {
         assert_eq!(names(&(a() | b())), vec!["A", "B"]);
     }
 
     #[test]
-    fn pipe_joins_a_chain_and_a_step() {
+    fn pipe_joins_a_chain_and_an_operation() {
         let p = a() | b() | Same::named("C");
         assert_eq!(names(&p), vec!["A", "B", "C"]);
         assert_eq!(p.len(), 3);
     }
 
     #[test]
-    fn pipe_joins_a_step_and_a_chain() {
+    fn pipe_joins_an_operation_and_a_chain() {
         assert_eq!(names(&(a() | (b() | Same::named("C")))), vec!["A", "B", "C"]);
     }
 
     #[test]
-    fn a_step_alone_is_a_pipeline_of_one() {
+    fn an_operation_alone_is_a_pipeline_of_one() {
         assert_eq!(a().len(), 1);
     }
 
@@ -750,9 +774,9 @@ mod tests {
     }
 
     #[test]
-    fn step_name_is_the_text_before_the_bracket() {
-        assert_eq!(step_name("Broaden(293.6 K)"), "Broaden");
-        assert_eq!(step_name("Heating"), "Heating");
+    fn operation_name_is_the_text_before_the_bracket() {
+        assert_eq!(operation_name("Broaden(293.6 K)"), "Broaden");
+        assert_eq!(operation_name("Heating"), "Heating");
     }
 
     // --- Pipeline built at run time
@@ -765,16 +789,16 @@ mod tests {
     }
 
     #[test]
-    fn then_adds_steps_in_order() {
+    fn then_adds_operations_in_order() {
         let p = Pipeline::new().then(Arc::new(a())).unwrap().then(Arc::new(b())).unwrap();
         assert_eq!(p.len(), 2);
-        assert_eq!(p.steps().iter().map(|s| s.name()).collect::<Vec<_>>(), vec!["A", "B"]);
+        assert_eq!(p.operations().iter().map(|s| s.name()).collect::<Vec<_>>(), vec!["A", "B"]);
         assert_eq!(p.input_kind(), Some(DataKind::Pointwise));
         assert_eq!(p.output_kind(), Some(DataKind::Pointwise));
     }
 
     #[test]
-    fn then_refuses_a_step_of_another_kind() {
+    fn then_refuses_an_operation_of_another_kind() {
         let p = Pipeline::new().then(Arc::new(a())).unwrap();
         let e = p.then(Arc::new(crate::flow::Reconstruct::default())).unwrap_err();
         match e {
@@ -787,7 +811,7 @@ mod tests {
     }
 
     #[test]
-    fn extend_adds_the_steps_of_another_pipeline() {
+    fn extend_adds_the_operations_of_another_pipeline() {
         let p = Pipeline::new().then(Arc::new(a())).unwrap();
         let q = Pipeline::new().then(Arc::new(b())).unwrap();
         assert_eq!(p.extend(&q).unwrap().len(), 2);
@@ -816,7 +840,7 @@ mod tests {
     }
 
     #[test]
-    fn check_sees_the_steps_before() {
+    fn check_sees_the_operations_before() {
         let e = (a() | Same { refuse: Some("A"), ..b() }).check(&data()).unwrap_err();
         assert!(matches!(&e, FlowError::Pipeline { position: 2, message, .. } if message == "B after A"), "{}", e);
     }
@@ -839,8 +863,8 @@ mod tests {
 
     fn events(p: &Chain<Same, Same>) -> (Result<Pointwise>, Vec<Ev>) {
         let mut seen = Vec::new();
-        let mut hook = |e: &StepEvent<'_>| {
-            let name = e.step.name().to_string();
+        let mut hook = |e: &OperationEvent<'_>| {
+            let name = e.operation.name().to_string();
             seen.push(match e.phase {
                 Phase::Start => Ev::Start(e.position, name),
                 Phase::End => Ev::End(e.position, name),
@@ -852,7 +876,7 @@ mod tests {
     }
 
     #[test]
-    fn hooks_get_the_warnings_then_start_and_end_of_each_step() {
+    fn hooks_get_the_warnings_then_start_and_end_of_each_operation() {
         let (r, seen) = events(&(a() | Same { warning: Some("look"), ..b() }));
         r.unwrap();
         assert_eq!(
@@ -868,7 +892,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_step_stops_the_run_with_its_position() {
+    fn a_failed_operation_stops_the_run_with_its_position() {
         let (r, seen) = events(&(Same { fail: Some("broken"), ..a() } | b()));
         let e = r.unwrap_err();
         assert!(matches!(&e, FlowError::Data(m) if m == "operation 1 (A): broken"), "{}", e);
@@ -879,7 +903,7 @@ mod tests {
     fn a_hook_error_stops_the_run() {
         struct Stop;
         impl Hook for Stop {
-            fn on_event(&mut self, e: &StepEvent<'_>) -> std::result::Result<(), Box<dyn Error + Send + Sync>> {
+            fn on_event(&mut self, e: &OperationEvent<'_>) -> std::result::Result<(), Box<dyn Error + Send + Sync>> {
                 if e.position == 2 {
                     return Err("stop".into());
                 }
@@ -892,7 +916,7 @@ mod tests {
     }
 
     #[test]
-    fn keep_gives_the_output_of_each_step() {
+    fn keep_gives_the_output_of_each_operation() {
         let mut r = Runner::new().keep(true);
         r.run(&(a() | b()), &data()).unwrap();
         assert_eq!(r.kept().len(), 2);
@@ -932,7 +956,7 @@ mod tests {
     fn a_tap_error_is_a_hook_error_with_the_tap_name() {
         let tap = Tap::new(|_: &Pointwise| Err("no".into())).named("check");
         match (a() | tap).run(&data()) {
-            Err(FlowError::Hook { position: 2, step, error }) => {
+            Err(FlowError::Hook { position: 2, operation: step, error, .. }) => {
                 assert_eq!(step, "Tap(check)");
                 assert_eq!(error.to_string(), "no");
             }
@@ -953,7 +977,7 @@ mod tests {
     }
 
     #[test]
-    fn sections_on_the_data_are_evidence_of_steps() {
+    fn sections_on_the_data_are_evidence_of_operations() {
         let s = State::of(&any(&Fake::h2().sections(&[(3, 1), (3, 301), (3, 229)]).pointwise()));
         assert!(s.was_done("Heating") && s.was_done("Thermal"));
         assert!(!s.was_done("ProbabilityTables"));

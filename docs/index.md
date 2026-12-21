@@ -11,7 +11,8 @@ You can use rustjoy in three ways:
   program. It reads the same input decks and writes the same files.
 
 ```python
-from rustjoy import Evaluation, Reconstruct, Broaden, Heating
+from rustjoy import Evaluation
+from rustjoy.operations import Reconstruct, Broaden, Heating
 
 sn119 = Evaluation.from_file("n-050_Sn_119-ENDF8.0.endf")
 pendf = sn119 | Reconstruct() | Broaden(temperatures=[293.6]) | Heating(kerma=["damage"])

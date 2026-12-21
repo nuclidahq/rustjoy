@@ -54,8 +54,10 @@ stop
 ```
 
 ```python
-from rustjoy import (Broaden, Evaluation,
-                     GasProduction, Reconstruct)
+from rustjoy import Evaluation
+from rustjoy.operations import (Broaden,
+                                GasProduction,
+                                Reconstruct)
 
 b10 = Evaluation.from_file("tape20")
 
@@ -109,8 +111,9 @@ stop
 ```
 
 ```python
-from rustjoy import (Broaden, Evaluation,
-                     Heating, Reconstruct)
+from rustjoy import Evaluation
+from rustjoy.operations import (Broaden, Heating,
+                                Reconstruct)
 
 sn119 = Evaluation.from_file("tape20")
 
@@ -185,9 +188,11 @@ BROADR at three temperatures, then UNRESR, HEATR and PURR
 ```
 
 ```python
-from rustjoy import (Broaden, Evaluation, Heating,
-                     ProbabilityTables, Reconstruct,
-                     Unresolved)
+from rustjoy import Evaluation
+from rustjoy.operations import (Broaden, Heating,
+                                ProbabilityTables,
+                                Reconstruct,
+                                Unresolved)
 
 pu241 = Evaluation.from_file("tape20")
 
@@ -332,8 +337,10 @@ constant weight (`examples/fe-groupr`, NJOY2016 test 60).
 ```
 
 ```python
-from rustjoy import (Broaden, Evaluation,
-                     GroupAverage, Reconstruct)
+from rustjoy import Evaluation
+from rustjoy.operations import (Broaden,
+                                GroupAverage,
+                                Reconstruct)
 
 fe = Evaluation.from_file("tape20")
 
@@ -449,8 +456,10 @@ stop
 ```
 
 ```python
-from rustjoy import (Broaden, Evaluation,
-                     Reconstruct, Thermal)
+from rustjoy import Evaluation
+from rustjoy.operations import (Broaden,
+                                Reconstruct,
+                                Thermal)
 
 zr90 = Evaluation.from_file("tape20")
 law = Evaluation.from_file("tape30")

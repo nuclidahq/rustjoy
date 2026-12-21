@@ -19,14 +19,14 @@ from __future__ import annotations
 import dataclasses
 from typing import TYPE_CHECKING, Any, Callable, ClassVar, Generic, Iterator, Optional, Sequence, TypeVar, Union
 
-from . import _core
+from . import _core, _deprecated
 from ._core import Pointwise
 from .errors import PipelineError
 
 if TYPE_CHECKING:
     from ._core import OperationEvent
 
-__all__ = ["Operation", "Pipeline", "Tap", "Hook", "Fork", "Keep", "Merger", "Sixpak", "FuncOperation", "Step", "FuncStep"]
+__all__ = ["Operation", "Pipeline", "Tap", "Hook", "Fork", "Keep", "Merger", "Sixpak", "FuncOperation"]
 
 I = TypeVar("I")
 O = TypeVar("O")
@@ -136,6 +136,7 @@ class Pipeline(Generic[I, O]):
     ) -> None:
         # ``steps`` is the old name of ``operations`` (rustjoy 0.6.0).
         if steps is not None:
+            _deprecated.warn("Pipeline(steps=...)", "Pipeline(operations=...)")
             if operations:
                 raise TypeError("give operations or steps (the old name), not both")
             operations = steps
@@ -160,7 +161,6 @@ class Pipeline(Generic[I, O]):
                 f"but the operation before it gives {have} data"
             )
             e.position, e.operation = position, step.describe()
-            e.step = e.operation
             e.detail = str(e).split(": ", 1)[1]
             raise e
         self._steps += (step,)
@@ -172,7 +172,8 @@ class Pipeline(Generic[I, O]):
 
     @property
     def steps(self) -> tuple[Operation[Any, Any], ...]:
-        """The old name of ``operations`` (rustjoy 0.6.0)."""
+        """Deprecated: the old name of ``operations`` (rustjoy 0.6.0)."""
+        _deprecated.warn("Pipeline.steps", "Pipeline.operations")
         return self._steps
 
     def _is_recipe(self) -> bool:
@@ -308,7 +309,7 @@ class Pipeline(Generic[I, O]):
         if self._is_recipe():
             _, warnings = _core.recipe_check(self._tree(), data)
             return [(pos, f"{path}: {text}") for pos, path, text in warnings]
-        return _core.check_steps(self._specs(), data)
+        return _core.check_operations(self._specs(), data)
 
     def run(self, data: I, *, hooks: Sequence[Hook] = (), threads: Optional[int] = None) -> O:
         """Run the pipeline on ``data``. The hooks get an event before and
@@ -323,7 +324,7 @@ class Pipeline(Generic[I, O]):
         of one branch at a time)."""
         if self._is_recipe():
             return _core.run_recipe(self._tree(), data, hooks=list(hooks), threads=threads)  # type: ignore[no-any-return]
-        out, _ = _core.run_steps(self._specs(), data, hooks=list(hooks), threads=threads, keep=False)
+        out, _ = _core.run_operations(self._specs(), data, hooks=list(hooks), threads=threads, keep=False)
         return out  # type: ignore[no-any-return]
 
     __call__ = run
@@ -334,7 +335,7 @@ class Pipeline(Generic[I, O]):
         ``hooks.write_each``)."""
         if self._is_recipe():
             raise TypeError("run_all is not for a recipe with branches; use a hook to see the output of each operation")
-        _, kept = _core.run_steps(self._specs(), data, hooks=list(hooks), threads=threads, keep=True)
+        _, kept = _core.run_operations(self._specs(), data, hooks=list(hooks), threads=threads, keep=True)
         return kept
 
 
@@ -538,8 +539,18 @@ class FuncOperation(Operation[Any, Any]):
         return f"Operation({self._spec()[1]['name']})"
 
 
+# The old names of rustjoy 0.6.0 (deprecated): ``Step`` is ``Operation``.
+# ``Step(function)`` and ``isinstance(x, Step)`` work as before.
+_OLD_NAMES = {"Step": ("Operation", Operation), "FuncStep": ("FuncOperation", FuncOperation)}
 
-# The names of rustjoy 0.6.0: ``Step`` is ``Operation``. ``Step(function)``
-# and ``isinstance(x, Step)`` work as before.
-Step = Operation
-FuncStep = FuncOperation
+if TYPE_CHECKING:
+    Step = Operation
+    FuncStep = FuncOperation
+else:
+
+    def __getattr__(name: str) -> Any:
+        if name in _OLD_NAMES:
+            new, value = _OLD_NAMES[name]
+            _deprecated.warn(f"rustjoy.pipeline.{name}", f"rustjoy.pipeline.{new}")
+            return value
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

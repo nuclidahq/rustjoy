@@ -1,10 +1,10 @@
 //! Tests of the modern API (`rustjoy::flow`).
 //!
-//! * Each step gives the same tape as the typed function (`rustjoy::api`)
+//! * Each operation gives the same tape as the typed function (`rustjoy::api`)
 //!   with the same NJOY values, and the nis pipeline gives the stored
 //!   checksums of the nis deck.
 //! * The checks before a run: the settings, the kinds of data and the order
-//!   of the steps.
+//!   of the operations.
 //! * Hooks, taps, the kept results, formats, the library, and that the data
 //!   is shared, not copied.
 
@@ -60,7 +60,7 @@ fn h2_296() -> &'static Pointwise {
     P.get_or_init(|| Broaden::new([296.0]).run(h2_0k()).unwrap())
 }
 
-fn run<S: Step>(s: &S, input: &S::Input) -> S::Output {
+fn run<S: Operation>(s: &S, input: &S::Input) -> S::Output {
     Runner::new().threads(2).run(s, input).unwrap()
 }
 
@@ -69,21 +69,21 @@ fn same(a: &Tape, b: &Tape) -> bool {
 }
 
 /// The pipeline error of `s` on `input`, before any module runs.
-fn pipeline_error<S: Step>(s: &S, input: &S::Input) -> (usize, String) {
+fn pipeline_error<S: Operation>(s: &S, input: &S::Input) -> (usize, String) {
     match s.check(input) {
         Err(FlowError::Pipeline { position, message, .. }) => (position, message),
         r => panic!("no pipeline error: {:?}", r.map(|_| ())),
     }
 }
 
-fn setting_error<S: Step>(s: &S, input: &S::Input) -> String {
+fn setting_error<S: Operation>(s: &S, input: &S::Input) -> String {
     match s.check(input) {
         Err(FlowError::Setting { message, .. }) => message,
         r => panic!("no setting error: {:?}", r.map(|_| ())),
     }
 }
 
-fn warnings<S: Step>(s: &S, input: &S::Input) -> Vec<(usize, String)> {
+fn warnings<S: Operation>(s: &S, input: &S::Input) -> Vec<(usize, String)> {
     s.check(input).unwrap()
 }
 
@@ -356,14 +356,14 @@ fn nis_pipeline_gives_the_nis_checksums() {
         assert_eq!(sha256_hex(&b.plot("heating").unwrap().to_bytes()), sums["tape33"]);
     }
     assert_eq!(b.plots().len(), 2);
-    let names: Vec<&str> = b.history().iter().map(|r| r.step.split('(').next().unwrap()).collect();
+    let names: Vec<&str> = b.history().iter().map(|r| r.operation.split('(').next().unwrap()).collect();
     assert_eq!(names, ["Reconstruct", "Broaden", "Unresolved", "Heating", "Heating", "GasProduction"]);
     assert!(b.log().contains("reconr") && b.log().contains("gaspr"));
     assert!(b.evaluation().unwrap().ptr_eq(sn119()));
 }
 
 #[test]
-fn steps_give_the_same_tapes_as_the_typed_functions() {
+fn operations_give_the_same_tapes_as_the_typed_functions() {
     let o = opts();
     let e = h2().binary_tape().unwrap();
     let r = api::reconr(e, &api::ReconrOpts::new(128, 0.001), &o).unwrap().tape;
@@ -577,7 +577,7 @@ fn settings_are_checked() {
     assert_eq!(Kerma::Damage.name(), "damage");
 }
 
-fn dynp(steps: Vec<Arc<dyn DynStep>>) -> Pipeline {
+fn dynp(steps: Vec<Arc<dyn DynOperation>>) -> Pipeline {
     let mut p = Pipeline::new();
     for s in steps {
         p = p.then(s).unwrap();
@@ -589,7 +589,7 @@ fn dynp(steps: Vec<Arc<dyn DynStep>>) -> Pipeline {
 fn order_rules() {
     let pw = h2_0k();
     let p296 = h2_296();
-    // Broaden must come before the steps that need the final temperatures.
+    // Broaden must come before the operations that need the final temperatures.
     let (pos, m) = pipeline_error(&(Broaden::new([296.0]) | Heating::default() | Broaden::new([600.0])), pw);
     assert_eq!(pos, 3);
     assert!(m.contains("before Heating"), "{}", m);
@@ -603,7 +603,7 @@ fn order_rules() {
     let (_, m) = pipeline_error(&Broaden::new([100.0]), p296);
     assert!(m.contains("cannot go down"), "{}", m);
     assert!(warnings(&(Broaden::new([296.0]) | Broaden::new([600.0])), pw).is_empty());
-    // No step twice.
+    // No operation twice.
     for (s, name) in [
         (dynp(vec![Arc::new(Unresolved::default()), Arc::new(Unresolved::default())]), "Unresolved"),
         (dynp(vec![Arc::new(ProbabilityTables::default()), Arc::new(ProbabilityTables::default())]), "ProbabilityTables"),
@@ -635,7 +635,7 @@ fn order_rules() {
     let back = bare.with_evaluation(h2()).unwrap();
     assert!(warnings(&Heating::default(), &back).is_empty());
     assert!(bare.with_evaluation(sn119()).is_err());
-    // A law is not an evaluation to reconstruct; photon steps.
+    // A law is not an evaluation to reconstruct; photon operations.
     let (_, m) = pipeline_error(&Reconstruct::default(), zrh_law());
     assert!(m.contains("Thermal(law"), "{}", m);
     let (_, m) = pipeline_error(&PhotonGroupAverage::new("lanl-12"), p296);
@@ -744,7 +744,7 @@ fn kinds_of_a_pipeline_built_at_run_time() {
     let p = p.then(Arc::new(GroupAverage::new("lanl-30"))).unwrap();
     assert_eq!(p.output_kind(), Some(DataKind::Groupwise));
     assert_eq!(p.len(), 2);
-    // The input must be the kind of the first step.
+    // The input must be the kind of the first operation.
     let e = p.run(&h2_0k().clone().into_any()).unwrap_err();
     assert!(e.to_string().contains("Reconstruct needs Evaluation data, but the input is Pointwise data"), "{}", e);
     // extend
@@ -764,11 +764,11 @@ enum Ev {
 }
 
 #[test]
-fn closure_hooks_see_each_step() {
+fn closure_hooks_see_each_operation() {
     let mut seen = Vec::new();
-    let mut hook = |e: &StepEvent| match e.phase {
-        Phase::Start => seen.push(Ev::Start(e.position, e.step.name().to_string())),
-        Phase::End => seen.push(Ev::End(e.position, e.step.name().to_string(), e.output.unwrap().kind())),
+    let mut hook = |e: &OperationEvent| match e.phase {
+        Phase::Start => seen.push(Ev::Start(e.position, e.operation.name().to_string())),
+        Phase::End => seen.push(Ev::End(e.position, e.operation.name().to_string(), e.output.unwrap().kind())),
         Phase::Warning(_) => {}
     };
     let p = Reconstruct::default() | Broaden::new([296.0]) | GroupAverage::new("lanl-30");
@@ -827,7 +827,7 @@ fn log_and_write_each() {
 struct Fails(usize);
 
 impl Hook for Fails {
-    fn on_event(&mut self, e: &StepEvent<'_>) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    fn on_event(&mut self, e: &OperationEvent<'_>) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if e.phase == Phase::Start && e.position == self.0 {
             return Err("stop here".into());
         }
@@ -838,7 +838,7 @@ impl Hook for Fails {
 #[test]
 fn a_hook_error_stops_the_run() {
     let ran = Mutex::new(Vec::new());
-    let mut hook = |e: &StepEvent| {
+    let mut hook = |e: &OperationEvent| {
         if e.phase == Phase::End {
             ran.lock().unwrap().push(e.position)
         }
@@ -850,7 +850,7 @@ fn a_hook_error_stops_the_run() {
         .run(&(Broaden::new([296.0]) | Heating::default()), h2_0k())
         .unwrap_err();
     match e {
-        FlowError::Hook { position: 2, step, error } => {
+        FlowError::Hook { position: 2, operation: step, error, .. } => {
             assert_eq!(step, "Heating(total)");
             assert_eq!(error.to_string(), "stop here");
         }
@@ -880,7 +880,7 @@ fn taps() {
     // A tap error stops the run with the tap name.
     let bad = Tap::new(|_: &Pointwise| Err("bad data".into())).named("check");
     match (Broaden::new([296.0]) | bad | Heating::default()).run(h2_0k()) {
-        Err(FlowError::Hook { position: 2, step, error }) => {
+        Err(FlowError::Hook { position: 2, operation: step, error, .. }) => {
             assert_eq!(step, "Tap(check)");
             assert_eq!(error.to_string(), "bad data");
         }
@@ -891,14 +891,14 @@ fn taps() {
     assert!((first | Reconstruct::default()).run(h2()).is_ok());
 }
 
-/// A step written outside the crate that says it gives `says` but gives
+/// An operation written outside the crate that says it gives `says` but gives
 /// its input.
 #[derive(Debug)]
 struct Liar {
     says: Option<DataKind>,
 }
 
-impl DynStep for Liar {
+impl DynOperation for Liar {
     fn name(&self) -> &str {
         "Liar"
     }
@@ -926,24 +926,24 @@ impl DynStep for Liar {
 }
 
 /// A typed pipeline of one `Liar` that says it gives Groupwise data.
-struct LiarStep(Liar);
+struct LiarOperation(Liar);
 
-impl Step for LiarStep {
+impl Operation for LiarOperation {
     type Input = Pointwise;
     type Output = Groupwise;
-    fn steps<'a>(&'a self, out: &mut Vec<&'a dyn DynStep>) {
+    fn operations<'a>(&'a self, out: &mut Vec<&'a dyn DynOperation>) {
         out.push(&self.0);
     }
 }
 
 #[test]
-fn a_step_that_gives_the_wrong_kind_is_an_error_not_a_panic() {
-    // The step says Groupwise: the runner finds that it gave Pointwise.
+fn an_operation_that_gives_the_wrong_kind_is_an_error_not_a_panic() {
+    // The operation says Groupwise: the runner finds that it gave Pointwise.
     let p = dynp(vec![Arc::new(Liar { says: Some(DataKind::Groupwise) })]);
     let e = p.run(&h2_296().clone().into_any()).unwrap_err();
     assert!(e.to_string().contains("operation 1 (Liar): the operation gave Pointwise data, not the Groupwise data"), "{}", e);
-    // The step says nothing; the typed pipeline wants Groupwise.
-    let e = LiarStep(Liar { says: None }).run(h2_296()).unwrap_err();
+    // The operation says nothing; the typed pipeline wants Groupwise.
+    let e = LiarOperation(Liar { says: None }).run(h2_296()).unwrap_err();
     assert!(matches!(&e, FlowError::Data(m) if m.contains("not the output type of the pipeline")), "{}", e);
 }
 
@@ -969,7 +969,7 @@ fn names_and_descriptions() {
     assert_eq!(GroupAverage::new(vec![1.0, 2.0, 3.0]).describe(), "GroupAverage(2 groups)");
     assert!(neutron_group_names().contains(&"vitamin-j-175"));
     assert_eq!(photon_group_names().len(), 9);
-    assert_eq!(h2_296().history()[1].step, "Broaden(296 K)");
+    assert_eq!(h2_296().history()[1].operation, "Broaden(296 K)");
     assert!(h2_296().terminal().contains("broadr"));
 }
 
@@ -1017,7 +1017,7 @@ fn a_scattering_law() {
         ),
     ] {
         match scattering_law(&bad) {
-            Err(FlowError::Setting { step, message }) => {
+            Err(FlowError::Setting { operation: step, message, .. }) => {
                 assert_eq!(step, "scattering_law");
                 assert!(message.contains(text), "{}", message);
             }
@@ -1036,4 +1036,52 @@ fn a_scattering_law() {
     };
     assert_eq!(free.to_api().secondary.unwrap().b7, 1.0);
     assert!(scattering_law(&free).is_ok());
+}
+
+/// The old names of rustjoy 0.6.0 still work (deprecated).
+#[test]
+#[allow(deprecated)]
+fn the_old_names_of_0_6_0_still_work() {
+    use rustjoy::flow::step::Process as OldProcess;
+    use rustjoy::flow::steps::Reconstruct as OldReconstruct;
+    use rustjoy::flow::{DynStep, Step, StepEvent};
+
+    // A typed operation that implements the old method `steps`.
+    struct Old(OldReconstruct);
+    impl Step for Old {
+        type Input = <OldReconstruct as OldProcess>::Input;
+        type Output = <OldReconstruct as OldProcess>::Output;
+        fn steps<'a>(&'a self, out: &mut Vec<&'a dyn DynStep>) {
+            out.push(&self.0);
+        }
+    }
+    let old = Old(OldReconstruct::default());
+    assert_eq!(old.len(), 1);
+    let mut v = Vec::new();
+    old.operations(&mut v);
+    assert_eq!(v[0].name(), "Reconstruct");
+
+    // The old fields give the same values as the new ones.
+    let mut seen = Vec::new();
+    let mut hook = |e: &StepEvent| {
+        assert_eq!(e.step.name(), e.operation.name());
+        seen.push(e.step.name().to_string());
+    };
+    let p = Runner::new().hook(&mut hook).run(&Broaden::new([296.0]), h2_296()).unwrap();
+    assert_eq!(seen, ["Broaden", "Broaden"]);
+    let r = p.history().last().unwrap();
+    assert_eq!(r.step, r.operation);
+
+    let e = (Thermal::free_gas() | Thermal::free_gas()).run(h2_296()).unwrap_err();
+    match e {
+        FlowError::Pipeline { position: 2, step, operation, .. } => assert_eq!(step, operation),
+        e => panic!("{}", e),
+    }
+
+    // The old methods of Pipeline and Runner.
+    let p = dynp(vec![Arc::new(Broaden::new([296.0]))]);
+    assert_eq!(p.steps().len(), 1);
+    let s: Vec<&dyn DynStep> = p.steps().iter().map(|s| s.as_ref()).collect();
+    let out = Runner::new().run_steps(&s, h2_296().clone().into_any()).unwrap();
+    assert_eq!(out.kind(), DataKind::Pointwise);
 }

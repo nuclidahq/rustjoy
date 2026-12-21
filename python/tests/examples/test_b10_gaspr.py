@@ -1,4 +1,4 @@
-"""examples/b10-gaspr/input written with the steps of rustjoy, compared with
+"""examples/b10-gaspr/input written with the operations of rustjoy, compared with
 NJOY2016 (see example_tools.py)."""
 
 from __future__ import annotations

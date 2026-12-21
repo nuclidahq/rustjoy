@@ -1,7 +1,7 @@
 """Integration tests of the flow API of rustjoy, on real ENDF files: data
-types, steps, checks, hooks and taps. The unit tests are in ../unit.
+types, operations, checks, hooks and taps. The unit tests are in ../unit.
 
-The steps must give the same tapes as the NJOY functions of
+The operations must give the same tapes as the NJOY functions of
 ``rustjoy.njoy`` (and so the same tapes as the NJOY decks); the checks must
 stop a pipeline that makes no sense before a module runs.
 """
@@ -47,7 +47,7 @@ from rustjoy import (
     Unresolved,
     hooks,
     njoy,
-    steps,
+    operations,
 )
 
 HERE = Path(__file__).parent
@@ -344,7 +344,7 @@ def test_a_pipeline_is_shared_between_python_threads(h2: Evaluation, h2_296: Poi
 
 
 # ---------------------------------------------------------------------------
-# Steps and settings
+# Operations and settings
 
 
 def test_the_history_has_each_step(h2_296: Pointwise) -> None:
@@ -360,7 +360,7 @@ def test_other_setting_forms(h2_296: Pointwise) -> None:
     assert g.temperatures == [296.0]
     tab = [0.0, 0.0, 0.0, 0.0, 1, 2, 2, 2, 1e-5, 1.0, 2e7, 1.0]
     assert (h2_296 | GroupAverage(groups="lanl-30", weight=tab)).temperatures == [296.0]
-    assert (h2_296 | GroupAverage(groups="lanl-30", flux=steps.FluxCalculator(upper_energy=0.5))).name == "H2"
+    assert (h2_296 | GroupAverage(groups="lanl-30", flux=operations.FluxCalculator(upper_energy=0.5))).name == "H2"
 
 
 def test_settings_that_need_the_law(h2: Evaluation, zrh_law: Evaluation, h2_296: Pointwise) -> None:
@@ -394,7 +394,7 @@ def pipeline_error(p: object, data: object) -> tuple[int, str]:
 
 def test_order_rules(h2: Evaluation, h2_0k: Pointwise, h2_296: Pointwise, sn119: Evaluation,
                      zrh_law: Evaluation) -> None:
-    # Broaden must come before the steps that need the final temperatures.
+    # Broaden must come before the operations that need the final temperatures.
     pos, m = pipeline_error(Broaden(temperatures=[296.0]) | Heating() | Broaden(temperatures=[600.0]), h2_0k)
     assert pos == 3 and "before Heating" in m
     pos, m = pipeline_error(Unresolved() | Broaden(temperatures=[600.0]), h2_296)
@@ -404,7 +404,7 @@ def test_order_rules(h2: Evaluation, h2_0k: Pointwise, h2_296: Pointwise, sn119:
     assert "one temperature" in pipeline_error(Broaden(temperatures=[900.0]), two)[1]
     assert "cannot go down" in pipeline_error(Broaden(temperatures=[100.0]), h2_296)[1]
     assert (Broaden(temperatures=[296.0]) | Broaden(temperatures=[600.0])).check(h2_0k) == []
-    # No step twice.
+    # No operation twice.
     for s, name in [
         (Unresolved() | Unresolved(), "Unresolved"),
         (ProbabilityTables() | ProbabilityTables(), "ProbabilityTables"),
@@ -428,7 +428,7 @@ def test_order_rules(h2: Evaluation, h2_0k: Pointwise, h2_296: Pointwise, sn119:
     assert Heating().check(back) == []
     with pytest.raises(FlowError):
         bare.with_evaluation(sn119)
-    # A law is not an evaluation to reconstruct; photon steps need photon data.
+    # A law is not an evaluation to reconstruct; photon operations need photon data.
     assert "Thermal(law" in pipeline_error(Reconstruct(), zrh_law)[1]
     assert "photon data" in pipeline_error(PhotonGroupAverage(groups="lanl-12"), h2_296)[1]
     # A tap does not change the state.

@@ -145,7 +145,7 @@ def test_settings_of_recipe_steps_are_checked() -> None:
 
 
 def test_old_pipelines_keep_the_strict_checks() -> None:
-    # Without recipe steps, the 0.6.0 checks and errors are the same.
+    # Without recipe operations, the 0.6.0 checks and errors are the same.
     with pytest.raises(rj.PipelineError, match="Linear needs Evaluation data"):
         Recent() | Linear()  # type: ignore[operator]
     p = Linear() | Recent()
@@ -206,7 +206,7 @@ def test_one_select_inside_and_outside_recipes(h2: rj.Evaluation, sn119: rj.Eval
     mf3 = [(1, 1, 451, 9999, 1, 451), (1, 3, 1, 9999, 3, 999)]
     plain = pw | Select(mf3)
     assert not (Linear() | Select(mf3))._is_recipe()
-    # In a recipe, the same step gives the same bytes and history.
+    # In a recipe, the same operation gives the same bytes and history.
     in_recipe = (Keep() | Select(mf3) | Operation(lambda x: x, name="same")).run(pw)
     assert in_recipe.to_bytes() == plain.to_bytes()
     assert [r.operation for r in in_recipe.history] == [r.operation for r in plain.history]
@@ -226,7 +226,7 @@ def test_one_select_inside_and_outside_recipes(h2: rj.Evaluation, sn119: rj.Eval
     assert type(lib).__name__ == "Tape"
     one = (Keep() | Merger(EVERYTHING) | Select([(h2.mat, 1, 1, h2.mat, 99, 999)])).run((pw, sn119))
     assert type(one).__name__ == "Pointwise" and one.mat == h2.mat
-    # The checks of the module step also run in a recipe.
+    # The checks of the module operation also run in a recipe.
     with pytest.raises(rj.PipelineError, match="Select removes all sections"):
         (Keep() | Select([(9999, 3, 1, 9999, 3, 1)])).check(pw)
 
@@ -415,29 +415,60 @@ def test_a_fork_has_paths_and_replace() -> None:
         f.replace(tolerance=0.01)
 
 
-def test_the_old_names_of_0_6_0_still_work(h2: rj.Evaluation) -> None:
-    import rustjoy.steps as steps
+def test_the_old_names_of_0_6_0_still_work_with_a_warning(h2: rj.Evaluation) -> None:
+    import importlib
+    import sys
 
-    assert rj.Step is rj.Operation and steps.Step is rj.Operation
-    assert rj.StepEvent is rj.OperationEvent
+    old = pytest.deprecated_call
+    sys.modules.pop("rustjoy.steps", None)
+    with old(match="rustjoy.steps is deprecated; use rustjoy.operations"):
+        steps = importlib.import_module("rustjoy.steps")
+    with old(match="rustjoy.Step is deprecated"):
+        assert rj.Step is rj.Operation
+    with old(match="rustjoy.StepEvent is deprecated"):
+        assert rj.StepEvent is rj.OperationEvent
+    with old(match="rustjoy.pipeline.FuncStep is deprecated"):
+        from rustjoy.pipeline import FuncStep
+    assert FuncStep is rj.pipeline.FuncOperation
+    assert steps.Step is rj.Operation
     assert steps.Linear is Linear and set(operations_all()) <= set(steps.__all__)
-    assert isinstance(Linear(), rj.Step)
-    f = rj.Step(lambda x: x, name="same")
+    with old():
+        assert isinstance(Linear(), rj.Step)
+    with old():
+        f = rj.Step(lambda x: x, name="same")
     assert f.describe() == "Operation(same)"
     p = Linear() | Recent()
-    assert p.steps == p.operations
-    assert rj.Pipeline(steps=[Linear(), Recent()]).operations == p.operations
+    with old(match="Pipeline.steps is deprecated"):
+        assert p.steps == p.operations
+    with old(match="Pipeline\\(steps=...\\) is deprecated"):
+        assert rj.Pipeline(steps=[Linear(), Recent()]).operations == p.operations
     assert rj.Pipeline(operations=[Linear(), Recent()]).operations == p.operations
-    with pytest.raises(TypeError, match="not both"):
+    with pytest.raises(TypeError, match="not both"), old():
         rj.Pipeline([Linear()], steps=[Recent()])
     events: list[tuple[str, str]] = []
-    out = p.run(h2, hooks=[lambda e: events.append((e.step, e.operation))])
-    assert all(a == b for a, b in events)
-    assert out.history[-1].step == out.history[-1].operation
+    with old(match="OperationEvent.step is deprecated"):
+        out = p.run(h2, hooks=[lambda e: events.append((e.step, e.operation))])
+    assert events and all(a == b for a, b in events)
+    with old(match="Record.step is deprecated"):
+        assert out.history[-1].step == out.history[-1].operation
     with pytest.raises(rj.PipelineError) as info:
         (Linear() & Recent()) | Activate()
-    assert info.value.step == info.value.operation == "Activate"
+    with old(match="FlowError.step is deprecated"):
+        assert info.value.step == info.value.operation == "Activate"
     assert str(info.value).startswith("operation 3 (Activate): ")
+
+
+def test_the_new_names_give_no_warning(h2: rj.Evaluation) -> None:
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        import rustjoy.operations as operations
+
+        p: rj.Pipeline[Any, Any] = rj.Pipeline(operations=[operations.Linear(), operations.Recent()])
+        out = p.run(h2, hooks=[lambda e: e.operation])
+        assert p.operations and out.history[-1].operation
+        assert rj.Operation is operations.Operation
 
 
 def operations_all() -> list[str]:

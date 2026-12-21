@@ -26,13 +26,20 @@ class FlowError(Exception):
     ``position`` (1 is the first operation) and ``operation`` tell where a
     run stopped (None if the error is not in a run); ``detail`` is the
     message without the operation. ``step`` is the old name of
-    ``operation``.
+    ``operation`` (deprecated).
     """
 
     position: Optional[int] = None
     operation: Optional[str] = None
-    step: Optional[str] = None
     detail: Optional[str] = None
+
+    @property
+    def step(self) -> Optional[str]:
+        """Deprecated: the old name of ``operation`` (rustjoy 0.6.0)."""
+        from . import _deprecated
+
+        _deprecated.warn("FlowError.step", "FlowError.operation")
+        return self.operation
 
 
 class SettingError(FlowError, ValueError):

@@ -1,4 +1,4 @@
-"""Unit tests of ``|`` and ``Pipeline``: how steps join, the kinds of
+"""Unit tests of ``|`` and ``Pipeline``: how operations join, the kinds of
 data, and what a pipeline gives. No data and no NJOY module."""
 
 from __future__ import annotations
@@ -81,7 +81,7 @@ def test_a_tap_takes_any_kind() -> None:
     assert p.output_kind == "Pointwise"
     assert tap.describe() == "Tap(show)"
     assert Tap(function=print).describe() == "Tap(print)"
-    # A pipeline that starts with a tap takes the kind of its first real step.
+    # A pipeline that starts with a tap takes the kind of its first real operation.
     first: Tap[Pointwise] = Tap(function=print)
     assert (first | Heating()).input_kind == "Pointwise"
     with pytest.raises(TypeError, match="needs a function"):

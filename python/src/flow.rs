@@ -1,9 +1,9 @@
-//! Python bindings of `rustjoy::flow`: the data types, the step builder,
+//! Python bindings of `rustjoy::flow`: the data types, the operation builder,
 //! the run with hooks and the functions (mix, resxs, scattering_law).
 //!
-//! The step classes are Python dataclasses (`rustjoy/steps.py`). They give
+//! The operation classes are Python dataclasses (`rustjoy/operations.py`). They give
 //! their settings here as a dict of plain values; `build` makes the Rust
-//! step from it. So the checks and the runs are the ones of Rust.
+//! operation from it. So the checks and the runs are the ones of Rust.
 
 use std::error::Error;
 use std::sync::Arc;
@@ -15,9 +15,9 @@ use pyo3::types::{PyBool, PyBytes, PyDict, PyList, PyString, PyTuple};
 
 use njoy::deck::Options;
 use njoy::flow::{
-    self, AnyData, Data, DtfEdit, DtfLayout, DtfPlot, DtfTables, DtfThermal, DynStep, FastLibrary, FlowError,
+    self, AnyData, Data, DtfEdit, DtfLayout, DtfPlot, DtfTables, DtfThermal, DynOperation, FastLibrary, FlowError,
     FluxCalculator, Groups, Heating, HeatingListing, Inelastic, Kerma, Phase, PhotonWeight, Pipeline, PowrKind,
-    PowrLibrary, ProbabilityTables, Reconstruct, Runner, State, StepEvent, Thermal, ThermalLayout, ThermalLibrary,
+    PowrLibrary, ProbabilityTables, Reconstruct, Runner, State, OperationEvent, Thermal, ThermalLayout, ThermalLibrary,
     Unresolved, Weight,
 };
 
@@ -43,7 +43,7 @@ fn py_error(py: Python<'_>, name: &str, message: String, attrs: &[(&str, Py<PyAn
 
 /// A `SettingError` of `step` with `message`.
 fn setting_error(step: &str, message: String) -> PyErr {
-    Python::attach(|py| flow_error(py, FlowError::Setting { step: step.to_string(), message }))
+    Python::attach(|py| flow_error(py, FlowError::setting(step.to_string(), message)))
 }
 
 fn obj<'py, T: IntoPyObject<'py>>(py: Python<'py>, v: T) -> Py<PyAny> {
@@ -58,21 +58,20 @@ fn obj<'py, T: IntoPyObject<'py>>(py: Python<'py>, v: T) -> Py<PyAny> {
 pub(crate) fn flow_error(py: Python<'_>, e: FlowError) -> PyErr {
     let text = e.to_string();
     match e {
-        FlowError::Setting { step, message } => {
+        FlowError::Setting { operation: step, message, .. } => {
             py_error(
                 py,
                 "SettingError",
                 text,
-                &[("step", obj(py, step.clone())), ("operation", obj(py, step)), ("detail", obj(py, message))],
+                &[("operation", obj(py, step)), ("detail", obj(py, message))],
             )
         }
-        FlowError::Pipeline { position, step, message } => py_error(
+        FlowError::Pipeline { position, operation: step, message, .. } => py_error(
             py,
             "PipelineError",
             text,
             &[
                 ("position", obj(py, position)),
-                ("step", obj(py, step.clone())),
                 ("operation", obj(py, step)),
                 ("detail", obj(py, message)),
             ],
@@ -80,9 +79,9 @@ pub(crate) fn flow_error(py: Python<'_>, e: FlowError) -> PyErr {
         FlowError::Format(m) => py_error(py, "FormatError", text, &[("detail", obj(py, m))]),
         FlowError::Data(m) => py_error(py, "DataError", text, &[("detail", obj(py, m))]),
         FlowError::Io(e) => PyErr::from(e),
-        FlowError::Njoy { position, step, error } => njoy_error_with(py, *error, Some((position, step))),
-        FlowError::Prepro { position, step, error } => prepro_error_with(py, *error, Some((position, step))),
-        FlowError::Hook { position, step, error } => match error.downcast::<PyErr>() {
+        FlowError::Njoy { position, operation: step, error, .. } => njoy_error_with(py, *error, Some((position, step))),
+        FlowError::Prepro { position, operation: step, error, .. } => prepro_error_with(py, *error, Some((position, step))),
+        FlowError::Hook { position, operation: step, error, .. } => match error.downcast::<PyErr>() {
             Ok(e) => *e,
             Err(error) => py_error(
                 py,
@@ -90,7 +89,6 @@ pub(crate) fn flow_error(py: Python<'_>, e: FlowError) -> PyErr {
                 text,
                 &[
                     ("position", obj(py, position)),
-                    ("step", obj(py, step.clone())),
                     ("operation", obj(py, step)),
                     ("detail", obj(py, error.to_string())),
                 ],
@@ -121,12 +119,13 @@ impl PyRecord {
     /// The operation, for example "Broaden(293.6 K)".
     #[getter]
     fn operation(&self) -> &str {
-        &self.0.step
+        &self.0.operation
     }
-    /// The old name of `operation` (rustjoy 0.6.0).
+    /// Deprecated: the old name of `operation` (rustjoy 0.6.0).
     #[getter]
-    fn step(&self) -> &str {
-        &self.0.step
+    fn step(&self, py: Python<'_>) -> PyResult<&str> {
+        deprecated(py, c"Record.step is deprecated; use Record.operation")?;
+        Ok(&self.0.operation)
     }
     /// The NJOY listing of the module run.
     #[getter]
@@ -139,7 +138,7 @@ impl PyRecord {
         &self.0.terminal
     }
     fn __repr__(&self) -> String {
-        format!("<Record {}>", self.0.step)
+        format!("<Record {}>", self.0.operation)
     }
 }
 
@@ -185,7 +184,7 @@ macro_rules! material_methods {
             fn kind(&self) -> String {
                 self.0.material().kind.name()
             }
-            /// The ENDF MAT number (for experts: the steps find it
+            /// The ENDF MAT number (for experts: the operations find it
             /// themselves).
             #[getter]
             fn mat(&self) -> i32 {
@@ -200,7 +199,7 @@ macro_rules! material_methods {
     };
 }
 
-/// The methods of the data types that steps make.
+/// The methods of the data types that operations make.
 macro_rules! processed_methods {
     ($t:ty) => {
         #[pymethods]
@@ -210,22 +209,22 @@ macro_rules! processed_methods {
             fn temperatures(&self) -> Vec<f64> {
                 self.0.temperatures()
             }
-            /// The listings of all the steps, in order.
+            /// The listings of all the operations, in order.
             #[getter]
             fn log(&self) -> String {
                 self.0.log()
             }
-            /// The terminal output of all the steps, in order.
+            /// The terminal output of all the operations, in order.
             #[getter]
             fn terminal(&self) -> String {
                 self.0.terminal()
             }
-            /// What each step did, in order.
+            /// What each operation did, in order.
             #[getter]
             fn history(&self) -> Vec<PyRecord> {
                 records(self.0.history())
             }
-            /// The plot tapes of the steps, in order: (name, tape), for
+            /// The plot tapes of the operations, in order: (name, tape), for
             /// example ("heating", tape).
             #[getter]
             fn plots(&self) -> Vec<(String, Tape)> {
@@ -421,7 +420,7 @@ impl PyPointwise {
     fn evaluation(&self) -> Option<PyEvaluation> {
         self.0.evaluation().cloned().map(PyEvaluation)
     }
-    /// The same data with its evaluation (the steps after Reconstruct need
+    /// The same data with its evaluation (the operations after Reconstruct need
     /// it).
     fn with_evaluation(&self, py: Python<'_>, evaluation: &PyEvaluation) -> PyResult<PyPointwise> {
         self.0.with_evaluation(&evaluation.0).py(py).map(PyPointwise)
@@ -464,22 +463,22 @@ impl PyProduct {
     fn tape(&self) -> Tape {
         Tape::new(self.0.tape().clone())
     }
-    /// The listings of all the steps, in order.
+    /// The listings of all the operations, in order.
     #[getter]
     fn log(&self) -> String {
         self.0.log()
     }
-    /// The terminal output of all the steps, in order.
+    /// The terminal output of all the operations, in order.
     #[getter]
     fn terminal(&self) -> String {
         self.0.terminal()
     }
-    /// What each step did, in order.
+    /// What each operation did, in order.
     #[getter]
     fn history(&self) -> Vec<PyRecord> {
         records(self.0.history())
     }
-    /// The plot tapes of the steps, in order: (name, tape).
+    /// The plot tapes of the operations, in order: (name, tape).
     #[getter]
     fn plots(&self) -> Vec<(String, Tape)> {
         plots(self.0.plots())
@@ -537,7 +536,7 @@ pub(crate) fn from_py(d: &Bound<'_, PyAny>) -> PyResult<AnyData> {
 // ---------------------------------------------------------------------------
 // Settings
 
-/// The settings dict of one step, read key by key. Each key must be read
+/// The settings dict of one operation, read key by key. Each key must be read
 /// once; a key that is not read is an error (a typo in a setting).
 pub(crate) struct Settings<'py> {
     step: String,
@@ -723,10 +722,10 @@ fn sub<'py>(s: &mut Settings<'py>, key: &str) -> PyResult<Option<Settings<'py>>>
     }
 }
 
-/// The Rust step of a step name and its settings dict.
-pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn DynStep>> {
+/// The Rust operation of an operation name and its settings dict.
+pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn DynOperation>> {
     let mut s = Settings::new(name, settings)?;
-    let step: Arc<dyn DynStep> = match name {
+    let step: Arc<dyn DynOperation> = match name {
         "Reconstruct" => Arc::new(Reconstruct {
             tolerance: s.get("tolerance", 0.001)?,
             max_tolerance: s.opt("max_tolerance")?,
@@ -1117,7 +1116,7 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
     Ok(step)
 }
 
-/// The default settings of a step, as `build` reads them (for the tests
+/// The default settings of an operation, as `build` reads them (for the tests
 /// of the Python defaults).
 #[pyfunction]
 pub(crate) fn default_settings(py: Python<'_>, name: &str) -> PyResult<Py<PyDict>> {
@@ -1299,18 +1298,18 @@ pub(crate) fn default_settings(py: Python<'_>, name: &str) -> PyResult<Py<PyDict
     Ok(d.unbind())
 }
 
-/// Make the step, check its settings and give its description.
+/// Make the operation, check its settings and give its description.
 #[pyfunction]
 pub(crate) fn check_settings(py: Python<'_>, name: &str, settings: &Bound<'_, PyAny>) -> PyResult<String> {
     let s = build(name, settings)?;
-    s.validate().map_err(|m| flow_error(py, FlowError::Setting { step: s.name().to_string(), message: m }))?;
+    s.validate().map_err(|m| flow_error(py, FlowError::setting(s.name().to_string(), m)))?;
     Ok(s.describe())
 }
 
 // ---------------------------------------------------------------------------
 // Tap and hooks
 
-/// A step that calls a Python function with the data and gives the same
+/// An operation that calls a Python function with the data and gives the same
 /// data on. It takes any kind of data.
 pub(crate) struct PyTap {
     pub(crate) f: Py<PyAny>,
@@ -1323,7 +1322,7 @@ impl std::fmt::Debug for PyTap {
     }
 }
 
-impl DynStep for PyTap {
+impl DynOperation for PyTap {
     fn name(&self) -> &str {
         "Tap"
     }
@@ -1355,7 +1354,7 @@ impl DynStep for PyTap {
 
 /// One event of a run, for a hook.
 #[pyclass(module = "rustjoy", frozen, name = "OperationEvent")]
-pub(crate) struct PyStepEvent {
+pub(crate) struct PyOperationEvent {
     /// The position of the operation (1 is the first).
     #[pyo3(get)]
     pub(crate) position: usize,
@@ -1364,7 +1363,7 @@ pub(crate) struct PyStepEvent {
     pub(crate) total: usize,
     /// The operation, for example "Broaden(293.6 K)".
     #[pyo3(get)]
-    pub(crate) step: String,
+    pub(crate) operation: String,
     /// The name of the operation class, for example "Broaden".
     #[pyo3(get)]
     pub(crate) name: String,
@@ -1393,39 +1392,46 @@ pub(crate) struct PyStepEvent {
 }
 
 #[pymethods]
-impl PyStepEvent {
+impl PyOperationEvent {
     fn __repr__(&self) -> String {
-        format!("<OperationEvent {} [{}/{}] {}>", self.phase, self.position, self.total, self.step)
+        format!("<OperationEvent {} [{}/{}] {}>", self.phase, self.position, self.total, self.operation)
     }
-    /// The operation, for example "Broaden(293.6 K)" (`step` is the old name).
+    /// Deprecated: the old name of `operation` (rustjoy 0.6.0).
     #[getter]
-    fn operation(&self) -> &str {
-        &self.step
+    fn step(&self, py: Python<'_>) -> PyResult<&str> {
+        deprecated(py, c"OperationEvent.step is deprecated; use OperationEvent.operation")?;
+        Ok(&self.operation)
     }
+}
+
+/// Give a `DeprecationWarning` with `message`, for the old names of
+/// rustjoy 0.6.0.
+pub(crate) fn deprecated(py: Python<'_>, message: &std::ffi::CStr) -> PyResult<()> {
+    PyErr::warn(py, &py.get_type::<pyo3::exceptions::PyDeprecationWarning>(), message, 1)
 }
 
 pub(crate) struct PyHook(pub(crate) Py<PyAny>);
 
 impl flow::Hook for PyHook {
-    fn on_event(&mut self, e: &StepEvent<'_>) -> Result<(), Box<dyn Error + Send + Sync>> {
+    fn on_event(&mut self, e: &OperationEvent<'_>) -> Result<(), Box<dyn Error + Send + Sync>> {
         Python::attach(|py| {
             let (phase, warning) = match e.phase {
                 Phase::Start => ("start", None),
                 Phase::End => ("end", None),
                 Phase::Warning(w) => ("warning", Some(w.to_string())),
             };
-            let ev = PyStepEvent {
+            let ev = PyOperationEvent {
                 position: e.position,
                 total: e.total,
-                step: e.step.describe(),
-                name: e.step.name().to_string(),
+                operation: e.operation.describe(),
+                name: e.operation.name().to_string(),
                 phase,
                 warning,
                 input: to_py(py, e.input.clone())?,
                 output: e.output.map(|o| to_py(py, o.clone())).transpose()?,
                 seconds: e.seconds,
                 log: e.output.map(|o| o.last_listing().to_string()).unwrap_or_default(),
-                path: e.step.name().to_string(),
+                path: e.operation.name().to_string(),
             };
             self.0.call1(py, (ev,))?;
             Ok::<_, PyErr>(())
@@ -1439,13 +1445,13 @@ impl flow::Hook for PyHook {
 
 /// The Rust pipeline of a list of (name, settings) pairs; a name "Tap"
 /// has the settings {"function": f, "name": str}.
-fn pipeline(steps: &Bound<'_, PyAny>) -> PyResult<Pipeline> {
-    let py = steps.py();
+fn pipeline(operations: &Bound<'_, PyAny>) -> PyResult<Pipeline> {
+    let py = operations.py();
     let mut p = Pipeline::new();
-    for item in steps.try_iter()? {
+    for item in operations.try_iter()? {
         let item = item?;
         let (name, settings): (String, Bound<'_, PyAny>) = item.extract()?;
-        let step: Arc<dyn DynStep> = if name == "Tap" {
+        let operation: Arc<dyn DynOperation> = if name == "Tap" {
             let d = settings.cast::<PyDict>()?;
             let f = d.get_item("function")?.ok_or_else(|| PyTypeError::new_err("Tap: no function"))?;
             let n: String = d.get_item("name")?.map(|n| n.extract()).transpose()?.unwrap_or_else(|| "function".into());
@@ -1453,34 +1459,34 @@ fn pipeline(steps: &Bound<'_, PyAny>) -> PyResult<Pipeline> {
         } else {
             build(&name, &settings)?
         };
-        p = p.then(step).py(py)?;
+        p = p.then(operation).py(py)?;
     }
     Ok(p)
 }
 
-/// Check the steps for `data` (no module runs). Returns the warnings as
+/// Check the operations for `data` (no module runs). Returns the warnings as
 /// (position, text); raises SettingError or PipelineError.
 #[pyfunction]
-pub(crate) fn check_steps(py: Python<'_>, steps: &Bound<'_, PyAny>, data: &Bound<'_, PyAny>) -> PyResult<Vec<(usize, String)>> {
-    let p = pipeline(steps)?;
+pub(crate) fn check_operations(py: Python<'_>, operations: &Bound<'_, PyAny>, data: &Bound<'_, PyAny>) -> PyResult<Vec<(usize, String)>> {
+    let p = pipeline(operations)?;
     let input = from_py(data)?;
-    let s: Vec<&dyn DynStep> = p.steps().iter().map(|s| s.as_ref()).collect();
+    let s: Vec<&dyn DynOperation> = p.operations().iter().map(|s| s.as_ref()).collect();
     Runner::check(&s, &input).py(py)
 }
 
-/// Run the steps on `data`. Returns (the output, the outputs of all the
-/// steps if `keep`, else an empty list).
+/// Run the operations on `data`. Returns (the output, the outputs of all the
+/// operations if `keep`, else an empty list).
 #[pyfunction]
-#[pyo3(signature = (steps, data, *, hooks=Vec::new(), threads=None, keep=false))]
-pub(crate) fn run_steps(
+#[pyo3(signature = (operations, data, *, hooks=Vec::new(), threads=None, keep=false))]
+pub(crate) fn run_operations(
     py: Python<'_>,
-    steps: &Bound<'_, PyAny>,
+    operations: &Bound<'_, PyAny>,
     data: &Bound<'_, PyAny>,
     hooks: Vec<Py<PyAny>>,
     threads: Option<usize>,
     keep: bool,
 ) -> PyResult<(Py<PyAny>, Vec<Py<PyAny>>)> {
-    let p = pipeline(steps)?;
+    let p = pipeline(operations)?;
     let input = from_py(data)?;
     let threads = options(threads)?.threads;
     let mut hooks: Vec<PyHook> = hooks.into_iter().map(PyHook).collect();
@@ -1795,12 +1801,11 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyGroupwise>()?;
     m.add_class::<PyProduct>()?;
     m.add_class::<PyRecord>()?;
-    m.add_class::<PyStepEvent>()?;
-    m.add("StepEvent", m.getattr("OperationEvent")?)?;
+    m.add_class::<PyOperationEvent>()?;
     m.add_function(wrap_pyfunction!(default_settings, m)?)?;
     m.add_function(wrap_pyfunction!(check_settings, m)?)?;
-    m.add_function(wrap_pyfunction!(check_steps, m)?)?;
-    m.add_function(wrap_pyfunction!(run_steps, m)?)?;
+    m.add_function(wrap_pyfunction!(check_operations, m)?)?;
+    m.add_function(wrap_pyfunction!(run_operations, m)?)?;
     m.add_function(wrap_pyfunction!(mix, m)?)?;
     m.add_function(wrap_pyfunction!(resxs, m)?)?;
     m.add_function(wrap_pyfunction!(scattering_law, m)?)?;

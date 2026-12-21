@@ -37,7 +37,6 @@ pub(crate) fn prepro_error_with(py: Python<'_>, e: PreproError, step: Option<(us
             None => (None, None),
         };
         v.setattr("position", position)?;
-        v.setattr("step", name.clone())?;
         v.setattr("operation", name)?;
         Ok(PyErr::from_value(v))
     };

@@ -1,4 +1,4 @@
-"""Unit tests for rustjoy.prustpro steps, tape functions, and mixed PREPRO + NJOY pipelines."""
+"""Unit tests for rustjoy.prustpro operations, tape functions, and mixed PREPRO + NJOY pipelines."""
 
 from __future__ import annotations
 

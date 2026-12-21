@@ -2,7 +2,7 @@
 
 A fake material has only its MF1/MT451 header (ZA, AWR, NSUB and the
 temperature) and one line for each section. That is enough for the data
-types and the checks of the steps, which read the headers only. No NJOY
+types and the checks of the operations, which read the headers only. No NJOY
 module can run on these tapes, and the unit tests do not run one.
 """
 

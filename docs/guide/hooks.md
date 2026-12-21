@@ -48,7 +48,7 @@ A {class}`~rustjoy.Tap` is an operation that calls a function with the data and
 gives the same data to the next operation. It does not copy or change the data.
 
 ```python
-from rustjoy import Tap
+from rustjoy.operations import Tap
 
 pipeline = Reconstruct() | Tap(function=print) | Broaden(temperatures=[296.0])
 h2 | pipeline

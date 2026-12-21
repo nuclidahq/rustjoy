@@ -1,7 +1,7 @@
 """rustjoy: nuclear data processing with the NJOY2016 modules (a Rust port).
 
 >>> import rustjoy as rj
->>> from rustjoy import Reconstruct, Broaden, Heating
+>>> from rustjoy.operations import Reconstruct, Broaden, Heating
 >>> sn119 = rj.Evaluation.from_file("n-050_Sn_119.endf")        # doctest: +SKIP
 >>> pendf = sn119 | Reconstruct() | Broaden(temperatures=[293.6]) | Heating(kerma=["damage"])  # doctest: +SKIP
 >>> pendf.to_file("sn119.pendf")                               # doctest: +SKIP
@@ -16,9 +16,9 @@ rustjoy 0.3 are in ``rustjoy.njoy``.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Sequence
+from typing import TYPE_CHECKING, Any, Optional, Sequence
 
-from . import hooks, njoy, prustpro
+from . import _deprecated, hooks, njoy, prustpro
 from ._core import Evaluation, Groupwise, Library, OperationEvent, Pointwise, Product, Record
 from ._core import __version__ as __version__
 from ._core import PURE_LIBM as PURE_LIBM
@@ -33,7 +33,7 @@ from .errors import (
     PreproError,
     SettingError,
 )
-from .pipeline import Hook, Operation, Pipeline, Step, Tap, _plain
+from .pipeline import Hook, Operation, Pipeline, Tap, _plain
 from .operations import (
     Broaden as Broaden,
     ClawLayout as ClawLayout,
@@ -61,8 +61,25 @@ from .operations import (
 from .operations import _NJOY_ALL as _steps_all
 from . import _core
 
-StepEvent = OperationEvent
-"""The old name of ``OperationEvent`` (rustjoy 0.6.0)."""
+# The old names of rustjoy 0.6.0 (deprecated).
+_OLD_NAMES: dict[str, tuple[str, Any]] = {"Step": ("Operation", Operation), "StepEvent": ("OperationEvent", OperationEvent)}
+
+if TYPE_CHECKING:
+    Step = Operation
+    StepEvent = OperationEvent
+else:
+
+    def __getattr__(name: str) -> Any:
+        if name in _OLD_NAMES:
+            new, value = _OLD_NAMES[name]
+            _deprecated.warn(f"rustjoy.{name}", f"rustjoy.{new}")
+            return value
+        if name == "steps":
+            # ``import rustjoy.steps`` or ``rustjoy.steps`` (the module warns).
+            import importlib
+
+            return importlib.import_module(".steps", __name__)
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
     "Evaluation",
@@ -72,9 +89,7 @@ __all__ = [
     "Product",
     "Record",
     "OperationEvent",
-    "StepEvent",
     "Operation",
-    "Step",
     "Pipeline",
     "Tap",
     "Hook",

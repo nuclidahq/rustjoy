@@ -20,7 +20,7 @@ arguments with default values. The units are eV, K and barns.
 ## Make and change an operation
 
 ```python
-from rustjoy import Broaden
+from rustjoy.operations import Broaden
 
 b = Broaden(temperatures=[293.6, 600.0], tolerance=0.002)
 b.describe()                       # 'Broaden(293.6, 600 K)'
@@ -49,7 +49,9 @@ The settings take names where NJOY takes numbers:
 The NIS deck (Sn-119 at 293.6 K):
 
 ```python
-from rustjoy import Evaluation, Reconstruct, Broaden, Unresolved, Heating, GasProduction
+from rustjoy import Evaluation
+from rustjoy.operations import (Reconstruct, Broaden, Unresolved, Heating,
+                                GasProduction)
 
 sn119 = Evaluation.from_file("n-050_Sn_119-ENDF8.0.endf")
 heating = Heating(
@@ -69,7 +71,7 @@ pendf = zr | Reconstruct() | Broaden(temperatures=[296.0]) | Thermal(law=law, re
 A 30-group library and DTF tables:
 
 ```python
-from rustjoy import GroupAverage, DtfTables
+from rustjoy.operations import GroupAverage, DtfTables
 
 tables = pendf | GroupAverage(groups="lanl-30") | DtfTables.claw(tables=5, groups=30)
 tables.to_file("h2.dtf")
@@ -78,7 +80,7 @@ tables.to_file("h2.dtf")
 A POWR fast library:
 
 ```python
-from rustjoy import PowrLibrary
+from rustjoy.operations import PowrLibrary
 
 lib = pendf | GroupAverage(groups="gam-i-68", legendre_order=1) | PowrLibrary.fast()
 ```
@@ -87,7 +89,8 @@ Photon data needs the form factors (MF27). Older libraries keep them on
 another tape:
 
 ```python
-from rustjoy import Library, PhotonGroupAverage
+from rustjoy import Library
+from rustjoy.operations import PhotonGroupAverage
 
 photons = Library.from_file("tape30")
 form_factors = Library.from_file("tape32")

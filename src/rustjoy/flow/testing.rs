@@ -1,5 +1,5 @@
 //! Builders for the unit tests of the flow API: small fake tapes made in
-//! memory, a hand-made [`State`], and fake steps. No ENDF file is read and
+//! memory, a hand-made [`State`], and fake operations. No ENDF file is read and
 //! no NJOY module runs.
 
 use std::collections::BTreeSet;
@@ -10,7 +10,7 @@ use crate::tape::{Mode, Tape};
 use super::data::{AnyData, Evaluation, Pointwise};
 use super::format::DataKind;
 use super::header::MaterialKind;
-use super::step::{pipe, Failure, Process, State};
+use super::operation::{pipe, Failure, Process, State};
 
 /// A fake material: its MAT, ZA, NSUB, temperatures (one block each) and
 /// the sections (MF, MT) of each block after MF1/MT451.
@@ -118,7 +118,7 @@ fn line(fields: &[String; 6], mat: i32, mf: i32, mt: i32, ns: i32) -> String {
 }
 
 /// A state by hand: pointwise neutron data of MAT 128 with its evaluation,
-/// at `temperatures`, with `sections` and the steps `done`.
+/// at `temperatures`, with `sections` and the operations `done`.
 pub(crate) fn state(temperatures: &[f64], sections: &[(i32, i32)], done: &[&str]) -> State {
     State {
         kind: DataKind::Pointwise,
@@ -132,9 +132,9 @@ pub(crate) fn state(temperatures: &[f64], sections: &[(i32, i32)], done: &[&str]
     }
 }
 
-/// A fake pointwise step: it gives its input, or `fail` as an error. Its
+/// A fake pointwise operation: it gives its input, or `fail` as an error. Its
 /// check gives `warning`, if set, and refuses data that has `refuse` in
-/// its done steps.
+/// its done operations.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Same {
     pub name: &'static str,

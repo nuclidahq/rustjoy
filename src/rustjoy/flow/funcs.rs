@@ -7,7 +7,7 @@ use crate::tape::Mode;
 
 use super::data::{Evaluation, Pointwise, Processed, Product, Record};
 use super::error::{FlowError, Result};
-use super::steps::same_temperature;
+use super::operations::same_temperature;
 
 /// The model of a [`SecondaryScatterer`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -217,19 +217,15 @@ impl ScatteringLaw {
 }
 
 fn njoy(step: &str, e: NjoyError) -> FlowError {
-    FlowError::Njoy { position: 1, step: step.to_string(), error: Box::new(e) }
+    FlowError::njoy(1, step.to_string(), e)
 }
 
 fn setting(step: &str, message: impl Into<String>) -> FlowError {
-    FlowError::Setting { step: step.to_string(), message: message.into() }
+    FlowError::setting(step.to_string(), message.into())
 }
 
 fn record(step: &str, listing: &[u8], terminal: &[u8]) -> Record {
-    Record {
-        step: step.to_string(),
-        listing: String::from_utf8_lossy(listing).into_owned(),
-        terminal: String::from_utf8_lossy(terminal).into_owned(),
-    }
+    Record::new(step.to_string(), String::from_utf8_lossy(listing).into_owned(), String::from_utf8_lossy(terminal).into_owned())
 }
 
 // ---------------------------------------------------------------------------

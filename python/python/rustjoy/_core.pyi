@@ -160,7 +160,7 @@ class Record:
         """The operation, for example "Broaden(293.6 K)"."""
     @property
     def step(self) -> str:
-        """The old name of ``operation``."""
+        """Deprecated: the old name of ``operation`` (gives a ``DeprecationWarning``)."""
     @property
     def listing(self) -> str: ...
     @property
@@ -187,7 +187,7 @@ class OperationEvent:
         """The operation, for example "Broaden(293.6 K)"."""
     @property
     def step(self) -> str:
-        """The old name of ``operation``."""
+        """Deprecated: the old name of ``operation`` (gives a ``DeprecationWarning``)."""
     @property
     def name(self) -> str:
         """The operation class, for example "Broaden"."""
@@ -211,9 +211,9 @@ class OperationEvent:
 
 def default_settings(name: str) -> dict[str, Any]: ...
 def check_settings(name: str, settings: dict[str, Any]) -> str: ...
-def check_steps(steps: Sequence[tuple[str, dict[str, Any]]], data: Any) -> list[tuple[int, str]]: ...
-def run_steps(
-    steps: Sequence[tuple[str, dict[str, Any]]],
+def check_operations(operations: Sequence[tuple[str, dict[str, Any]]], data: Any) -> list[tuple[int, str]]: ...
+def run_operations(
+    operations: Sequence[tuple[str, dict[str, Any]]],
     data: Any,
     *,
     hooks: Sequence[Any] = ...,
@@ -255,6 +255,3 @@ def sixpak(data: Pointwise, *, ranges: Sequence[tuple[int, int, int, int]] = ())
 def formats() -> list[str]:
     """The names of the file formats."""
 def names() -> dict[str, list[str]]: ...
-
-StepEvent = OperationEvent
-"""The old name of ``OperationEvent`` (rustjoy 0.6.0)."""

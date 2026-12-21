@@ -1,5 +1,5 @@
-"""Unit tests of the settings of the steps: they are checked when a step
-is made, the Python defaults are the Rust defaults, and steps do not
+"""Unit tests of the settings of the operations: they are checked when an operation
+is made, the Python defaults are the Rust defaults, and operations do not
 change. No data and no NJOY module."""
 
 from __future__ import annotations
@@ -22,20 +22,20 @@ from rustjoy import (
     Thermal,
     Unresolved,
     _core,
-    steps,
+    operations,
 )
 
 
-STEP_CLASSES = [
-    steps.Reconstruct,
-    steps.Unresolved,
-    steps.ProbabilityTables,
-    steps.Heating,
-    steps.GasProduction,
-    steps.Thermal,
-    steps.FluxCalculator,
-    steps.FastLibrary,
-    steps.ThermalLibrary,
+OPERATION_CLASSES = [
+    operations.Reconstruct,
+    operations.Unresolved,
+    operations.ProbabilityTables,
+    operations.Heating,
+    operations.GasProduction,
+    operations.Thermal,
+    operations.FluxCalculator,
+    operations.FastLibrary,
+    operations.ThermalLibrary,
 ]
 
 
@@ -48,8 +48,8 @@ def lists(v: object) -> object:
     return v
 
 
-@pytest.mark.parametrize("cls", STEP_CLASSES + [steps.Broaden, steps.GroupAverage, steps.PhotonGroupAverage,
-                                                steps.DtfTables, steps.PowrLibrary, rj.Mix, rj.Resxs,
+@pytest.mark.parametrize("cls", OPERATION_CLASSES + [operations.Broaden, operations.GroupAverage, operations.PhotonGroupAverage,
+                                                operations.DtfTables, operations.PowrLibrary, rj.Mix, rj.Resxs,
                                                 rj.ScatteringLaw, rj.ScatteringTemperature])
 def test_python_defaults_are_the_rust_defaults(cls: type) -> None:
     rust = _core.default_settings(cls.__name__)

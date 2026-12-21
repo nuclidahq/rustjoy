@@ -2,7 +2,7 @@
 //! products.
 //!
 //! Each type holds an NJOY tape behind an `Arc`. A clone copies no data, and
-//! a step gives its input tape to the module without a copy.
+//! an operation gives its input tape to the module without a copy.
 
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
@@ -16,15 +16,28 @@ use super::format::{self, DataKind};
 use super::header::{self, Block, MaterialKind};
 use super::names;
 
-/// What one step did: its description, its listing and its terminal output.
+/// What one operation did: its description, its listing and its terminal
+/// output. Make one with [`Record::new`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Record {
-    /// The step, for example `Broaden(293.6 K)`.
+    /// The operation, for example `Broaden(293.6 K)`.
+    pub operation: String,
+    /// Deprecated: the old name of `operation` (the same text).
+    #[deprecated(note = "use operation")]
     pub step: String,
     /// The NJOY listing of the module run (without the banner).
     pub listing: String,
     /// The terminal output of the module run.
     pub terminal: String,
+}
+
+impl Record {
+    /// The record of `operation`, with its listing and terminal output.
+    #[allow(deprecated)] // fills the old `step` field
+    pub fn new(operation: impl Into<String>, listing: impl Into<String>, terminal: impl Into<String>) -> Record {
+        let operation = operation.into();
+        Record { step: operation.clone(), operation, listing: listing.into(), terminal: terminal.into() }
+    }
 }
 
 /// The material values that all the data types share.
@@ -40,7 +53,7 @@ pub struct Material {
     pub isomer: i32,
     /// The sublibrary.
     pub kind: MaterialKind,
-    /// The ENDF MAT number (for experts; the steps find it themselves).
+    /// The ENDF MAT number (for experts; the operations find it themselves).
     pub mat: i32,
 }
 
@@ -350,7 +363,7 @@ impl Library {
 // Pointwise and Groupwise
 
 /// What all the processed data types keep: the tape, the blocks on it, the
-/// steps that made it and the plots of those steps.
+/// operations that made it and the plots of those operations.
 #[derive(Clone)]
 pub(crate) struct Processed {
     pub tape: Tape,
@@ -373,8 +386,8 @@ impl Processed {
         })
     }
 
-    /// The data that a step made from `from`: its history and plots, and
-    /// this step's record and plots.
+    /// The data that an operation made from `from`: its history and plots, and
+    /// this operation's record and plots.
     pub fn after(
         from: &Processed,
         tape: Tape,
@@ -415,7 +428,7 @@ impl Processed {
 
 macro_rules! processed_methods {
     () => {
-        /// The tape (in NJOY binary mode when a step made it).
+        /// The tape (in NJOY binary mode when an operation made it).
         pub fn tape(&self) -> &Tape {
             &self.p.tape
         }
@@ -445,22 +458,22 @@ macro_rules! processed_methods {
             &self.p.blocks
         }
 
-        /// What each step that made this data did, in order.
+        /// What each operation that made this data did, in order.
         pub fn history(&self) -> &[Arc<Record>] {
             &self.p.history
         }
 
-        /// The NJOY listings of all the steps that made this data, in order.
+        /// The NJOY listings of all the operations that made this data, in order.
         pub fn log(&self) -> String {
             concat(&self.p.history, |r| &r.listing)
         }
 
-        /// The terminal output of all the steps that made this data.
+        /// The terminal output of all the operations that made this data.
         pub fn terminal(&self) -> String {
             concat(&self.p.history, |r| &r.terminal)
         }
 
-        /// The plot tapes of the steps (for example `heating`), in order.
+        /// The plot tapes of the operations (for example `heating`), in order.
         pub fn plots(&self) -> &[(String, Tape)] {
             &self.p.plots
         }
@@ -492,7 +505,7 @@ impl Pointwise {
 
     /// The pointwise data on a tape with one material. It has no
     /// evaluation: give it one with [`Pointwise::with_evaluation`] for the
-    /// steps that need it.
+    /// operations that need it.
     pub fn from_tape(tape: Tape) -> Result<Pointwise> {
         Ok(Pointwise { p: Processed::new(tape, "pointwise")?, evaluation: None })
     }
@@ -585,17 +598,17 @@ impl Product {
         Ok(self.tape.to_file(path)?)
     }
 
-    /// What each step that made this data did, in order.
+    /// What each operation that made this data did, in order.
     pub fn history(&self) -> &[Arc<Record>] {
         &self.history
     }
 
-    /// The NJOY listings of all the steps that made this data.
+    /// The NJOY listings of all the operations that made this data.
     pub fn log(&self) -> String {
         concat(&self.history, |r| &r.listing)
     }
 
-    /// The terminal output of all the steps that made this data.
+    /// The terminal output of all the operations that made this data.
     pub fn terminal(&self) -> String {
         concat(&self.history, |r| &r.terminal)
     }
@@ -644,7 +657,7 @@ impl AnyData {
         }
     }
 
-    /// The steps that made the data (empty for an evaluation).
+    /// The operations that made the data (empty for an evaluation).
     pub fn history(&self) -> &[Arc<Record>] {
         match self {
             AnyData::Evaluation(_) => &[],
@@ -654,7 +667,7 @@ impl AnyData {
         }
     }
 
-    /// The listing of the last step (empty for an evaluation).
+    /// The listing of the last operation (empty for an evaluation).
     pub fn last_listing(&self) -> &str {
         self.history().last().map_or("", |r| r.listing.as_str())
     }

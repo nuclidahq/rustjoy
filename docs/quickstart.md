@@ -21,7 +21,7 @@ materials is a {class}`~rustjoy.Library`.
 `data | operation` runs the operation at once and gives its output:
 
 ```python
-from rustjoy import Reconstruct, Broaden
+from rustjoy.operations import Reconstruct, Broaden
 
 pendf = h2 | Reconstruct() | Broaden(temperatures=[296.0, 600.0])
 print(pendf)                   # <Pointwise H2 at 296 K, 600 K>
@@ -35,7 +35,7 @@ pendf.to_file("h2.pendf")      # ENDF text
 until you give it data. You can keep it and use it again:
 
 ```python
-from rustjoy import GroupAverage
+from rustjoy.operations import GroupAverage
 
 to_groups = Reconstruct() | Broaden(temperatures=[296.0]) | GroupAverage(groups="lanl-30")
 print(to_groups)
@@ -60,7 +60,7 @@ gendf = to_groups.run(h2, hooks=[hooks.progress()])
 ## Find mistakes before a run
 
 ```python
-from rustjoy import Heating
+from rustjoy.operations import Heating
 
 Broaden(temperatures=[600.0, 300.0])
 # SettingError: Broaden: the temperatures must increase, not 600, 300 K

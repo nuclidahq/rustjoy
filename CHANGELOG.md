@@ -44,7 +44,28 @@
 
 ### Changed
 
-* Python: "steps" are now "operations". The old names still work.
+* "Steps" are now "operations", in Python and in Rust. Import the
+  operations from `rustjoy.operations`. The error messages now start with
+  `operation N (...)` (was `step N (...)`). A Python function operation now
+  describes itself as `Operation(name)` (was `Step(name)`), in
+  `describe()`, `paths`, the hooks and `record.operation`.
+* Rust: `FlowError`, `Record` and `OperationEvent` have the new field
+  `operation`. A pattern that gives all the fields of a variant (with no
+  `..`) or a `Record { ... }` literal must change: use `..`,
+  `Record::new` and the new constructors `FlowError::setting`,
+  `FlowError::pipeline`, `FlowError::njoy`, `FlowError::prepro` and
+  `FlowError::hook`.
+* Rust: `flow::Linear`, `flow::Recent` and `flow::Sigma1` have the new
+  public fields `ranges` and `by_za`. Code that gives all the fields of
+  these structs (with no `..Default::default()`) must add them.
+* Operations read the header of a tape faster: the numbers of a record are read
+  only for MF1/MT451. This makes each operation after a PREPRO module about
+  0.02 s faster on a 4 MB tape.
+
+### Deprecated
+
+* The old names with "step" still work, but they are deprecated. In Python
+  they give a `DeprecationWarning`.
 
   | 0.6.0 name | New name |
   | --- | --- |
@@ -53,18 +74,14 @@
   | `StepEvent` | `OperationEvent` |
   | `event.step`, `record.step`, `error.step` | `.operation` |
   | `Pipeline.steps`, `Pipeline(steps=...)` | `Pipeline.operations`, `Pipeline(operations=...)` |
+  | Rust: `flow::step`, `flow::steps` | `flow::operation`, `flow::operations` |
+  | Rust: `Step`, `DynStep`, `StepEvent` | `Operation`, `DynOperation`, `OperationEvent` |
+  | Rust: `Operation::steps`, `Pipeline::steps`, `Runner::run_steps` | `operations`, `operations`, `run_operations` |
+  | Rust: the `step` fields of `FlowError`, `Record` and `OperationEvent` | `operation` |
 
-  The error messages now start with `operation N (...)` (was `step N (...)`),
-  also in the Rust crate. A Python function operation now describes itself
-  as `Operation(name)` (was `Step(name)`), in `describe()`, `paths`, the
-  hooks and `record.operation`. The Rust names (`flow::Step`, `StepEvent`, ...) do
-  not change.
-* Rust: `flow::Linear`, `flow::Recent` and `flow::Sigma1` have the new
-  public fields `ranges` and `by_za`. Code that gives all the fields of
-  these structs (with no `..Default::default()`) must add them.
-* Operations read the header of a tape faster: the numbers of a record are read
-  only for MF1/MT451. This makes each operation after a PREPRO module about
-  0.02 s faster on a 4 MB tape.
+  Rust gives a warning for the old fields, methods and `StepEvent`. It
+  cannot give one for an old trait or module name (`Step`, `DynStep`,
+  `flow::step`, `flow::steps`): these are deprecated in the docs only.
 
 ### Not changed
 

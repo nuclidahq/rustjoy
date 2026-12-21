@@ -1,13 +1,13 @@
-"""Recipes on real evaluations: each step gives the bytes of the
-function, and the NIS recipe gives the bytes of the NIS pipeline (step
-by step, with NJOY in a parallel Python thread).
+"""Recipes on real evaluations: each operation gives the bytes of the
+function, and the NIS recipe gives the bytes of the NIS pipeline (operation
+by operation, with NJOY in a parallel Python thread).
 
 The evaluations are the NJOY2016 test resources: set ``NJOY2016_RESOURCES``
 to the folder (default: ``../data/NJOY2016/tests/resources`` next to the
 repository). The tests skip if a file is not there. With ``NIS_DIR`` set to
 a NIS checkout (with ``processing/nisdata``), the NIS tests also use the NIS
 1102-group bounds and its MT5 function (``add_residual_production_text``);
-without it they use the 175-group structure of GROUPIE and no MT5 step.
+without it they use the 175-group structure of GROUPIE and no MT5 operation.
 
 The end-to-end test runs the UKAEA input decks of NIS with the Fortran
 programs, and compares the output with the recipe. It needs:
@@ -138,7 +138,7 @@ def mt5_function() -> Optional[Callable[[Any, Any], Any]]:
 
 
 def nis_05(file: Path, mat: int) -> bytes:
-    """The NIS pipeline, step by step with the functions (NIS
+    """The NIS pipeline, operation by operation with the functions (NIS
     processing/nisdata/pipeline.py)."""
     with ThreadPoolExecutor(1) as pool:
         fut = pool.submit(lambda: njoy(mat).run(Evaluation.from_file(file), threads=1))
@@ -160,7 +160,7 @@ def nis_05(file: Path, mat: int) -> bytes:
 
 
 def nis_recipe(mat: int) -> rj.Pipeline[Any, Any]:
-    """The NIS processing as one recipe. The MT5 step reads the MT5 data of
+    """The NIS processing as one recipe. The MT5 operation reads the MT5 data of
     its own input, so it comes before MERGE_FINAL (which removes MF6)."""
     pointwise = (Linear(tolerance=1e-4, minimum_cross_section=XS)
                  | Recent(tolerance_table=TOLERANCES, minimum_cross_section=XS, ranges=ALL)
@@ -169,10 +169,10 @@ def nis_recipe(mat: int) -> rj.Pipeline[Any, Any]:
     heating = njoy(mat) | Select(MERGE_NJOY, label="", tape_number=0)
     add = mt5_function()
     mt5: list[Any] = [Operation(lambda t: add(t, t), name="add_mt5")] if add else []
-    steps: list[Any] = [Merger(MERGE_BOTH, label="", tape_number=0), Select(MERGE_SELECT, label="", tape_number=0),
+    operations: list[Any] = [Merger(MERGE_BOTH, label="", tape_number=0), Select(MERGE_SELECT, label="", tape_number=0),
                         *mt5, Select(MERGE_FINAL, label="", tape_number=0)]
     p: rj.Pipeline[Any, Any] = ((pointwise | activated) & heating).pipeline()
-    for s in steps:
+    for s in operations:
         p = p | s
     return p | group()
 
@@ -235,7 +235,7 @@ def test_each_step_gives_the_bytes_of_the_05_function(name: str) -> None:
     assert b(Groupie(band_method=0, weight_spectrum=-1, ranges=[(1, 1, 1, 9999, 99, 999)]).run(
         Pointwise.from_bytes(b(pp.dictin(fix))))) == b(gr)
 
-    # The NJOY steps: the recipe gives the bytes of the function pipeline.
+    # The NJOY operations: the recipe gives the bytes of the function pipeline.
     mat = FILES[name][1]
     assert b((njoy(mat) & Keep()).run(e, threads=2)[0]) == b(njoy(mat).run(e))
 

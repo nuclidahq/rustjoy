@@ -37,7 +37,8 @@ A thermal scattering law S(alpha, beta) from a phonon frequency spectrum.
 The result is an `Evaluation` for `Thermal(law=...)`:
 
 ```python
-from rustjoy import scattering_law, ScatteringLaw, ScatteringTemperature, Thermal
+from rustjoy import scattering_law, ScatteringLaw, ScatteringTemperature
+from rustjoy.operations import Thermal
 
 law = scattering_law(ScatteringLaw(
     mat=101, za=1001.0, mass_ratio=0.99917, free_cross_section=20.478, atoms=2,

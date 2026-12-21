@@ -1,11 +1,16 @@
-"""The old name of ``rustjoy.operations`` (rustjoy 0.6.0).
+"""Deprecated: the old name of ``rustjoy.operations`` (rustjoy 0.6.0).
 
 ``from rustjoy.steps import *`` still works and gives the same classes as
 ``from rustjoy.operations import *``, and also ``Step`` (the old name of
-``Operation``). Use ``rustjoy.operations`` in new code.
+``Operation``). The import gives a ``DeprecationWarning``. Use
+``rustjoy.operations``.
 """
 
 from __future__ import annotations
+
+from . import _deprecated
+
+_deprecated.warn("rustjoy.steps", "rustjoy.operations")
 
 from .operations import (
     ALL as ALL,
@@ -54,7 +59,7 @@ from .operations import (
 from .operations import Groups as Groups
 from .operations import _NJOY_ALL as _NJOY_ALL
 from .operations import _RECIPE_ALL as _RECIPE_ALL
-from .pipeline import Step as Step
+from .pipeline import Operation as Step
 
 __all__ = [
     "ALL",

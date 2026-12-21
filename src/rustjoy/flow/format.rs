@@ -2,7 +2,7 @@
 //!
 //! In memory, all the data is ENDF records on an NJOY tape. A [`Format`]
 //! turns the bytes of a file into such a tape, and a tape into bytes. So a
-//! new format (for example GNDS) is one more `Format`, and the steps do not
+//! new format (for example GNDS) is one more `Format`, and the operations do not
 //! change.
 //!
 //! The formats that are always there:
