@@ -119,14 +119,14 @@ dependencies = [
 
 [[package]]
 name = "rustjoy"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "rustjoy-python"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "pyo3",
  "rustjoy",

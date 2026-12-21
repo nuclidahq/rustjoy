@@ -34,6 +34,13 @@ cargo install rustjoy
 rustjoy < input
 ```
 
+With [cargo-binstall](https://github.com/cargo-bins/cargo-binstall), Cargo
+installs the release binaries and does not compile:
+
+```bash
+cargo binstall rustjoy
+```
+
 To build it from the source:
 
 ```bash

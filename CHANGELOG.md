@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
 ### Added
 
@@ -41,6 +41,28 @@
   the same work in Python. A test (`python/tests/examples/test_docs_decks.py`)
   runs the code on the page and compares the files with the NJOY2016
   checksums.
+* The `pure-libm` Cargo feature (off by default): the math functions come
+  from the pure-Rust `libm` crate, for the same bytes on every platform.
+  14 of the 16 example decks give the NJOY2016 results with it; the
+  checksums of the other two are in `examples/NAME/reference-pure-libm.txt`.
+  CI tests it on Linux (x86-64 and arm64), macOS (arm64 and x86-64) and
+  Windows.
+* The README and `docs/install.md` install from crates.io (`cargo add rustjoy`,
+  `cargo install rustjoy`), not from git. CI packages the crate and builds
+  it from the packaged files.
+* `cargo binstall rustjoy` installs the release binaries, with no compile.
+
+### Fixed
+
+* `rustjoy` reads its deck one record at a time, when a card needs it, as
+  NJOY2016 does. A program that writes the deck to a pipe and keeps the pipe
+  open (OpenMC's `openmc.data.njoy`) no longer waits for ever.
+* MODER: a loop for ever (`Library.merge` did not return) when the tape
+  label has the MAT of the material, for example MAT 1 of the DLC-7E photon
+  library taken out with MODER. NJOY2016 has the same bug.
+* PREPRO RECENT with no `ranges` ignored `tolerance` and `tolerance_table`
+  and used the default tolerance (0.1%). It now gives all the MAT (or ZA)
+  ranges.
 
 ### Changed
 
