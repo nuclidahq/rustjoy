@@ -234,4 +234,4 @@ A target that is not in the recipe, or is there more than one time, is a
 
 The functions (`rustjoy.prustpro.linear`, `merger`, ...) and the plain
 pipelines of rustjoy 0.6.0 are not changed. A pipeline with only 0.6.0 operations
-runs as in 0.6.0. (`Select` is new after 0.6.0.)
+runs as in 0.6.0. (`Select` is new in 0.7.0.)
