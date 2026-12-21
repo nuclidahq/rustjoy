@@ -437,7 +437,7 @@ fn thermal_with_a_law() {
         &(Reconstruct { label: "reconr/pendf tape for 4025".into(), ..Default::default() } | Broaden::new([296.0])),
         &zr,
     );
-    let step = Thermal {
+    let op = Thermal {
         angle_bins: 20,
         elastic: Some(false),
         layout: Some(ThermalLayout::EnergyAngleEnergy),
@@ -445,7 +445,7 @@ fn thermal_with_a_law() {
         max_energy: 1.00022,
         ..Thermal::with_law(zrh_law(), 227)
     };
-    let p = run(&step, &pendf);
+    let p = run(&op, &pendf);
     let th = api::ThermrOpts {
         mat_thermal: 58,
         mat: 4025,
@@ -462,7 +462,7 @@ fn thermal_with_a_law() {
     };
     let t = api::thermr(Some(zrh_law().binary_tape().unwrap()), pendf.tape(), &th, &o).unwrap().tape;
     assert!(same(p.tape(), &t));
-    assert!(step.describe().ends_with(", MT227)"), "{}", step.describe());
+    assert!(op.describe().ends_with(", MT227)"), "{}", op.describe());
 }
 
 #[test]
@@ -577,9 +577,9 @@ fn settings_are_checked() {
     assert_eq!(Kerma::Damage.name(), "damage");
 }
 
-fn dynp(steps: Vec<Arc<dyn DynOperation>>) -> Pipeline {
+fn dynp(ops: Vec<Arc<dyn DynOperation>>) -> Pipeline {
     let mut p = Pipeline::new();
-    for s in steps {
+    for s in ops {
         p = p.then(s).unwrap();
     }
     p
@@ -850,8 +850,8 @@ fn a_hook_error_stops_the_run() {
         .run(&(Broaden::new([296.0]) | Heating::default()), h2_0k())
         .unwrap_err();
     match e {
-        FlowError::Hook { position: 2, operation: step, error, .. } => {
-            assert_eq!(step, "Heating(total)");
+        FlowError::Hook { position: 2, operation, error, .. } => {
+            assert_eq!(operation, "Heating(total)");
             assert_eq!(error.to_string(), "stop here");
         }
         e => panic!("{}", e),
@@ -880,8 +880,8 @@ fn taps() {
     // A tap error stops the run with the tap name.
     let bad = Tap::new(|_: &Pointwise| Err("bad data".into())).named("check");
     match (Broaden::new([296.0]) | bad | Heating::default()).run(h2_0k()) {
-        Err(FlowError::Hook { position: 2, operation: step, error, .. }) => {
-            assert_eq!(step, "Tap(check)");
+        Err(FlowError::Hook { position: 2, operation, error, .. }) => {
+            assert_eq!(operation, "Tap(check)");
             assert_eq!(error.to_string(), "bad data");
         }
         r => panic!("{:?}", r.map(|_| ())),
@@ -1017,8 +1017,8 @@ fn a_scattering_law() {
         ),
     ] {
         match scattering_law(&bad) {
-            Err(FlowError::Setting { operation: step, message, .. }) => {
-                assert_eq!(step, "scattering_law");
+            Err(FlowError::Setting { operation, message, .. }) => {
+                assert_eq!(operation, "scattering_law");
                 assert!(message.contains(text), "{}", message);
             }
             r => panic!("{:?}", r.map(|_| ())),

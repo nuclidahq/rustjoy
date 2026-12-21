@@ -56,12 +56,12 @@ def test_warnings_have_the_position() -> None:
     assert position == 1 and "large" in text
 
 
-def test_the_input_must_be_the_kind_of_the_first_step() -> None:
+def test_the_input_must_be_the_kind_of_the_first_operation() -> None:
     position, text = refused(Reconstruct().pipeline(), pointwise(0.0))
     assert position == 1 and "needs Evaluation data, but the input is Pointwise data" in text
 
 
-def test_broaden_comes_before_the_steps_that_need_the_temperature() -> None:
+def test_broaden_comes_before_the_operations_that_need_the_temperature() -> None:
     position, text = refused(Heating() | Broaden(temperatures=[600.0]), pointwise(300.0))
     assert position == 2 and "Broaden must come before Heating" in text
 
@@ -71,9 +71,9 @@ def test_broaden_needs_one_temperature_and_cannot_go_down() -> None:
     assert "go down" in refused(Broaden(temperatures=[300.0]).pipeline(), pointwise(600.0))[1]
 
 
-def test_some_steps_are_done_once() -> None:
-    for step in (Unresolved(), ProbabilityTables(), GasProduction()):
-        position, text = refused(step | step, pointwise(300.0))
+def test_some_operations_are_done_once() -> None:
+    for op in (Unresolved(), ProbabilityTables(), GasProduction()):
+        position, text = refused(op | op, pointwise(300.0))
         assert position == 2 and "already done" in text
 
 
@@ -83,7 +83,7 @@ def test_heating_again_only_for_new_partial_kermas() -> None:
     assert "MT444" in refused(Heating(kerma=["damage"]) | Heating(kerma=["damage"]), pointwise(300.0))[1]
 
 
-def test_steps_need_the_evaluation() -> None:
+def test_operations_need_the_evaluation() -> None:
     bare = H2.but(temperatures=(300.0,)).pointwise()
     assert "with_evaluation" in refused(Heating().pipeline(), bare)[1]
     # Thermal (free gas) does not need it.
@@ -105,6 +105,6 @@ def test_group_average_warns_on_data_at_0_k() -> None:
     assert GroupAverage(groups="lanl-30").check(pointwise(300.0)) == []
 
 
-def test_photon_steps_need_photon_data() -> None:
+def test_photon_operations_need_photon_data() -> None:
     assert "photon data" in refused(PhotonGroupAverage(groups="csewg-94").pipeline(), pointwise(0.0))[1]
     assert "neutron" in refused(Heating().pipeline(), H2.but(nsub=PHOTON).pointwise())[1]

@@ -191,7 +191,7 @@ def b(x: Any) -> bytes:
 
 
 @pytest.mark.parametrize("name", ["Ni63", "Ar37"])
-def test_each_step_gives_the_bytes_of_the_05_function(name: str) -> None:
+def test_each_operation_gives_the_bytes_of_the_05_function(name: str) -> None:
     file = path(name)
     e = Evaluation.from_file(file)
     t = Tape.from_file(str(file))
@@ -240,7 +240,7 @@ def test_each_step_gives_the_bytes_of_the_05_function(name: str) -> None:
     assert b((njoy(mat) & Keep()).run(e, threads=2)[0]) == b(njoy(mat).run(e))
 
 
-def test_the_mt5_step_before_merge_final_gives_the_same_bytes_when_it_adds_products() -> None:
+def test_the_mt5_operation_before_merge_final_gives_the_same_bytes_when_it_adds_products() -> None:
     """The NIS pipeline adds MF10/MT5 after MERGE_FINAL, from the SIGMA1
     tape. The recipe adds it before MERGE_FINAL, from its own input (the
     MT5 data there is the SIGMA1 data). With MF10/MT5 taken out (so that

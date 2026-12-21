@@ -20,7 +20,7 @@ from rustjoy import (
 )
 
 
-def test_kinds_are_checked_when_steps_are_joined() -> None:
+def test_kinds_are_checked_when_operations_are_joined() -> None:
     p = Reconstruct() | GroupAverage(groups="lanl-30")
     assert isinstance(p, Pipeline)
     assert len(p) == 2
@@ -46,14 +46,14 @@ def test_a_join_gives_a_new_pipeline() -> None:
     assert q.operations[:2] == p.operations
 
 
-def test_the_steps_keep_their_order() -> None:
+def test_the_operations_keep_their_order() -> None:
     a, b, c = Reconstruct(), Broaden(temperatures=[300.0]), Heating()
     assert (a | b | c).operations == (a, b, c)
     assert (a | (b | c)).operations == (a, b, c)
     assert list(a | b | c) == [a, b, c]
 
 
-def test_one_step_is_a_pipeline_of_one() -> None:
+def test_one_operation_is_a_pipeline_of_one() -> None:
     p = Heating().pipeline()
     assert isinstance(p, Pipeline) and len(p) == 1
     assert p.input_kind == "Pointwise" and p.output_kind == "Pointwise"
@@ -65,12 +65,12 @@ def test_an_empty_pipeline_takes_any_kind() -> None:
     assert p.input_kind is None and p.output_kind is None
 
 
-def test_repr_gives_each_step() -> None:
+def test_repr_gives_each_operation() -> None:
     p = Reconstruct() | Broaden(temperatures=[293.6])
     assert repr(p) == "Pipeline(Reconstruct(tolerance 0.001) | Broaden(293.6 K))"
 
 
-def test_only_steps_join() -> None:
+def test_only_operations_join() -> None:
     with pytest.raises(TypeError, match="takes operations"):
         Pipeline([Heating(), "Broaden"])  # type: ignore[list-item]
 
@@ -96,7 +96,7 @@ def test_a_join_error_tells_the_position() -> None:
     assert info.value.detail is not None and "Heating needs Pointwise data" in info.value.detail
 
 
-def test_steps_are_steps() -> None:
+def test_operations_are_operations() -> None:
     assert isinstance(Heating(), Operation)
     assert isinstance(DtfTables.claw(tables=1, groups=30), Operation)
     assert isinstance(Unresolved(), Operation)

@@ -311,7 +311,7 @@ fn run_recipe(
 /// function or a hook gets a note with the operation and its path.
 fn error_with_path(py: Python<'_>, e: FlowError) -> PyErr {
     let note = match &e {
-        FlowError::Hook { position, operation: step, .. } => Some(format!("in operation {} ({}) of the recipe", position, step)),
+        FlowError::Hook { position, operation, .. } => Some(format!("in operation {} ({}) of the recipe", position, operation)),
         _ => None,
     };
     let err = flow_error(py, e);

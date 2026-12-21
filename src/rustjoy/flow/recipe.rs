@@ -1142,8 +1142,8 @@ mod tests {
     fn a_tuple_into_an_operation_of_one_tape_is_an_error_before_the_run() {
         let e = Recipe::new(Node::chain([Node::fork([same("A"), same("B")]), same("C")])).unwrap_err();
         match e {
-            FlowError::Pipeline { position: 3, operation: step, message, .. } => {
-                assert_eq!(step, "C");
+            FlowError::Pipeline { position: 3, operation, message, .. } => {
+                assert_eq!(operation, "C");
                 assert!(message.contains("tuple of 2 tapes"), "{}", message);
             }
             e => panic!("{}", e),

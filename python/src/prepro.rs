@@ -15,8 +15,8 @@ use njoy::prustpro::PreproError;
 use crate::{get, Tape};
 
 /// A Python `rustjoy.errors.PreproError` with the fields of `e`.
-pub(crate) fn prepro_error_with(py: Python<'_>, e: PreproError, step: Option<(usize, String)>) -> PyErr {
-    let text = match &step {
+pub(crate) fn prepro_error_with(py: Python<'_>, e: PreproError, operation: Option<(usize, String)>) -> PyErr {
+    let text = match &operation {
         Some((p, s)) => format!("operation {} ({}): {}", p, s, e),
         None => e.to_string(),
     };
@@ -32,7 +32,7 @@ pub(crate) fn prepro_error_with(py: Python<'_>, e: PreproError, step: Option<(us
             files.set_item(name, PyBytes::new(py, bytes))?;
         }
         v.setattr("files", files)?;
-        let (position, name) = match step {
+        let (position, name) = match operation {
             Some((p, s)) => (Some(p), Some(s)),
             None => (None, None),
         };

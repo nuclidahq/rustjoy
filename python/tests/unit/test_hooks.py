@@ -37,7 +37,7 @@ def test_a_tap_alone_runs_with_call_and_with_or() -> None:
     assert len(seen) == 3
 
 
-def test_hooks_get_start_and_end_of_each_step() -> None:
+def test_hooks_get_start_and_end_of_each_operation() -> None:
     events: list[tuple[str, int, int, str]] = []
 
     def hook(e: rj.OperationEvent) -> None:
@@ -51,7 +51,7 @@ def test_hooks_get_start_and_end_of_each_step() -> None:
     assert events == [("start", 1, 2, "Tap"), ("end", 1, 2, "Tap"), ("start", 2, 2, "Tap"), ("end", 2, 2, "Tap")]
 
 
-def test_run_all_keeps_the_output_of_each_step() -> None:
+def test_run_all_keeps_the_output_of_each_operation() -> None:
     kept = (tap("a", []) | tap("b", [])).run_all(data())
     assert [type(k).__name__ for k in kept] == ["Pointwise", "Pointwise"]
 

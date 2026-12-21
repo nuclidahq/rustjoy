@@ -140,47 +140,47 @@ class Pipeline(Generic[I, O]):
             if operations:
                 raise TypeError("give operations or steps (the old name), not both")
             operations = steps
-        self._steps: tuple[Operation[Any, Any], ...] = ()
+        self._operations: tuple[Operation[Any, Any], ...] = ()
         for s in operations:
             self._add(s)
 
-    def _add(self, step: Operation[Any, Any]) -> None:
-        if not isinstance(step, Operation):
-            raise TypeError(f"a pipeline takes operations, not {type(step).__name__}")
-        if step._graph or self._is_recipe():
+    def _add(self, operation: Operation[Any, Any]) -> None:
+        if not isinstance(operation, Operation):
+            raise TypeError(f"a pipeline takes operations, not {type(operation).__name__}")
+        if operation._graph or self._is_recipe():
             # The checks of Rust: the shapes (one tape, a tuple, None) and
             # the kinds of data, with the path of the operation in the error.
-            _core.recipe_check(("Chain", [s._spec() for s in self._steps + (step,)]))
-            self._steps += (step,)
+            _core.recipe_check(("Chain", [s._spec() for s in self._operations + (operation,)]))
+            self._operations += (operation,)
             return
-        have, need = self.output_kind, step._input
+        have, need = self.output_kind, operation._input
         if have is not None and need is not None and have != need:
-            position = len(self._steps) + 1
+            position = len(self._operations) + 1
             e = PipelineError(
-                f"operation {position} ({step.describe()}): {type(step).__name__} needs {need} data, "
+                f"operation {position} ({operation.describe()}): {type(operation).__name__} needs {need} data, "
                 f"but the operation before it gives {have} data"
             )
-            e.position, e.operation = position, step.describe()
+            e.position, e.operation = position, operation.describe()
             e.detail = str(e).split(": ", 1)[1]
             raise e
-        self._steps += (step,)
+        self._operations += (operation,)
 
     @property
     def operations(self) -> tuple[Operation[Any, Any], ...]:
         """The operations, in order."""
-        return self._steps
+        return self._operations
 
     @property
     def steps(self) -> tuple[Operation[Any, Any], ...]:
         """Deprecated: the old name of ``operations`` (rustjoy 0.6.0)."""
         _deprecated.warn("Pipeline.steps", "Pipeline.operations")
-        return self._steps
+        return self._operations
 
     def _is_recipe(self) -> bool:
-        return any(s._graph for s in self._steps)
+        return any(s._graph for s in self._operations)
 
     def _tree(self) -> _Spec:
-        return ("Chain", [s._spec() for s in self._steps])  # type: ignore[return-value]
+        return ("Chain", [s._spec() for s in self._operations])  # type: ignore[return-value]
 
     @property
     def input_kind(self) -> Optional[str]:
@@ -202,7 +202,7 @@ class Pipeline(Generic[I, O]):
             kind: Optional[str] = _core.recipe_check(self._tree())[0]
             return kind
         kind = None
-        for s in self._steps:
+        for s in self._operations:
             if s._output is not None:
                 kind = s._output
         return kind
@@ -212,11 +212,11 @@ class Pipeline(Generic[I, O]):
             return NotImplemented
         # ``self`` is already checked: copy its operations, do not check them again.
         p: Pipeline[I, T] = Pipeline()
-        p._steps = self._steps
-        others = other._steps if isinstance(other, Pipeline) else (other,)
+        p._operations = self._operations
+        others = other._operations if isinstance(other, Pipeline) else (other,)
         if p._is_recipe() or any(s._graph for s in others):
             # Check the whole recipe once (not one operation at a time).
-            p._steps += others
+            p._operations += others
             _core.recipe_check(p._tree())
             return p
         for s in others:
@@ -232,13 +232,13 @@ class Pipeline(Generic[I, O]):
         return self.run(data)
 
     def __len__(self) -> int:
-        return len(self._steps)
+        return len(self._operations)
 
     def __iter__(self) -> Iterator[Operation[Any, Any]]:
-        return iter(self._steps)
+        return iter(self._operations)
 
     def __repr__(self) -> str:
-        return "Pipeline(" + " | ".join(s.describe() for s in self._steps) + ")"
+        return "Pipeline(" + " | ".join(s.describe() for s in self._operations) + ")"
 
     def describe(self) -> str:
         """A readable description: one operation a line, with the branches of
@@ -274,12 +274,12 @@ class Pipeline(Generic[I, O]):
 
         def walk(p: Pipeline[Any, Any]) -> Pipeline[Any, Any]:
             out: list[Operation[Any, Any]] = []
-            for s in p._steps:
+            for s in p._operations:
                 if isinstance(s, Fork):
                     out.append(Fork(*(walk(b) for b in s.branches)))
                     continue
                 if counter[0] == index:
-                    out.extend(new._steps if isinstance(new, Pipeline) else (new,))
+                    out.extend(new._operations if isinstance(new, Pipeline) else (new,))
                 else:
                     out.append(s)
                 counter[0] += 1
@@ -290,7 +290,7 @@ class Pipeline(Generic[I, O]):
     def _leaves(self) -> list[Operation[Any, Any]]:
         """The operations that are not forks, in the order of ``paths``."""
         out: list[Operation[Any, Any]] = []
-        for s in self._steps:
+        for s in self._operations:
             if isinstance(s, Fork):
                 for b in s.branches:
                     out.extend(b._leaves())
@@ -299,7 +299,7 @@ class Pipeline(Generic[I, O]):
         return out
 
     def _specs(self) -> list[_Spec]:
-        return [s._spec() for s in self._steps]
+        return [s._spec() for s in self._operations]
 
     def check(self, data: I) -> list[tuple[int, str]]:
         """Check the pipeline for ``data`` (no module runs). Returns the
@@ -399,10 +399,10 @@ class Fork(Operation[Any, Any]):
         return Fork(*self.branches, other)
 
     def __eq__(self, other: object) -> bool:
-        return isinstance(other, Fork) and [b._steps for b in self.branches] == [b._steps for b in other.branches]
+        return isinstance(other, Fork) and [b._operations for b in self.branches] == [b._operations for b in other.branches]
 
     def __hash__(self) -> int:
-        return hash(tuple(b._steps for b in self.branches))
+        return hash(tuple(b._operations for b in self.branches))
 
     def _spec(self) -> _Spec:
         return ("Fork", [b._tree() for b in self.branches])  # type: ignore[return-value]
@@ -410,8 +410,8 @@ class Fork(Operation[Any, Any]):
     def describe(self) -> str:
         parts = []
         for b in self.branches:
-            text = " | ".join(s.describe() for s in b._steps)
-            parts.append(f"({text})" if len(b._steps) > 1 else text)
+            text = " | ".join(s.describe() for s in b._operations)
+            parts.append(f"({text})" if len(b._operations) > 1 else text)
         return "(" + " & ".join(parts) + ")"
 
     def __repr__(self) -> str:
@@ -434,7 +434,7 @@ class Fork(Operation[Any, Any]):
         own."""
         if changes or target is None or new is None:
             raise TypeError("a fork has no settings; use fork.replace(target, new), with a path from fork.paths")
-        (fork,) = self.pipeline().replace(target, new)._steps
+        (fork,) = self.pipeline().replace(target, new)._operations
         return fork
 
 

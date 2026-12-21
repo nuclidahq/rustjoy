@@ -57,7 +57,7 @@ def recent_bytes(e: rj.Evaluation) -> bytes:
 # --- One namespace
 
 
-def test_one_namespace_has_the_njoy_prepro_and_recipe_steps() -> None:
+def test_one_namespace_has_the_njoy_prepro_and_recipe_operations() -> None:
     import rustjoy.operations as operations
 
     for name in ("Reconstruct", "Broaden", "Heating", "GasProduction", "Linear", "Recent", "Sigma1", "Activate",
@@ -85,7 +85,7 @@ def test_and_makes_a_fork_and_nests_on_the_right() -> None:
     assert h.describe() == "((Linear(tolerance 0.001) | Recent(tolerance 0.001)) & Reconstruct(tolerance 0.001))"
 
 
-def test_the_paths_name_the_branches_and_the_repeated_steps() -> None:
+def test_the_paths_name_the_branches_and_the_repeated_operations() -> None:
     r = ((Linear() | Recent()) & (Reconstruct() | Heating() | Heating())) | Merger() | Select(EVERYTHING) | Select(EVERYTHING)
     assert r.paths == [
         "branch 1 / Linear",
@@ -99,7 +99,7 @@ def test_the_paths_name_the_branches_and_the_repeated_steps() -> None:
     ]
 
 
-def test_a_tuple_into_a_step_of_one_tape_is_an_error_when_built() -> None:
+def test_a_tuple_into_a_operation_of_one_tape_is_an_error_when_built() -> None:
     with pytest.raises(rj.PipelineError, match="tuple of 2 tapes") as info:
         (Linear() & Reconstruct()) | Activate()
     assert info.value.operation == "Activate"
@@ -135,7 +135,7 @@ def test_a_nested_tuple_into_merger_is_an_error() -> None:
         (Linear() & (Reconstruct() & Linear())) | Merger()
 
 
-def test_settings_of_recipe_steps_are_checked() -> None:
+def test_settings_of_recipe_operations_are_checked() -> None:
     with pytest.raises(rj.SettingError, match="Select needs at least one request range"):
         Select([])
     with pytest.raises(rj.SettingError):
@@ -244,7 +244,7 @@ def test_merger_of_many_materials_gives_a_tape(h2: rj.Evaluation, sn119: rj.Eval
     assert out.materials() == [128, 5046]
 
 
-def test_step_function_gets_and_gives_python_objects(h2: rj.Evaluation) -> None:
+def test_operation_function_gets_and_gives_python_objects(h2: rj.Evaluation) -> None:
     seen: list[Any] = []
 
     def look(x: Any) -> Any:
@@ -262,7 +262,7 @@ def test_step_function_gets_and_gives_python_objects(h2: rj.Evaluation) -> None:
         Operation(lambda e: b"bytes", name="bad").run(h2)
 
 
-def test_hooks_see_each_step_also_in_branches(h2: rj.Evaluation) -> None:
+def test_hooks_see_each_operation_also_in_branches(h2: rj.Evaluation) -> None:
     for threads in (1, 4):
         events: list[tuple[str, str, str]] = []
         lock = threading.Lock()
@@ -298,7 +298,7 @@ def test_write_each_writes_the_tapes_of_a_recipe(h2: rj.Evaluation, tmp_path: Pa
     assert [p.name for p in w.written] == ["01-linear.endf", "02-recent.endf", "03-keep.endf", "04-merger.endf"]
 
 
-def test_an_error_names_the_step_and_its_path(h2: rj.Evaluation) -> None:
+def test_an_error_names_the_operation_and_its_path(h2: rj.Evaluation) -> None:
     def fail(_: Any) -> Any:
         raise ValueError("no")
 
@@ -370,7 +370,7 @@ def test_a_recipe_runs_in_many_python_threads(h2: rj.Evaluation) -> None:
     assert results == [expected] * 4
 
 
-def test_old_steps_still_work_in_recipes(h2: rj.Evaluation) -> None:
+def test_old_operations_still_work_in_recipes(h2: rj.Evaluation) -> None:
     taps: list[str] = []
     r = (Linear() | rj.Tap(lambda d: taps.append(d.name)) | Recent()) & Keep()
     r.run(h2)
@@ -400,7 +400,7 @@ def test_tap_after_a_fork_gets_the_tuple(h2: rj.Evaluation) -> None:
     assert isinstance(out, rj.Pointwise)
 
 
-def test_tap_after_a_step_function_keeps_its_shape(h2: rj.Evaluation) -> None:
+def test_tap_after_a_operation_function_keeps_its_shape(h2: rj.Evaluation) -> None:
     r = Linear() | Operation(lambda x: (x, x)) | rj.Tap(lambda d: None) | Merger(EVERYTHING)
     r.check(h2)
 

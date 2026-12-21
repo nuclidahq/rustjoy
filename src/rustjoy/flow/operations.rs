@@ -57,38 +57,38 @@ fn list(xs: &[f64]) -> String {
     v.join(", ")
 }
 
-fn need_neutron(state: &State, step: &str) -> Valid {
+fn need_neutron(state: &State, op: &str) -> Valid {
     match state.material {
         MaterialKind::Neutron => Ok(()),
-        k => Err(format!("{} needs incident neutron data, not {} data", step, k.name())),
+        k => Err(format!("{} needs incident neutron data, not {} data", op, k.name())),
     }
 }
 
-fn need_evaluation(state: &State, step: &str) -> Valid {
+fn need_evaluation(state: &State, op: &str) -> Valid {
     if state.has_evaluation {
         Ok(())
     } else {
         Err(format!(
             "{} needs the evaluation of the pointwise data; use Pointwise::with_evaluation, or start the \
              pipeline with Reconstruct",
-            step
+            op
         ))
     }
 }
 
-fn not_twice(state: &State, step: &str) -> Valid {
-    if state.was_done(step) {
-        Err(format!("{} was already done on this data", step))
+fn not_twice(state: &State, op: &str) -> Valid {
+    if state.was_done(op) {
+        Err(format!("{} was already done on this data", op))
     } else {
         Ok(())
     }
 }
 
 /// All of `ts` are on the data.
-fn on_data(state: &State, ts: &[f64], step: &str) -> Valid {
+fn on_data(state: &State, ts: &[f64], op: &str) -> Valid {
     for &t in ts {
         if !state.temperatures.iter().any(|&s| same_temperature(s, t)) {
-            return Err(format!("{}: the data has no temperature {} K (it has {})", step, t, kelvin(&state.temperatures)));
+            return Err(format!("{}: the data has no temperature {} K (it has {})", op, t, kelvin(&state.temperatures)));
         }
     }
     Ok(())
@@ -138,10 +138,10 @@ fn max_chars(s: &str, n: usize, what: &str) -> Valid {
 }
 
 /// The ENDF tape of the evaluation of `p`, in binary mode.
-fn endf_of(p: &Pointwise, step: &str) -> Applied<Tape> {
+fn endf_of(p: &Pointwise, op: &str) -> Applied<Tape> {
     let e = p
         .evaluation()
-        .ok_or_else(|| Failure::Data(format!("{} needs the evaluation of the pointwise data", step)))?;
+        .ok_or_else(|| Failure::Data(format!("{} needs the evaluation of the pointwise data", op)))?;
     Ok(e.binary_tape()?.clone())
 }
 
@@ -1900,8 +1900,8 @@ mod tests {
     use super::*;
     use crate::flow::testing::{state, Fake};
 
-    fn refused(step: &impl Process, s: &mut State) -> String {
-        step.check_state(s).unwrap_err()
+    fn refused(op: &impl Process, s: &mut State) -> String {
+        op.check_state(s).unwrap_err()
     }
 
     #[test]
@@ -1924,8 +1924,8 @@ mod tests {
     #[test]
     fn reconstruct_sets_the_temperature_and_warns_on_a_large_tolerance() {
         let mut s = state(&[300.0], &[(3, 1)], &[]);
-        let step = Reconstruct { tolerance: 0.05, temperature: Some(293.6), ..Default::default() };
-        let w = step.check_state(&mut s).unwrap();
+        let op = Reconstruct { tolerance: 0.05, temperature: Some(293.6), ..Default::default() };
+        let w = op.check_state(&mut s).unwrap();
         assert_eq!(w.len(), 1);
         assert!(w[0].contains("large"));
         assert_eq!(s.temperatures, vec![293.6]);
@@ -2005,9 +2005,9 @@ mod tests {
 
     #[test]
     fn a_temperature_must_be_on_the_data() {
-        let step = Unresolved { temperatures: Some(vec![600.0]), ..Default::default() };
+        let op = Unresolved { temperatures: Some(vec![600.0]), ..Default::default() };
         let mut s = state(&[300.0], &[(3, 1)], &[]);
-        assert!(refused(&step, &mut s).contains("no temperature 600"));
+        assert!(refused(&op, &mut s).contains("no temperature 600"));
     }
 
     #[test]
@@ -2081,9 +2081,9 @@ mod tests {
     #[test]
     fn photon_form_factors_must_be_of_the_same_material() {
         let other = Fake::h2().mat(100, 1000.0).nsub(3).sections(&[(23, 501), (27, 502)]).evaluation();
-        let step = PhotonGroupAverage { form_factors: Some(other), ..PhotonGroupAverage::new("csewg-94") };
+        let op = PhotonGroupAverage { form_factors: Some(other), ..PhotonGroupAverage::new("csewg-94") };
         let mut s = state(&[0.0], &[(23, 501)], &[]);
         s.material = MaterialKind::Photon;
-        assert!(refused(&step, &mut s).contains("MAT 100"));
+        assert!(refused(&op, &mut s).contains("MAT 100"));
     }
 }

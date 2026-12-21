@@ -37,11 +37,11 @@ class _Progress:
 
     def __call__(self, event: OperationEvent) -> None:
         out = self.stream if self.stream is not None else sys.stdout
-        step = _where(event)
+        where = _where(event)
         if event.phase == "end":
-            out.write(f"[{event.position}/{event.total}] {step} ... {event.seconds:.2f} s\n")
+            out.write(f"[{event.position}/{event.total}] {where} ... {event.seconds:.2f} s\n")
         elif event.phase == "warning":
-            out.write(f"[{event.position}/{event.total}] warning: {step}: {event.warning}\n")
+            out.write(f"[{event.position}/{event.total}] warning: {where}: {event.warning}\n")
 
 
 def _where(event: OperationEvent) -> str:

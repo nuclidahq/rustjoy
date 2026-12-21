@@ -58,7 +58,7 @@ from .operations import (
     Unresolved as Unresolved,
     WeightName as WeightName,
 )
-from .operations import _NJOY_ALL as _steps_all
+from .operations import _NJOY_ALL as _operations_all
 from . import _core
 
 # The old names of rustjoy 0.6.0 (deprecated).
@@ -115,7 +115,7 @@ __all__ = [
     "hooks",
     "njoy",
     "prustpro",
-    *_steps_all,
+    *_operations_all,
 ]
 
 

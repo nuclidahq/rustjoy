@@ -61,7 +61,7 @@ def test_python_defaults_are_the_rust_defaults(cls: type) -> None:
     assert lists(py) == lists(rust), cls.__name__
 
 
-def test_steps_are_frozen_and_keyword_only() -> None:
+def test_operations_are_frozen_and_keyword_only() -> None:
     s = Broaden(temperatures=[296.0])
     with pytest.raises(dataclasses.FrozenInstanceError):
         s.tolerance = 0.1  # type: ignore[misc]
@@ -120,7 +120,7 @@ SETTING_CASES = [
 
 
 @pytest.mark.parametrize("make,want", SETTING_CASES)
-def test_settings_are_checked_when_the_step_is_made(make, want: str) -> None:  # type: ignore[no-untyped-def]
+def test_settings_are_checked_when_the_operation_is_made(make, want: str) -> None:  # type: ignore[no-untyped-def]
     with pytest.raises(SettingError, match=want) as info:
         make()
     assert isinstance(info.value, ValueError)
@@ -136,6 +136,6 @@ def test_unknown_and_wrong_settings() -> None:
     with pytest.raises(TypeError, match="unknown setting"):
         _core.check_settings("Broaden", {"temperatures": [296.0], "temp": 1})
     with pytest.raises(SettingError):
-        _core.check_settings("NoSuchStep", {})
+        _core.check_settings("NoSuchOperation", {})
     with pytest.raises(TypeError):
         Broaden(temperatures="hot")  # type: ignore[arg-type]

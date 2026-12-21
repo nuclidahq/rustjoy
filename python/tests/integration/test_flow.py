@@ -220,7 +220,7 @@ def test_nis_pipeline_gives_the_nis_checksums(sn119: Evaluation) -> None:
     assert names == ["Reconstruct", "Broaden", "Unresolved", "Heating", "Heating", "GasProduction"]
 
 
-def test_steps_give_the_same_tapes_as_the_njoy_functions(
+def test_operations_give_the_same_tapes_as_the_njoy_functions(
     h2: Evaluation, h2_0k: Pointwise, h2_296: Pointwise, h2_gw: Groupwise
 ) -> None:
     e = h2.tape
@@ -246,10 +246,10 @@ def test_steps_give_the_same_tapes_as_the_njoy_functions(
 def test_thermal_with_a_law(zrh_law: Evaluation) -> None:
     zr = Evaluation.from_file(EXAMPLES / "zrh-thermr" / "tape20")
     pendf = zr | Reconstruct(label="reconr/pendf tape for 4025") | Broaden(temperatures=[296.0])
-    step = Thermal(law=zrh_law, reaction=227, angle_bins=20, elastic=False, layout="energy-angle-energy", atoms=1,
+    op = Thermal(law=zrh_law, reaction=227, angle_bins=20, elastic=False, layout="energy-angle-energy", atoms=1,
                    max_energy=1.00022)
-    assert step.describe().endswith(", MT227)")
-    p = pendf | step
+    assert op.describe().endswith(", MT227)")
+    p = pendf | op
     t = njoy.thermr(zrh_law.tape, pendf.tape, mat_thermal=58, mat=4025, nbin=20, temperatures=[296.0], iinc=2,
                     icoh=0, iform=0, natom=1, mtref=227, tol=0.001, emax=1.00022)
     assert same(p.tape, t)
@@ -347,7 +347,7 @@ def test_a_pipeline_is_shared_between_python_threads(h2: Evaluation, h2_296: Poi
 # Operations and settings
 
 
-def test_the_history_has_each_step(h2_296: Pointwise) -> None:
+def test_the_history_has_each_operation(h2_296: Pointwise) -> None:
     assert h2_296.history[1].operation == "Broaden(296 K)"
 
 
@@ -377,7 +377,7 @@ def test_settings_that_need_the_law(h2: Evaluation, zrh_law: Evaluation, h2_296:
 # Order rules
 
 
-def test_the_input_must_be_the_kind_of_the_first_step(h2_0k: Pointwise) -> None:
+def test_the_input_must_be_the_kind_of_the_first_operation(h2_0k: Pointwise) -> None:
     p = Reconstruct() | GroupAverage(groups="lanl-30")
     with pytest.raises(PipelineError, match="Reconstruct needs Evaluation data, but the input is Pointwise data"):
         p(h2_0k)  # type: ignore[arg-type]
@@ -493,7 +493,7 @@ def test_powr(h2: Evaluation) -> None:
 # Hooks and taps
 
 
-def test_hooks_see_each_step(h2: Evaluation) -> None:
+def test_hooks_see_each_operation(h2: Evaluation) -> None:
     seen: list[tuple[str, int, int, str, object]] = []
 
     def hook(e: rj.OperationEvent) -> None:
@@ -599,7 +599,7 @@ def test_hooks_run_in_the_calling_thread(h2: Evaluation) -> None:
     assert threads == {threading.get_ident()}
 
 
-def test_errors_carry_the_step(h2_296: Pointwise) -> None:
+def test_errors_carry_the_operation(h2_296: Pointwise) -> None:
     try:
         h2_296 | (Heating() | Heating())
     except PipelineError as e:

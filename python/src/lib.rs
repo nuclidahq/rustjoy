@@ -198,8 +198,8 @@ pub(crate) fn options(threads: Option<usize>) -> PyResult<Options> {
 
 /// A Python `rustjoy.errors.NjoyError` with the fields of `e` (and the
 /// position and the operation of a pipeline run).
-pub(crate) fn njoy_error_with(py: Python<'_>, e: deck::NjoyError, step: Option<(usize, String)>) -> PyErr {
-    let text = match &step {
+pub(crate) fn njoy_error_with(py: Python<'_>, e: deck::NjoyError, operation: Option<(usize, String)>) -> PyErr {
+    let text = match &operation {
         Some((p, s)) => format!("operation {} ({}): {}", p, s, e),
         None => e.to_string(),
     };
@@ -215,7 +215,7 @@ pub(crate) fn njoy_error_with(py: Python<'_>, e: deck::NjoyError, step: Option<(
             tapes.set_item(name, Tape::new(t.clone()))?;
         }
         v.setattr("tapes", tapes)?;
-        let (position, name) = match step {
+        let (position, name) = match operation {
             Some((p, s)) => (Some(p), Some(s)),
             None => (None, None),
         };

@@ -216,16 +216,16 @@ impl ScatteringLaw {
     }
 }
 
-fn njoy(step: &str, e: NjoyError) -> FlowError {
-    FlowError::njoy(1, step.to_string(), e)
+fn njoy(operation: &str, e: NjoyError) -> FlowError {
+    FlowError::njoy(1, operation.to_string(), e)
 }
 
-fn setting(step: &str, message: impl Into<String>) -> FlowError {
-    FlowError::setting(step.to_string(), message.into())
+fn setting(operation: &str, message: impl Into<String>) -> FlowError {
+    FlowError::setting(operation.to_string(), message.into())
 }
 
-fn record(step: &str, listing: &[u8], terminal: &[u8]) -> Record {
-    Record::new(step.to_string(), String::from_utf8_lossy(listing).into_owned(), String::from_utf8_lossy(terminal).into_owned())
+fn record(operation: &str, listing: &[u8], terminal: &[u8]) -> Record {
+    Record::new(operation.to_string(), String::from_utf8_lossy(listing).into_owned(), String::from_utf8_lossy(terminal).into_owned())
 }
 
 // ---------------------------------------------------------------------------
@@ -307,8 +307,8 @@ pub fn mix_with(parts: &[(&Pointwise, f64)], settings: &Mix, options: &Options) 
     let r = api::mixr(&tapes, &o, options).map_err(|e| njoy(S, e))?;
     let tape = with_tape_label(&r.tape);
     let names: Vec<String> = parts.iter().map(|(p, w)| format!("{} {}", p.name(), w)).collect();
-    let step = format!("Mix({})", names.join(", "));
-    let p = Processed::first(tape, record(&step, &r.listing, &r.terminal), Vec::new(), "mixture")?;
+    let operation = format!("Mix({})", names.join(", "));
+    let p = Processed::first(tape, record(&operation, &r.listing, &r.terminal), Vec::new(), "mixture")?;
     Ok(Pointwise { p, evaluation: None })
 }
 
@@ -422,11 +422,11 @@ pub fn resxs_with(parts: &[(&str, &Pointwise)], settings: &Resxs, options: &Opti
     let tapes: Vec<&crate::tape::Tape> = parts.iter().map(|(_, p)| p.tape()).collect();
     let r = api::resxsr(&tapes, &o, options).map_err(|e| njoy(S, e))?;
     let names: Vec<&str> = parts.iter().map(|(n, _)| *n).collect();
-    let step = format!("Resxs({})", names.join(", "));
+    let operation = format!("Resxs({})", names.join(", "));
     Ok(Product {
         what: "resxs",
         tape: r.tape,
-        history: std::sync::Arc::new(vec![std::sync::Arc::new(record(&step, &r.listing, &r.terminal))]),
+        history: std::sync::Arc::new(vec![std::sync::Arc::new(record(&operation, &r.listing, &r.terminal))]),
         plots: std::sync::Arc::new(Vec::new()),
     })
 }

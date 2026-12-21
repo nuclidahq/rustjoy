@@ -392,7 +392,7 @@ where
 /// the program is compiled (the Python package uses it).
 #[derive(Clone, Debug, Default)]
 pub struct Pipeline {
-    steps: Vec<Arc<dyn DynOperation>>,
+    operations: Vec<Arc<dyn DynOperation>>,
 }
 
 impl Pipeline {
@@ -405,7 +405,7 @@ impl Pipeline {
     /// the pipeline is empty).
     pub fn output_kind(&self) -> Option<DataKind> {
         let mut k = None;
-        for s in &self.steps {
+        for s in &self.operations {
             if let Some(o) = s.output_kind() {
                 k = Some(o);
             }
@@ -415,7 +415,7 @@ impl Pipeline {
 
     /// The kind of data that the pipeline takes (`None`: any).
     pub fn input_kind(&self) -> Option<DataKind> {
-        for s in &self.steps {
+        for s in &self.operations {
             if let Some(i) = s.input_kind() {
                 return Some(i);
             }
@@ -428,25 +428,25 @@ impl Pipeline {
 
     /// Add an operation at the end. An error if the operation cannot take the data
     /// that the pipeline gives.
-    pub fn then(mut self, step: Arc<dyn DynOperation>) -> Result<Pipeline> {
-        if let (Some(have), Some(need)) = (self.output_kind(), step.input_kind()) {
+    pub fn then(mut self, operation: Arc<dyn DynOperation>) -> Result<Pipeline> {
+        if let (Some(have), Some(need)) = (self.output_kind(), operation.input_kind()) {
             if have != need {
-                return Err(FlowError::pipeline(self.steps.len() + 1, step.describe(), format!(
+                return Err(FlowError::pipeline(self.operations.len() + 1, operation.describe(), format!(
                         "{} needs {} data, but the operation before it gives {} data",
-                        step.name(),
+                        operation.name(),
                         need.name(),
                         have.name()
                     )));
             }
         }
-        self.steps.push(step);
+        self.operations.push(operation);
         Ok(self)
     }
 
     /// Add all the operations of `other` at the end.
     pub fn extend(self, other: &Pipeline) -> Result<Pipeline> {
         let mut p = self;
-        for s in &other.steps {
+        for s in &other.operations {
             p = p.then(s.clone())?;
         }
         Ok(p)
@@ -454,7 +454,7 @@ impl Pipeline {
 
     /// The operations.
     pub fn operations(&self) -> &[Arc<dyn DynOperation>] {
-        &self.steps
+        &self.operations
     }
 
     /// Deprecated: the old name of [`Pipeline::operations`].
@@ -465,12 +465,12 @@ impl Pipeline {
 
     /// The number of operations.
     pub fn len(&self) -> usize {
-        self.steps.len()
+        self.operations.len()
     }
 
     /// True if there is no operation.
     pub fn is_empty(&self) -> bool {
-        self.steps.is_empty()
+        self.operations.is_empty()
     }
 
     /// Run the pipeline on `input`.
@@ -594,10 +594,10 @@ impl<'h> Runner<'h> {
     }
 
     /// Run an operation or a typed pipeline.
-    pub fn run<S: Operation>(&mut self, step: &S, input: &S::Input) -> Result<S::Output> {
-        let mut steps = Vec::new();
-        step.operations(&mut steps);
-        let out = self.run_operations(&steps, input.clone().into_any())?;
+    pub fn run<S: Operation>(&mut self, operation: &S, input: &S::Input) -> Result<S::Output> {
+        let mut ops = Vec::new();
+        operation.operations(&mut ops);
+        let out = self.run_operations(&ops, input.clone().into_any())?;
         let kind = out.kind();
         S::Output::from_any(out).ok_or_else(|| {
             FlowError::Data(format!("the operations gave {:?} data, not the output type of the pipeline", kind))
@@ -606,19 +606,19 @@ impl<'h> Runner<'h> {
 
     /// Run a pipeline built at run time.
     pub fn run_pipeline(&mut self, p: &Pipeline, input: &AnyData) -> Result<AnyData> {
-        let steps: Vec<&dyn DynOperation> = p.steps.iter().map(|s| s.as_ref()).collect();
-        self.run_operations(&steps, input.clone())
+        let ops: Vec<&dyn DynOperation> = p.operations.iter().map(|s| s.as_ref()).collect();
+        self.run_operations(&ops, input.clone())
     }
 
     /// Check the operations on `input` without a run: the settings, the kinds of
     /// data and the state rules. Returns the warnings (position, text).
-    pub fn check(steps: &[&dyn DynOperation], input: &AnyData) -> Result<Vec<(usize, String)>> {
-        for s in steps {
+    pub fn check(ops: &[&dyn DynOperation], input: &AnyData) -> Result<Vec<(usize, String)>> {
+        for s in ops {
             s.validate().map_err(|m| FlowError::setting(s.describe(), m))?;
         }
         let mut state = State::of(input);
         let mut warnings = Vec::new();
-        for (i, s) in steps.iter().enumerate() {
+        for (i, s) in ops.iter().enumerate() {
             let err = |message: String| FlowError::pipeline(i + 1, s.describe(), message);
             if let Some(need) = s.input_kind() {
                 if need != state.kind {
@@ -639,16 +639,16 @@ impl<'h> Runner<'h> {
 
     /// Run operations without types on `input`.
     #[allow(deprecated)] // fills the old `step` field of the events
-    pub fn run_operations(&mut self, steps: &[&dyn DynOperation], input: AnyData) -> Result<AnyData> {
+    pub fn run_operations(&mut self, ops: &[&dyn DynOperation], input: AnyData) -> Result<AnyData> {
         self.kept.clear();
-        let total = steps.len();
-        let warnings = Runner::check(steps, &input)?;
+        let total = ops.len();
+        let warnings = Runner::check(ops, &input)?;
         for (pos, w) in &warnings {
             let ev = OperationEvent {
                 position: *pos,
                 total,
-                operation: steps[pos - 1],
-                step: steps[pos - 1],
+                operation: ops[pos - 1],
+                step: ops[pos - 1],
                 phase: Phase::Warning(w),
                 input: &input,
                 output: None,
@@ -657,7 +657,7 @@ impl<'h> Runner<'h> {
             self.emit(&ev)?;
         }
         let mut cur = input;
-        for (i, s) in steps.iter().enumerate() {
+        for (i, s) in ops.iter().enumerate() {
             let position = i + 1;
             let start =
                 OperationEvent { position, total, operation: *s, step: *s, phase: Phase::Start, input: &cur, output: None, seconds: 0.0 };
@@ -703,8 +703,8 @@ impl<'h> Runner<'h> {
 
     /// Deprecated: the old name of [`Runner::run_operations`].
     #[deprecated(note = "use run_operations")]
-    pub fn run_steps(&mut self, steps: &[&dyn DynOperation], input: AnyData) -> Result<AnyData> {
-        self.run_operations(steps, input)
+    pub fn run_steps(&mut self, ops: &[&dyn DynOperation], input: AnyData) -> Result<AnyData> {
+        self.run_operations(ops, input)
     }
 
     fn emit(&mut self, ev: &OperationEvent<'_>) -> Result<()> {
@@ -956,8 +956,8 @@ mod tests {
     fn a_tap_error_is_a_hook_error_with_the_tap_name() {
         let tap = Tap::new(|_: &Pointwise| Err("no".into())).named("check");
         match (a() | tap).run(&data()) {
-            Err(FlowError::Hook { position: 2, operation: step, error, .. }) => {
-                assert_eq!(step, "Tap(check)");
+            Err(FlowError::Hook { position: 2, operation, error, .. }) => {
+                assert_eq!(operation, "Tap(check)");
                 assert_eq!(error.to_string(), "no");
             }
             r => panic!("{:?}", r.map(|_| ())),
