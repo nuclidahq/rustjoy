@@ -1,4 +1,4 @@
-"""examples/photon-gaminr/input written with the steps of rustjoy, compared with
+"""examples/photon-gaminr/input written with the operations of rustjoy, compared with
 NJOY2016 (see example_tools.py)."""
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ from example_tools import EXAMPLES, Mode, check, direct_text, tape, text, join
 
 
 def test_photon_gaminr() -> None:
-    """The deck does two materials in each module run. A step does one
+    """The deck does two materials in each module run. An operation does one
     material, so the test joins the tapes of the two materials.
 
     GAMINR is the exception. NJOY keeps some local values (``gtflx``,
@@ -17,10 +17,10 @@ def test_photon_gaminr() -> None:
     U-92 incoherent (MT504) values of the deck depend on the H-1 run before
     them (by about 0.4%). The port does the same. So the test has two links:
     the ``njoy.gaminr`` function with the two materials gives the NJOY2016
-    tape33 (and DTFR on it gives tape34 and tape36), and each step gives the
+    tape33 (and DTFR on it gives tape34 and tape36), and each operation gives the
     same tape as ``njoy.gaminr`` with that material alone. The one word that
     is not the same is the title word of MF1/MT451: NJOY writes leftover
-    memory bytes there; the step writes zero.
+    memory bytes there; the operation writes zero.
     """
     lib = Library.from_file(EXAMPLES / "photon-gaminr" / "tape30")
     form_factors = Library.from_file(EXAMPLES / "photon-gaminr" / "tape32")

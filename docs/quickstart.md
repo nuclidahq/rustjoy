@@ -16,12 +16,12 @@ print(h2.name, h2.za, h2.awr)
 An {class}`~rustjoy.Evaluation` is one material. A file with many
 materials is a {class}`~rustjoy.Library`.
 
-## Run steps
+## Run operations
 
-`data | step` runs the step at once and gives its output:
+`data | operation` runs the operation at once and gives its output:
 
 ```python
-from rustjoy import Reconstruct, Broaden
+from rustjoy.operations import Reconstruct, Broaden
 
 pendf = h2 | Reconstruct() | Broaden(temperatures=[296.0, 600.0])
 print(pendf)                   # <Pointwise H2 at 296 K, 600 K>
@@ -31,11 +31,11 @@ pendf.to_file("h2.pendf")      # ENDF text
 
 ## Make a pipeline
 
-`step | step` makes a {class}`~rustjoy.Pipeline`. A pipeline does not run
+`operation | operation` makes a {class}`~rustjoy.Pipeline`. A pipeline does not run
 until you give it data. You can keep it and use it again:
 
 ```python
-from rustjoy import GroupAverage
+from rustjoy.operations import GroupAverage
 
 to_groups = Reconstruct() | Broaden(temperatures=[296.0]) | GroupAverage(groups="lanl-30")
 print(to_groups)
@@ -44,9 +44,9 @@ gendf = to_groups(h2)          # or to_groups.run(h2), or h2 | to_groups
 gendf.to_file("h2.gendf")
 ```
 
-## See each step
+## See each operation
 
-A hook is a function that gets an event before and after each step:
+A hook is a function that gets an event before and after each operation:
 
 ```python
 from rustjoy import hooks
@@ -60,17 +60,17 @@ gendf = to_groups.run(h2, hooks=[hooks.progress()])
 ## Find mistakes before a run
 
 ```python
-from rustjoy import Heating
+from rustjoy.operations import Heating
 
 Broaden(temperatures=[600.0, 300.0])
 # SettingError: Broaden: the temperatures must increase, not 600, 300 K
 
 h2 | Reconstruct() | (Broaden(temperatures=[296.0]) | Heating() | Broaden(temperatures=[600.0]))
-# PipelineError: step 3 (Broaden(600 K)): Broaden must come before Heating: the data already has the result of Heating
+# PipelineError: operation 3 (Broaden(600 K)): Broaden must come before Heating: the data already has the result of Heating
 ```
 
 ## Next
 
 * {doc}`guide/data`: the data types and the file formats.
-* {doc}`guide/steps`: all the steps and their settings.
+* {doc}`guide/operations`: all the operations and their settings.
 * {doc}`guide/pipelines`: pipelines and the checks.

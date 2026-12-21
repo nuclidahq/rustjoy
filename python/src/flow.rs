@@ -1,9 +1,9 @@
-//! Python bindings of `rustjoy::flow`: the data types, the step builder,
+//! Python bindings of `rustjoy::flow`: the data types, the operation builder,
 //! the run with hooks and the functions (mix, resxs, scattering_law).
 //!
-//! The step classes are Python dataclasses (`rustjoy/steps.py`). They give
+//! The operation classes are Python dataclasses (`rustjoy/operations.py`). They give
 //! their settings here as a dict of plain values; `build` makes the Rust
-//! step from it. So the checks and the runs are the ones of Rust.
+//! operation from it. So the checks and the runs are the ones of Rust.
 
 use std::error::Error;
 use std::sync::Arc;
@@ -15,9 +15,9 @@ use pyo3::types::{PyBool, PyBytes, PyDict, PyList, PyString, PyTuple};
 
 use njoy::deck::Options;
 use njoy::flow::{
-    self, AnyData, Data, DtfEdit, DtfLayout, DtfPlot, DtfTables, DtfThermal, DynStep, FastLibrary, FlowError,
+    self, AnyData, Data, DtfEdit, DtfLayout, DtfPlot, DtfTables, DtfThermal, DynOperation, FastLibrary, FlowError,
     FluxCalculator, Groups, Heating, HeatingListing, Inelastic, Kerma, Phase, PhotonWeight, Pipeline, PowrKind,
-    PowrLibrary, ProbabilityTables, Reconstruct, Runner, State, StepEvent, Thermal, ThermalLayout, ThermalLibrary,
+    PowrLibrary, ProbabilityTables, Reconstruct, Runner, State, OperationEvent, Thermal, ThermalLayout, ThermalLibrary,
     Unresolved, Weight,
 };
 
@@ -41,9 +41,9 @@ fn py_error(py: Python<'_>, name: &str, message: String, attrs: &[(&str, Py<PyAn
     make().unwrap_or_else(|e| e)
 }
 
-/// A `SettingError` of `step` with `message`.
-fn setting_error(step: &str, message: String) -> PyErr {
-    Python::attach(|py| flow_error(py, FlowError::Setting { step: step.to_string(), message }))
+/// A `SettingError` of `operation` with `message`.
+fn setting_error(operation: &str, message: String) -> PyErr {
+    Python::attach(|py| flow_error(py, FlowError::setting(operation.to_string(), message)))
 }
 
 fn obj<'py, T: IntoPyObject<'py>>(py: Python<'py>, v: T) -> Py<PyAny> {
@@ -58,33 +58,46 @@ fn obj<'py, T: IntoPyObject<'py>>(py: Python<'py>, v: T) -> Py<PyAny> {
 pub(crate) fn flow_error(py: Python<'_>, e: FlowError) -> PyErr {
     let text = e.to_string();
     match e {
-        FlowError::Setting { step, message } => {
-            py_error(py, "SettingError", text, &[("step", obj(py, step)), ("detail", obj(py, message))])
+        FlowError::Setting { operation, message, .. } => {
+            py_error(
+                py,
+                "SettingError",
+                text,
+                &[("operation", obj(py, operation)), ("detail", obj(py, message))],
+            )
         }
-        FlowError::Pipeline { position, step, message } => py_error(
+        FlowError::Pipeline { position, operation, message, .. } => py_error(
             py,
             "PipelineError",
             text,
-            &[("position", obj(py, position)), ("step", obj(py, step)), ("detail", obj(py, message))],
+            &[
+                ("position", obj(py, position)),
+                ("operation", obj(py, operation)),
+                ("detail", obj(py, message)),
+            ],
         ),
         FlowError::Format(m) => py_error(py, "FormatError", text, &[("detail", obj(py, m))]),
         FlowError::Data(m) => py_error(py, "DataError", text, &[("detail", obj(py, m))]),
         FlowError::Io(e) => PyErr::from(e),
-        FlowError::Njoy { position, step, error } => njoy_error_with(py, *error, Some((position, step))),
-        FlowError::Prepro { position, step, error } => prepro_error_with(py, *error, Some((position, step))),
-        FlowError::Hook { position, step, error } => match error.downcast::<PyErr>() {
+        FlowError::Njoy { position, operation, error, .. } => njoy_error_with(py, *error, Some((position, operation))),
+        FlowError::Prepro { position, operation, error, .. } => prepro_error_with(py, *error, Some((position, operation))),
+        FlowError::Hook { position, operation, error, .. } => match error.downcast::<PyErr>() {
             Ok(e) => *e,
             Err(error) => py_error(
                 py,
                 "HookError",
                 text,
-                &[("position", obj(py, position)), ("step", obj(py, step)), ("detail", obj(py, error.to_string()))],
+                &[
+                    ("position", obj(py, position)),
+                    ("operation", obj(py, operation)),
+                    ("detail", obj(py, error.to_string())),
+                ],
             ),
         },
     }
 }
 
-trait OrPy<T> {
+pub(crate) trait OrPy<T> {
     fn py(self, py: Python<'_>) -> PyResult<T>;
 }
 
@@ -97,16 +110,22 @@ impl<T> OrPy<T> for flow::Result<T> {
 // ---------------------------------------------------------------------------
 // Data types
 
-/// What one step did.
+/// What one operation did.
 #[pyclass(module = "rustjoy", frozen, name = "Record")]
 pub(crate) struct PyRecord(Arc<flow::Record>);
 
 #[pymethods]
 impl PyRecord {
-    /// The step, for example "Broaden(293.6 K)".
+    /// The operation, for example "Broaden(293.6 K)".
     #[getter]
-    fn step(&self) -> &str {
-        &self.0.step
+    fn operation(&self) -> &str {
+        &self.0.operation
+    }
+    /// Deprecated: the old name of `operation` (rustjoy 0.6.0).
+    #[getter]
+    fn step(&self, py: Python<'_>) -> PyResult<&str> {
+        deprecated(py, c"Record.step is deprecated; use Record.operation")?;
+        Ok(&self.0.operation)
     }
     /// The NJOY listing of the module run.
     #[getter]
@@ -119,7 +138,7 @@ impl PyRecord {
         &self.0.terminal
     }
     fn __repr__(&self) -> String {
-        format!("<Record {}>", self.0.step)
+        format!("<Record {}>", self.0.operation)
     }
 }
 
@@ -165,7 +184,7 @@ macro_rules! material_methods {
             fn kind(&self) -> String {
                 self.0.material().kind.name()
             }
-            /// The ENDF MAT number (for experts: the steps find it
+            /// The ENDF MAT number (for experts: the operations find it
             /// themselves).
             #[getter]
             fn mat(&self) -> i32 {
@@ -180,7 +199,7 @@ macro_rules! material_methods {
     };
 }
 
-/// The methods of the data types that steps make.
+/// The methods of the data types that operations make.
 macro_rules! processed_methods {
     ($t:ty) => {
         #[pymethods]
@@ -190,22 +209,22 @@ macro_rules! processed_methods {
             fn temperatures(&self) -> Vec<f64> {
                 self.0.temperatures()
             }
-            /// The listings of all the steps, in order.
+            /// The listings of all the operations, in order.
             #[getter]
             fn log(&self) -> String {
                 self.0.log()
             }
-            /// The terminal output of all the steps, in order.
+            /// The terminal output of all the operations, in order.
             #[getter]
             fn terminal(&self) -> String {
                 self.0.terminal()
             }
-            /// What each step did, in order.
+            /// What each operation did, in order.
             #[getter]
             fn history(&self) -> Vec<PyRecord> {
                 records(self.0.history())
             }
-            /// The plot tapes of the steps, in order: (name, tape), for
+            /// The plot tapes of the operations, in order: (name, tape), for
             /// example ("heating", tape).
             #[getter]
             fn plots(&self) -> Vec<(String, Tape)> {
@@ -401,7 +420,7 @@ impl PyPointwise {
     fn evaluation(&self) -> Option<PyEvaluation> {
         self.0.evaluation().cloned().map(PyEvaluation)
     }
-    /// The same data with its evaluation (the steps after Reconstruct need
+    /// The same data with its evaluation (the operations after Reconstruct need
     /// it).
     fn with_evaluation(&self, py: Python<'_>, evaluation: &PyEvaluation) -> PyResult<PyPointwise> {
         self.0.with_evaluation(&evaluation.0).py(py).map(PyPointwise)
@@ -444,22 +463,22 @@ impl PyProduct {
     fn tape(&self) -> Tape {
         Tape::new(self.0.tape().clone())
     }
-    /// The listings of all the steps, in order.
+    /// The listings of all the operations, in order.
     #[getter]
     fn log(&self) -> String {
         self.0.log()
     }
-    /// The terminal output of all the steps, in order.
+    /// The terminal output of all the operations, in order.
     #[getter]
     fn terminal(&self) -> String {
         self.0.terminal()
     }
-    /// What each step did, in order.
+    /// What each operation did, in order.
     #[getter]
     fn history(&self) -> Vec<PyRecord> {
         records(self.0.history())
     }
-    /// The plot tapes of the steps, in order: (name, tape).
+    /// The plot tapes of the operations, in order: (name, tape).
     #[getter]
     fn plots(&self) -> Vec<(String, Tape)> {
         plots(self.0.plots())
@@ -482,7 +501,7 @@ impl PyProduct {
 }
 
 /// The Python object of `d`.
-fn to_py(py: Python<'_>, d: AnyData) -> PyResult<Py<PyAny>> {
+pub(crate) fn to_py(py: Python<'_>, d: AnyData) -> PyResult<Py<PyAny>> {
     Ok(match d {
         AnyData::Evaluation(e) => Py::new(py, PyEvaluation(e))?.into_any(),
         AnyData::Pointwise(p) => Py::new(py, PyPointwise(p))?.into_any(),
@@ -492,7 +511,7 @@ fn to_py(py: Python<'_>, d: AnyData) -> PyResult<Py<PyAny>> {
 }
 
 /// The data of a Python object.
-fn from_py(d: &Bound<'_, PyAny>) -> PyResult<AnyData> {
+pub(crate) fn from_py(d: &Bound<'_, PyAny>) -> PyResult<AnyData> {
     if let Ok(e) = d.cast::<PyEvaluation>() {
         return Ok(e.get().0.clone().into_any());
     }
@@ -506,10 +525,10 @@ fn from_py(d: &Bound<'_, PyAny>) -> PyResult<AnyData> {
         return Ok(p.get().0.clone().into_any());
     }
     if d.cast::<PyLibrary>().is_ok() {
-        return Err(PyTypeError::new_err("a step takes one material: choose one, for example library[\"U235\"]"));
+        return Err(PyTypeError::new_err("an operation takes one material: choose one, for example library[\"U235\"]"));
     }
     Err(PyTypeError::new_err(format!(
-        "a step takes an Evaluation, Pointwise, Groupwise or Product, not {}",
+        "an operation takes an Evaluation, Pointwise, Groupwise or Product, not {}",
         d.get_type().name()?
     )))
 }
@@ -517,22 +536,22 @@ fn from_py(d: &Bound<'_, PyAny>) -> PyResult<AnyData> {
 // ---------------------------------------------------------------------------
 // Settings
 
-/// The settings dict of one step, read key by key. Each key must be read
+/// The settings dict of one operation, read key by key. Each key must be read
 /// once; a key that is not read is an error (a typo in a setting).
-struct Settings<'py> {
-    step: String,
+pub(crate) struct Settings<'py> {
+    operation: String,
     d: Bound<'py, PyDict>,
     used: Vec<String>,
 }
 
 impl<'py> Settings<'py> {
-    fn new(step: &str, d: &Bound<'py, PyAny>) -> PyResult<Settings<'py>> {
-        let d = d.cast::<PyDict>().map_err(|_| PyTypeError::new_err(format!("{}: the settings must be a dict", step)))?;
-        Ok(Settings { step: step.to_string(), d: d.clone(), used: Vec::new() })
+    pub(crate) fn new(operation: &str, d: &Bound<'py, PyAny>) -> PyResult<Settings<'py>> {
+        let d = d.cast::<PyDict>().map_err(|_| PyTypeError::new_err(format!("{}: the settings must be a dict", operation)))?;
+        Ok(Settings { operation: operation.to_string(), d: d.clone(), used: Vec::new() })
     }
 
     fn err(&self, key: &str, e: impl std::fmt::Display) -> PyErr {
-        PyTypeError::new_err(format!("{}: {}: {}", self.step, key, e))
+        PyTypeError::new_err(format!("{}: {}: {}", self.operation, key, e))
     }
 
     /// The value of `key`, if it is there and not None.
@@ -551,11 +570,11 @@ impl<'py> Settings<'py> {
         }
     }
 
-    fn get<T: for<'a> FromPyObjectOwned<'py>>(&mut self, key: &str, default: T) -> PyResult<T> {
+    pub(crate) fn get<T: for<'a> FromPyObjectOwned<'py>>(&mut self, key: &str, default: T) -> PyResult<T> {
         Ok(self.opt(key)?.unwrap_or(default))
     }
 
-    fn req<T: for<'a> FromPyObjectOwned<'py>>(&mut self, key: &str) -> PyResult<T> {
+    pub(crate) fn req<T: for<'a> FromPyObjectOwned<'py>>(&mut self, key: &str) -> PyResult<T> {
         self.opt(key)?.ok_or_else(|| self.err(key, "a value is needed"))
     }
 
@@ -564,11 +583,11 @@ impl<'py> Settings<'py> {
     }
 
     /// An error if the dict has a key that was not read.
-    fn done(self) -> PyResult<()> {
+    pub(crate) fn done(self) -> PyResult<()> {
         for k in self.d.keys() {
             let k: String = k.extract()?;
             if !self.used.contains(&k) {
-                return Err(PyTypeError::new_err(format!("{}: unknown setting {:?}", self.step, k)));
+                return Err(PyTypeError::new_err(format!("{}: unknown setting {:?}", self.operation, k)));
             }
         }
         Ok(())
@@ -577,17 +596,17 @@ impl<'py> Settings<'py> {
 
 use pyo3::conversion::FromPyObjectOwned;
 
-fn bad(step: &str, what: &str, value: &str, choices: &[&str]) -> PyErr {
-    setting_error(step, format!("{} must be one of {}, not {:?}", what, choices.join(", "), value))
+fn bad(operation: &str, what: &str, value: &str, choices: &[&str]) -> PyErr {
+    setting_error(operation, format!("{} must be one of {}, not {:?}", what, choices.join(", "), value))
 }
 
-fn groups(step: &str, v: &Bound<'_, PyAny>) -> PyResult<Groups> {
+fn groups(operation: &str, v: &Bound<'_, PyAny>) -> PyResult<Groups> {
     if let Ok(name) = v.extract::<String>() {
         return Ok(Groups::Named(name));
     }
     v.extract::<Vec<f64>>()
         .map(Groups::Bounds)
-        .map_err(|_| PyTypeError::new_err(format!("{}: groups must be a name or a list of energies", step)))
+        .map_err(|_| PyTypeError::new_err(format!("{}: groups must be a name or a list of energies", operation)))
 }
 
 const WEIGHTS: [&str; 10] = [
@@ -603,7 +622,7 @@ const WEIGHTS: [&str; 10] = [
     "vitamin-e-thermal",
 ];
 
-fn weight(step: &str, v: Option<Bound<'_, PyAny>>) -> PyResult<Weight> {
+fn weight(operation: &str, v: Option<Bound<'_, PyAny>>) -> PyResult<Weight> {
     let Some(v) = v else { return Ok(Weight::InverseE) };
     if let Ok(name) = v.extract::<String>() {
         return Ok(match name.as_str() {
@@ -617,14 +636,14 @@ fn weight(step: &str, v: Option<Bound<'_, PyAny>>) -> PyResult<Weight> {
             "claw-pwr" => Weight::ClawPwr,
             "vitamin-e" => Weight::VitaminE,
             "vitamin-e-thermal" => Weight::VitaminEThermal,
-            n => return Err(bad(step, "weight", n, &WEIGHTS)),
+            n => return Err(bad(operation, "weight", n, &WEIGHTS)),
         });
     }
     if let Ok(d) = v.cast::<PyDict>() {
-        let mut s = Settings::new(step, d.as_any())?;
+        let mut s = Settings::new(operation, d.as_any())?;
         let kind: String = s.req("type")?;
         if kind != "thermal-fission" {
-            return Err(bad(step, "weight type", &kind, &["thermal-fission"]));
+            return Err(bad(operation, "weight type", &kind, &["thermal-fission"]));
         }
         let w = Weight::ThermalFission {
             thermal_break: s.req("thermal_break")?,
@@ -636,7 +655,7 @@ fn weight(step: &str, v: Option<Bound<'_, PyAny>>) -> PyResult<Weight> {
         return Ok(w);
     }
     v.extract::<Vec<f64>>().map(Weight::Tabulated).map_err(|_| {
-        PyTypeError::new_err(format!("{}: weight must be a name, a ThermalFissionWeight or a list of numbers", step))
+        PyTypeError::new_err(format!("{}: weight must be a name, a ThermalFissionWeight or a list of numbers", operation))
     })
 }
 
@@ -673,40 +692,40 @@ fn weight_value(py: Python<'_>, w: &Weight) -> PyResult<Py<PyAny>> {
     })
 }
 
-fn kerma(step: &str, v: &Bound<'_, PyAny>) -> PyResult<Kerma> {
+fn kerma(operation: &str, v: &Bound<'_, PyAny>) -> PyResult<Kerma> {
     if v.is_instance_of::<PyBool>() {
-        return Err(PyTypeError::new_err(format!("{}: a kerma is a name or an MT, not a bool", step)));
+        return Err(PyTypeError::new_err(format!("{}: a kerma is a name or an MT, not a bool", operation)));
     }
     if let Ok(mt) = v.extract::<i32>() {
         let name = njoy::flow::names::name_of(&njoy::flow::names::KERMA, mt);
         return Ok(name.and_then(|n| Kerma::from_name(n).ok()).unwrap_or(Kerma::Mt(mt)));
     }
-    let name: String = v.extract().map_err(|_| PyTypeError::new_err(format!("{}: a kerma is a name or an MT", step)))?;
-    Kerma::from_name(&name).map_err(|e| setting_error(step, e.to_string()))
+    let name: String = v.extract().map_err(|_| PyTypeError::new_err(format!("{}: a kerma is a name or an MT", operation)))?;
+    Kerma::from_name(&name).map_err(|e| setting_error(operation, e.to_string()))
 }
 
-fn evaluation(step: &str, v: Option<Bound<'_, PyAny>>, what: &str) -> PyResult<Option<flow::Evaluation>> {
+fn evaluation(operation: &str, v: Option<Bound<'_, PyAny>>, what: &str) -> PyResult<Option<flow::Evaluation>> {
     match v {
         None => Ok(None),
         Some(v) => v
             .cast::<PyEvaluation>()
             .map(|e| Some(e.get().0.clone()))
-            .map_err(|_| PyTypeError::new_err(format!("{}: {} must be an Evaluation", step, what))),
+            .map_err(|_| PyTypeError::new_err(format!("{}: {} must be an Evaluation", operation, what))),
     }
 }
 
 fn sub<'py>(s: &mut Settings<'py>, key: &str) -> PyResult<Option<Settings<'py>>> {
-    let step = format!("{}.{}", s.step, key);
+    let operation = format!("{}.{}", s.operation, key);
     match s.any(key)? {
         None => Ok(None),
-        Some(v) => Settings::new(&step, &v).map(Some),
+        Some(v) => Settings::new(&operation, &v).map(Some),
     }
 }
 
-/// The Rust step of a step name and its settings dict.
-pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn DynStep>> {
+/// The Rust operation of an operation name and its settings dict.
+pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn DynOperation>> {
     let mut s = Settings::new(name, settings)?;
-    let step: Arc<dyn DynStep> = match name {
+    let operation: Arc<dyn DynOperation> = match name {
         "Reconstruct" => Arc::new(Reconstruct {
             tolerance: s.get("tolerance", 0.001)?,
             max_tolerance: s.opt("max_tolerance")?,
@@ -982,6 +1001,8 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
                 minimum_cross_section: s.get("minimum_cross_section", d.minimum_cross_section)?,
                 keep_evaluated: s.get("keep_evaluated", d.keep_evaluated)?,
                 add_comments: s.get("add_comments", d.add_comments)?,
+                ranges: s.get("ranges", d.ranges)?,
+                by_za: s.get("by_za", d.by_za)?,
             })
         }
         "Recent" => {
@@ -993,6 +1014,8 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
                 output_no_background: s.get("output_no_background", d.output_no_background)?,
                 make_non_negative: s.get("make_non_negative", d.make_non_negative)?,
                 edit_mode: s.get("edit_mode", d.edit_mode)?,
+                ranges: s.get("ranges", d.ranges)?,
+                by_za: s.get("by_za", d.by_za)?,
             })
         }
         "Sigma1" => {
@@ -1004,6 +1027,8 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
                 minimum_cross_section: s.get("minimum_cross_section", d.minimum_cross_section)?,
                 make_non_negative: s.get("make_non_negative", d.make_non_negative)?,
                 broaden_unresolved: s.get("broaden_unresolved", d.broaden_unresolved)?,
+                ranges: s.get("ranges", d.ranges)?,
+                by_za: s.get("by_za", d.by_za)?,
             })
         }
         "Activate" => Arc::new(flow::prustpro::Activate),
@@ -1085,13 +1110,13 @@ pub(crate) fn build(name: &str, settings: &Bound<'_, PyAny>) -> PyResult<Arc<dyn
                 temperature: s.get("temperature", d.temperature)?,
             })
         }
-        n => return Err(setting_error(n, format!("no step {:?}", n))),
+        n => return Err(setting_error(n, format!("no operation {:?}", n))),
     };
     s.done()?;
-    Ok(step)
+    Ok(operation)
 }
 
-/// The default settings of a step, as `build` reads them (for the tests
+/// The default settings of an operation, as `build` reads them (for the tests
 /// of the Python defaults).
 #[pyfunction]
 pub(crate) fn default_settings(py: Python<'_>, name: &str) -> PyResult<Py<PyDict>> {
@@ -1268,27 +1293,27 @@ pub(crate) fn default_settings(py: Python<'_>, name: &str) -> PyResult<Py<PyDict
             d.set_item("structure_factor", s.structure_factor)?;
             d.set_item("coherent_fraction", s.coherent_fraction)?;
         }
-        n => return Err(setting_error(n, format!("no step {:?}", n))),
+        n => return Err(setting_error(n, format!("no operation {:?}", n))),
     }
     Ok(d.unbind())
 }
 
-/// Make the step, check its settings and give its description.
+/// Make the operation, check its settings and give its description.
 #[pyfunction]
 pub(crate) fn check_settings(py: Python<'_>, name: &str, settings: &Bound<'_, PyAny>) -> PyResult<String> {
     let s = build(name, settings)?;
-    s.validate().map_err(|m| flow_error(py, FlowError::Setting { step: s.name().to_string(), message: m }))?;
+    s.validate().map_err(|m| flow_error(py, FlowError::setting(s.name().to_string(), m)))?;
     Ok(s.describe())
 }
 
 // ---------------------------------------------------------------------------
 // Tap and hooks
 
-/// A step that calls a Python function with the data and gives the same
+/// An operation that calls a Python function with the data and gives the same
 /// data on. It takes any kind of data.
-struct PyTap {
-    f: Py<PyAny>,
-    name: String,
+pub(crate) struct PyTap {
+    pub(crate) f: Py<PyAny>,
+    pub(crate) name: String,
 }
 
 impl std::fmt::Debug for PyTap {
@@ -1297,7 +1322,7 @@ impl std::fmt::Debug for PyTap {
     }
 }
 
-impl DynStep for PyTap {
+impl DynOperation for PyTap {
     fn name(&self) -> &str {
         "Tap"
     }
@@ -1328,68 +1353,85 @@ impl DynStep for PyTap {
 }
 
 /// One event of a run, for a hook.
-#[pyclass(module = "rustjoy", frozen, name = "StepEvent")]
-pub(crate) struct PyStepEvent {
-    /// The position of the step (1 is the first).
+#[pyclass(module = "rustjoy", frozen, name = "OperationEvent")]
+pub(crate) struct PyOperationEvent {
+    /// The position of the operation (1 is the first).
     #[pyo3(get)]
-    position: usize,
-    /// The number of steps.
+    pub(crate) position: usize,
+    /// The number of operations.
     #[pyo3(get)]
-    total: usize,
-    /// The step, for example "Broaden(293.6 K)".
+    pub(crate) total: usize,
+    /// The operation, for example "Broaden(293.6 K)".
     #[pyo3(get)]
-    step: String,
-    /// The name of the step class, for example "Broaden".
+    pub(crate) operation: String,
+    /// The name of the operation class, for example "Broaden".
     #[pyo3(get)]
-    name: String,
+    pub(crate) name: String,
     /// "start", "end" or "warning".
     #[pyo3(get)]
-    phase: &'static str,
+    pub(crate) phase: &'static str,
     /// The text of a warning (None for the other phases).
     #[pyo3(get)]
-    warning: Option<String>,
-    /// The input of the step (for a warning: the input of the run).
+    pub(crate) warning: Option<String>,
+    /// The input of the operation (for a warning: the input of the run).
     #[pyo3(get)]
-    input: Py<PyAny>,
-    /// The output of the step (only at the end of a step).
+    pub(crate) input: Py<PyAny>,
+    /// The output of the operation (only at the end of an operation).
     #[pyo3(get)]
-    output: Option<Py<PyAny>>,
-    /// The time the step took, in seconds (0 before the end).
+    pub(crate) output: Option<Py<PyAny>>,
+    /// The time the operation took, in seconds (0 before the end).
     #[pyo3(get)]
-    seconds: f64,
-    /// The NJOY listing of the step (only at the end of a step).
+    pub(crate) seconds: f64,
+    /// The NJOY listing of the operation (only at the end of an operation).
     #[pyo3(get)]
-    log: String,
+    pub(crate) log: String,
+    /// Where the operation is in a recipe, for example "branch 2 / Heating #2"
+    /// (in a pipeline without branches: the name of the operation).
+    #[pyo3(get)]
+    pub(crate) path: String,
 }
 
 #[pymethods]
-impl PyStepEvent {
+impl PyOperationEvent {
     fn __repr__(&self) -> String {
-        format!("<StepEvent {} [{}/{}] {}>", self.phase, self.position, self.total, self.step)
+        format!("<OperationEvent {} [{}/{}] {}>", self.phase, self.position, self.total, self.operation)
+    }
+    /// Deprecated: the old name of `operation` (rustjoy 0.6.0).
+    #[getter]
+    fn step(&self, py: Python<'_>) -> PyResult<&str> {
+        deprecated(py, c"OperationEvent.step is deprecated; use OperationEvent.operation")?;
+        Ok(&self.operation)
     }
 }
 
-struct PyHook(Py<PyAny>);
+/// Give a `DeprecationWarning` with `message`, for the old names of
+/// rustjoy 0.6.0.
+pub(crate) fn deprecated(py: Python<'_>, message: &std::ffi::CStr) -> PyResult<()> {
+    PyErr::warn(py, &py.get_type::<pyo3::exceptions::PyDeprecationWarning>(), message, 1)
+}
+
+pub(crate) struct PyHook(pub(crate) Py<PyAny>);
 
 impl flow::Hook for PyHook {
-    fn on_event(&mut self, e: &StepEvent<'_>) -> Result<(), Box<dyn Error + Send + Sync>> {
+    fn on_event(&mut self, e: &OperationEvent<'_>) -> Result<(), Box<dyn Error + Send + Sync>> {
         Python::attach(|py| {
             let (phase, warning) = match e.phase {
                 Phase::Start => ("start", None),
                 Phase::End => ("end", None),
                 Phase::Warning(w) => ("warning", Some(w.to_string())),
             };
-            let ev = PyStepEvent {
+            let ev = PyOperationEvent {
                 position: e.position,
                 total: e.total,
-                step: e.step.describe(),
-                name: e.step.name().to_string(),
+                operation: e.operation.describe(),
+                name: e.operation.name().to_string(),
                 phase,
                 warning,
                 input: to_py(py, e.input.clone())?,
                 output: e.output.map(|o| to_py(py, o.clone())).transpose()?,
                 seconds: e.seconds,
                 log: e.output.map(|o| o.last_listing().to_string()).unwrap_or_default(),
+                path: e.operation.name().to_string(),
             };
             self.0.call1(py, (ev,))?;
             Ok::<_, PyErr>(())
@@ -1403,13 +1445,13 @@ impl flow::Hook for PyHook {
 
 /// The Rust pipeline of a list of (name, settings) pairs; a name "Tap"
 /// has the settings {"function": f, "name": str}.
-fn pipeline(steps: &Bound<'_, PyAny>) -> PyResult<Pipeline> {
-    let py = steps.py();
+fn pipeline(operations: &Bound<'_, PyAny>) -> PyResult<Pipeline> {
+    let py = operations.py();
     let mut p = Pipeline::new();
-    for item in steps.try_iter()? {
+    for item in operations.try_iter()? {
         let item = item?;
         let (name, settings): (String, Bound<'_, PyAny>) = item.extract()?;
-        let step: Arc<dyn DynStep> = if name == "Tap" {
+        let operation: Arc<dyn DynOperation> = if name == "Tap" {
             let d = settings.cast::<PyDict>()?;
             let f = d.get_item("function")?.ok_or_else(|| PyTypeError::new_err("Tap: no function"))?;
             let n: String = d.get_item("name")?.map(|n| n.extract()).transpose()?.unwrap_or_else(|| "function".into());
@@ -1417,34 +1459,34 @@ fn pipeline(steps: &Bound<'_, PyAny>) -> PyResult<Pipeline> {
         } else {
             build(&name, &settings)?
         };
-        p = p.then(step).py(py)?;
+        p = p.then(operation).py(py)?;
     }
     Ok(p)
 }
 
-/// Check the steps for `data` (no module runs). Returns the warnings as
+/// Check the operations for `data` (no module runs). Returns the warnings as
 /// (position, text); raises SettingError or PipelineError.
 #[pyfunction]
-pub(crate) fn check_steps(py: Python<'_>, steps: &Bound<'_, PyAny>, data: &Bound<'_, PyAny>) -> PyResult<Vec<(usize, String)>> {
-    let p = pipeline(steps)?;
+pub(crate) fn check_operations(py: Python<'_>, operations: &Bound<'_, PyAny>, data: &Bound<'_, PyAny>) -> PyResult<Vec<(usize, String)>> {
+    let p = pipeline(operations)?;
     let input = from_py(data)?;
-    let s: Vec<&dyn DynStep> = p.steps().iter().map(|s| s.as_ref()).collect();
+    let s: Vec<&dyn DynOperation> = p.operations().iter().map(|s| s.as_ref()).collect();
     Runner::check(&s, &input).py(py)
 }
 
-/// Run the steps on `data`. Returns (the output, the outputs of all the
-/// steps if `keep`, else an empty list).
+/// Run the operations on `data`. Returns (the output, the outputs of all the
+/// operations if `keep`, else an empty list).
 #[pyfunction]
-#[pyo3(signature = (steps, data, *, hooks=Vec::new(), threads=None, keep=false))]
-pub(crate) fn run_steps(
+#[pyo3(signature = (operations, data, *, hooks=Vec::new(), threads=None, keep=false))]
+pub(crate) fn run_operations(
     py: Python<'_>,
-    steps: &Bound<'_, PyAny>,
+    operations: &Bound<'_, PyAny>,
     data: &Bound<'_, PyAny>,
     hooks: Vec<Py<PyAny>>,
     threads: Option<usize>,
     keep: bool,
 ) -> PyResult<(Py<PyAny>, Vec<Py<PyAny>>)> {
-    let p = pipeline(steps)?;
+    let p = pipeline(operations)?;
     let input = from_py(data)?;
     let threads = options(threads)?.threads;
     let mut hooks: Vec<PyHook> = hooks.into_iter().map(PyHook).collect();
@@ -1759,11 +1801,11 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyGroupwise>()?;
     m.add_class::<PyProduct>()?;
     m.add_class::<PyRecord>()?;
-    m.add_class::<PyStepEvent>()?;
+    m.add_class::<PyOperationEvent>()?;
     m.add_function(wrap_pyfunction!(default_settings, m)?)?;
     m.add_function(wrap_pyfunction!(check_settings, m)?)?;
-    m.add_function(wrap_pyfunction!(check_steps, m)?)?;
-    m.add_function(wrap_pyfunction!(run_steps, m)?)?;
+    m.add_function(wrap_pyfunction!(check_operations, m)?)?;
+    m.add_function(wrap_pyfunction!(run_operations, m)?)?;
     m.add_function(wrap_pyfunction!(mix, m)?)?;
     m.add_function(wrap_pyfunction!(resxs, m)?)?;
     m.add_function(wrap_pyfunction!(scattering_law, m)?)?;

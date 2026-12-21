@@ -592,7 +592,7 @@ fn recent_honors_tolerance_and_tolerance_table_when_ranges_empty() {
 }
 
 #[test]
-fn select_step_and_pointwise_merge() {
+fn select_operation_and_pointwise_merge() {
     let h2 = example_eval("h2-reconr");
     let b10 = example_eval("b10-gaspr");
     let pendf = (Reconstruct::default() | Broaden::new([296.0])).run(&h2).expect("NJOY pendf");
@@ -639,11 +639,11 @@ fn select_step_and_pointwise_merge() {
     .expect("prepro_merge_pointwise single material");
     assert_eq!(merged.name(), "H2");
     assert!(merged.evaluation().is_some());
-    let steps: Vec<&str> = merged.history().iter().map(|r| r.step.as_str()).collect();
-    assert!(steps.iter().any(|s| s.starts_with("Linear")), "missing Linear in {:?}", steps);
-    assert!(steps.iter().any(|s| s.starts_with("Sigma1")), "missing Sigma1 in {:?}", steps);
-    assert!(steps.iter().any(|s| s.starts_with("Select")), "missing Select in {:?}", steps);
-    assert_eq!(steps.last().copied(), Some("Merger"));
+    let operations: Vec<&str> = merged.history().iter().map(|r| r.operation.as_str()).collect();
+    assert!(operations.iter().any(|s| s.starts_with("Linear")), "missing Linear in {:?}", operations);
+    assert!(operations.iter().any(|s| s.starts_with("Sigma1")), "missing Sigma1 in {:?}", operations);
+    assert!(operations.iter().any(|s| s.starts_with("Select")), "missing Select in {:?}", operations);
+    assert_eq!(operations.last().copied(), Some("Merger"));
 
     // prepro_merge_pointwise errors on multi-material output
     let err = pp::prepro_merge_pointwise(

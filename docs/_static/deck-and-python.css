@@ -1,0 +1,19 @@
+/* An NJOY deck and its Python code side by side (guide/decks.md). */
+.deck-and-python {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1em;
+    align-items: start;
+}
+.deck-and-python > div {
+    margin: 0;
+}
+/* Wider page for the two columns */
+.wy-nav-content:has(.deck-and-python) {
+    max-width: 1200px;
+}
+@media (max-width: 1000px) {
+    .deck-and-python {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

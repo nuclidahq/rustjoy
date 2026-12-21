@@ -1,11 +1,11 @@
-//! The steps: one NJOY module each, with clear settings and defaults.
+//! The operations: one NJOY module each, with clear settings and defaults.
 //!
-//! Each step finds the material, the evaluation and the temperatures
+//! Each operation finds the material, the evaluation and the temperatures
 //! itself. Settings that NJOY must have and that have no good default are
 //! arguments of `new`; the others are public fields with defaults (use
 //! `..Default::default()` or change a field).
 //!
-//! | Step | Module | Takes | Gives |
+//! | Operation | Module | Takes | Gives |
 //! |---|---|---|---|
 //! | [`Reconstruct`] | RECONR | [`Evaluation`] | [`Pointwise`] |
 //! | [`Broaden`] | BROADR | [`Pointwise`] | [`Pointwise`] |
@@ -28,7 +28,7 @@ use crate::tape::{Mode, Tape};
 use super::data::{Evaluation, Groupwise, Pointwise, Processed, Product, Record};
 use super::header::MaterialKind;
 use super::names;
-use super::step::{pipe, Failure, Process, State};
+use super::operation::{pipe, Failure, Process, State};
 
 type Check = std::result::Result<Vec<String>, String>;
 type Valid = std::result::Result<(), String>;
@@ -38,11 +38,7 @@ type Applied<T> = std::result::Result<T, Failure>;
 // Helpers
 
 fn record(describe: String, listing: &[u8], terminal: &[u8]) -> Record {
-    Record {
-        step: describe,
-        listing: String::from_utf8_lossy(listing).into_owned(),
-        terminal: String::from_utf8_lossy(terminal).into_owned(),
-    }
+    Record::new(describe, String::from_utf8_lossy(listing).into_owned(), String::from_utf8_lossy(terminal).into_owned())
 }
 
 /// The two temperatures are the same (relative tolerance 1e-6).
@@ -61,38 +57,38 @@ fn list(xs: &[f64]) -> String {
     v.join(", ")
 }
 
-fn need_neutron(state: &State, step: &str) -> Valid {
+fn need_neutron(state: &State, op: &str) -> Valid {
     match state.material {
         MaterialKind::Neutron => Ok(()),
-        k => Err(format!("{} needs incident neutron data, not {} data", step, k.name())),
+        k => Err(format!("{} needs incident neutron data, not {} data", op, k.name())),
     }
 }
 
-fn need_evaluation(state: &State, step: &str) -> Valid {
+fn need_evaluation(state: &State, op: &str) -> Valid {
     if state.has_evaluation {
         Ok(())
     } else {
         Err(format!(
             "{} needs the evaluation of the pointwise data; use Pointwise::with_evaluation, or start the \
              pipeline with Reconstruct",
-            step
+            op
         ))
     }
 }
 
-fn not_twice(state: &State, step: &str) -> Valid {
-    if state.was_done(step) {
-        Err(format!("{} was already done on this data", step))
+fn not_twice(state: &State, op: &str) -> Valid {
+    if state.was_done(op) {
+        Err(format!("{} was already done on this data", op))
     } else {
         Ok(())
     }
 }
 
 /// All of `ts` are on the data.
-fn on_data(state: &State, ts: &[f64], step: &str) -> Valid {
+fn on_data(state: &State, ts: &[f64], op: &str) -> Valid {
     for &t in ts {
         if !state.temperatures.iter().any(|&s| same_temperature(s, t)) {
-            return Err(format!("{}: the data has no temperature {} K (it has {})", step, t, kelvin(&state.temperatures)));
+            return Err(format!("{}: the data has no temperature {} K (it has {})", op, t, kelvin(&state.temperatures)));
         }
     }
     Ok(())
@@ -142,19 +138,19 @@ fn max_chars(s: &str, n: usize, what: &str) -> Valid {
 }
 
 /// The ENDF tape of the evaluation of `p`, in binary mode.
-fn endf_of(p: &Pointwise, step: &str) -> Applied<Tape> {
+fn endf_of(p: &Pointwise, op: &str) -> Applied<Tape> {
     let e = p
         .evaluation()
-        .ok_or_else(|| Failure::Data(format!("{} needs the evaluation of the pointwise data", step)))?;
+        .ok_or_else(|| Failure::Data(format!("{} needs the evaluation of the pointwise data", op)))?;
     Ok(e.binary_tape()?.clone())
 }
 
-/// The pointwise data that a step made from `from`.
+/// The pointwise data that an operation made from `from`.
 fn next_pointwise(from: &Pointwise, tape: Tape, rec: Record, plots: Vec<(String, Tape)>) -> Applied<Pointwise> {
     Ok(Pointwise { p: Processed::after(&from.p, tape, rec, plots, "pointwise")?, evaluation: from.evaluation.clone() })
 }
 
-/// The multigroup data that a step made from `from`. The GENDF header has
+/// The multigroup data that an operation made from `from`. The GENDF header has
 /// no sublibrary and no isomer: they come from `from`.
 fn next_groupwise(from: &Pointwise, tape: Tape, rec: Record) -> Applied<Groupwise> {
     let mut p = Processed::after(&from.p, tape, rec, Vec::new(), "groupwise")?;
@@ -172,7 +168,7 @@ fn product(what: &'static str, from: &Groupwise, tape: Tape, rec: Record, plots:
     Product { what, tape, history: std::sync::Arc::new(h), plots: std::sync::Arc::new(pl) }
 }
 
-/// The temperatures that a step uses: the ones given, else all on the data.
+/// The temperatures that an operation uses: the ones given, else all on the data.
 fn chosen(given: &Option<Vec<f64>>, data: &[f64]) -> Vec<f64> {
     given.clone().unwrap_or_else(|| data.to_vec())
 }
@@ -328,7 +324,7 @@ impl Broaden {
     }
 }
 
-/// The steps that need the data at its final temperatures: they must come
+/// The operations that need the data at its final temperatures: they must come
 /// after Broaden.
 const AFTER_BROADEN: [&str; 5] = ["Unresolved", "ProbabilityTables", "Heating", "GasProduction", "Thermal"];
 
@@ -1898,14 +1894,14 @@ pipe!(
 
 #[cfg(test)]
 mod tests {
-    //! Unit tests of the settings and order checks of each step, on a
+    //! Unit tests of the settings and order checks of each operation, on a
     //! hand-made state. No module runs.
 
     use super::*;
     use crate::flow::testing::{state, Fake};
 
-    fn refused(step: &impl Process, s: &mut State) -> String {
-        step.check_state(s).unwrap_err()
+    fn refused(op: &impl Process, s: &mut State) -> String {
+        op.check_state(s).unwrap_err()
     }
 
     #[test]
@@ -1928,8 +1924,8 @@ mod tests {
     #[test]
     fn reconstruct_sets_the_temperature_and_warns_on_a_large_tolerance() {
         let mut s = state(&[300.0], &[(3, 1)], &[]);
-        let step = Reconstruct { tolerance: 0.05, temperature: Some(293.6), ..Default::default() };
-        let w = step.check_state(&mut s).unwrap();
+        let op = Reconstruct { tolerance: 0.05, temperature: Some(293.6), ..Default::default() };
+        let w = op.check_state(&mut s).unwrap();
         assert_eq!(w.len(), 1);
         assert!(w[0].contains("large"));
         assert_eq!(s.temperatures, vec![293.6]);
@@ -1961,7 +1957,7 @@ mod tests {
     }
 
     #[test]
-    fn broaden_comes_before_the_steps_that_need_the_temperature() {
+    fn broaden_comes_before_the_operations_that_need_the_temperature() {
         for after in AFTER_BROADEN {
             let mut s = state(&[0.0], &[(3, 1)], &[after]);
             assert!(refused(&Broaden::new([300.0]), &mut s).contains(&format!("before {}", after)));
@@ -1988,7 +1984,7 @@ mod tests {
     }
 
     #[test]
-    fn steps_need_neutron_data_and_the_evaluation() {
+    fn operations_need_neutron_data_and_the_evaluation() {
         let mut s = state(&[0.0], &[(3, 1)], &[]);
         s.material = MaterialKind::Photon;
         assert!(refused(&Heating::default(), &mut s).contains("neutron"));
@@ -1998,7 +1994,7 @@ mod tests {
     }
 
     #[test]
-    fn some_steps_are_done_once() {
+    fn some_operations_are_done_once() {
         let mut s = state(&[300.0], &[(3, 1)], &["Unresolved"]);
         assert!(refused(&Unresolved::default(), &mut s).contains("already done"));
         let mut s = state(&[300.0], &[(3, 1)], &["ProbabilityTables"]);
@@ -2009,13 +2005,13 @@ mod tests {
 
     #[test]
     fn a_temperature_must_be_on_the_data() {
-        let step = Unresolved { temperatures: Some(vec![600.0]), ..Default::default() };
+        let op = Unresolved { temperatures: Some(vec![600.0]), ..Default::default() };
         let mut s = state(&[300.0], &[(3, 1)], &[]);
-        assert!(refused(&step, &mut s).contains("no temperature 600"));
+        assert!(refused(&op, &mut s).contains("no temperature 600"));
     }
 
     #[test]
-    fn steps_add_their_sections() {
+    fn operations_add_their_sections() {
         let mut s = state(&[300.0], &[(3, 1)], &[]);
         Unresolved::default().check_state(&mut s).unwrap();
         ProbabilityTables::default().check_state(&mut s).unwrap();
@@ -2085,9 +2081,9 @@ mod tests {
     #[test]
     fn photon_form_factors_must_be_of_the_same_material() {
         let other = Fake::h2().mat(100, 1000.0).nsub(3).sections(&[(23, 501), (27, 502)]).evaluation();
-        let step = PhotonGroupAverage { form_factors: Some(other), ..PhotonGroupAverage::new("csewg-94") };
+        let op = PhotonGroupAverage { form_factors: Some(other), ..PhotonGroupAverage::new("csewg-94") };
         let mut s = state(&[0.0], &[(23, 501)], &[]);
         s.material = MaterialKind::Photon;
-        assert!(refused(&step, &mut s).contains("MAT 100"));
+        assert!(refused(&op, &mut s).contains("MAT 100"));
     }
 }

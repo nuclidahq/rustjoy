@@ -1,6 +1,6 @@
 //! The native part of the `rustjoy` Python package (`rustjoy._core`).
 //!
-//! * `flow`: the data types, steps and runs of `rustjoy::flow` (the
+//! * `flow`: the data types, operations and runs of `rustjoy::flow` (the
 //!   Python API of `rustjoy`).
 //! * The typed NJOY functions of `rustjoy::api` (the Python module
 //!   `rustjoy.njoy`):
@@ -15,6 +15,7 @@
 
 mod flow;
 mod prepro;
+mod recipe;
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -196,10 +197,10 @@ pub(crate) fn options(threads: Option<usize>) -> PyResult<Options> {
 }
 
 /// A Python `rustjoy.errors.NjoyError` with the fields of `e` (and the
-/// position and the step of a pipeline run).
-pub(crate) fn njoy_error_with(py: Python<'_>, e: deck::NjoyError, step: Option<(usize, String)>) -> PyErr {
-    let text = match &step {
-        Some((p, s)) => format!("step {} ({}): {}", p, s, e),
+/// position and the operation of a pipeline run).
+pub(crate) fn njoy_error_with(py: Python<'_>, e: deck::NjoyError, operation: Option<(usize, String)>) -> PyErr {
+    let text = match &operation {
+        Some((p, s)) => format!("operation {} ({}): {}", p, s, e),
         None => e.to_string(),
     };
     let make = || -> PyResult<PyErr> {
@@ -214,12 +215,12 @@ pub(crate) fn njoy_error_with(py: Python<'_>, e: deck::NjoyError, step: Option<(
             tapes.set_item(name, Tape::new(t.clone()))?;
         }
         v.setattr("tapes", tapes)?;
-        let (position, name) = match step {
+        let (position, name) = match operation {
             Some((p, s)) => (Some(p), Some(s)),
             None => (None, None),
         };
         v.setattr("position", position)?;
-        v.setattr("step", name)?;
+        v.setattr("operation", name)?;
         Ok(PyErr::from_value(v))
     };
     make().unwrap_or_else(|e| e)
@@ -1541,6 +1542,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Tape>()?;
     flow::register(m)?;
     prepro::register(m)?;
+    recipe::register(m)?;
     m.add_function(wrap_pyfunction!(to_binary, m)?)?;
     m.add_function(wrap_pyfunction!(to_text, m)?)?;
     m.add_function(wrap_pyfunction!(select_materials, m)?)?;

@@ -4,7 +4,7 @@ out (the API of rustjoy 0.3).
 Each function returns new tapes and never changes its input tapes. A module
 runs without the GIL, so threads can run modules at the same time. The
 output is byte for byte the same as the rustjoy command (and NJOY2016).
-For new code, use the steps of ``rustjoy`` (``Reconstruct``, ``Broaden``,
+For new code, use the operations of ``rustjoy`` (``Reconstruct``, ``Broaden``,
 ...) in place of these functions.
 """
 

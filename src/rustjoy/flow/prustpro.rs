@@ -1,7 +1,7 @@
-//! PREPRO 2026-1 pipeline steps and functions, fully composable with NJOY steps
+//! PREPRO 2026-1 pipeline operations and functions, fully composable with NJOY operations
 //! via `|`.
 //!
-//! | Step | PREPRO | Takes | Gives |
+//! | Operation | PREPRO | Takes | Gives |
 //! |---|---|---|---|
 //! | [`Endf2c`] | ENDF2C | [`Evaluation`] | [`Evaluation`] |
 //! | [`Linear`] | LINEAR | [`Evaluation`] | [`Pointwise`] |
@@ -16,9 +16,9 @@
 //! | [`Groupie`] | GROUPIE | [`Pointwise`] | [`Product`] |
 //! | [`Virgin`] | VIRGIN | [`Pointwise`] | [`Product`] |
 //!
-//! Because PREPRO steps produce and consume [`Evaluation`], [`Pointwise`], and
+//! Because PREPRO operations produce and consume [`Evaluation`], [`Pointwise`], and
 //! [`Product`] (and preserve the parent [`Evaluation`] on [`Pointwise`]), they
-//! can be freely piped with NJOY steps:
+//! can be freely piped with NJOY operations:
 //!
 //! ```no_run
 //! use rustjoy::flow::*;
@@ -54,18 +54,14 @@ use crate::tape::{Mode, Tape};
 use super::data::{Evaluation, Library, Pointwise, Processed, Product, Record};
 use super::error::{FlowError, Result};
 use super::format;
-use super::step::{pipe, Failure, Process, State};
+use super::operation::{pipe, Failure, Process, State};
 
 type Check = std::result::Result<Vec<String>, String>;
 type Valid = std::result::Result<(), String>;
 type Applied<T> = std::result::Result<T, Failure>;
 
 fn record(describe: String, listing: &[u8], terminal: &[u8]) -> Record {
-    Record {
-        step: describe,
-        listing: String::from_utf8_lossy(listing).into_owned(),
-        terminal: String::from_utf8_lossy(terminal).into_owned(),
-    }
+    Record::new(describe, String::from_utf8_lossy(listing).into_owned(), String::from_utf8_lossy(terminal).into_owned())
 }
 
 fn tolerance_ok(x: f64, what: &str) -> Valid {
@@ -218,7 +214,7 @@ impl Process for Endf2c {
 /// Linearize ENDF/B cross sections to within an allowable tolerance (`LINEAR`).
 ///
 /// Produces [`Pointwise`] data with the input [`Evaluation`] attached, so it
-/// can be followed by [`Recent`], [`Sigma1`], or NJOY steps such as
+/// can be followed by [`Recent`], [`Sigma1`], or NJOY operations such as
 /// [`super::Broaden`], [`super::Heating`], and [`super::GroupAverage`].
 #[derive(Clone, Debug)]
 pub struct Linear {
@@ -232,6 +228,11 @@ pub struct Linear {
     pub keep_evaluated: bool,
     /// Add LINEAR comment lines to MF=1/MT=451 (default `true`).
     pub add_comments: bool,
+    /// Optional `(mat1, mf1, mt1, mat2, mf2, mt2)` selection ranges (empty:
+    /// all the data). The same as `ranges` of [`crate::prepro::LinearOpts`].
+    pub ranges: Vec<(i32, i32, i32, i32, i32, i32)>,
+    /// Select the ranges by ZA instead of MAT (default `false`).
+    pub by_za: bool,
 }
 
 impl Default for Linear {
@@ -242,6 +243,8 @@ impl Default for Linear {
             minimum_cross_section: 1.0e-30,
             keep_evaluated: true,
             add_comments: true,
+            ranges: Vec::new(),
+            by_za: false,
         }
     }
 }
@@ -279,6 +282,8 @@ impl Process for Linear {
             minimum_cross_section: self.minimum_cross_section,
             keep_evaluated: self.keep_evaluated,
             add_comments: self.add_comments,
+            ranges: self.ranges.clone(),
+            by_za: self.by_za,
             ..Default::default()
         };
         let out = prepro::linear(input.tape(), &opts)?;
@@ -308,6 +313,12 @@ pub struct Recent {
     pub make_non_negative: bool,
     /// Calculate/edit mode (`0` = minimum listing, `1` = list resonance parameters; default `0`).
     pub edit_mode: i32,
+    /// Optional `(mat_min, mat_max)` selection ranges (empty: all the data).
+    /// PREPRO RECENT reads `tolerance_table` only when there are ranges. The
+    /// same as `ranges` of [`crate::prepro::RecentOpts`].
+    pub ranges: Vec<(i32, i32)>,
+    /// Select the ranges by ZA instead of MAT (default `false`).
+    pub by_za: bool,
 }
 
 impl Default for Recent {
@@ -319,6 +330,8 @@ impl Default for Recent {
             output_no_background: true,
             make_non_negative: true,
             edit_mode: 0,
+            ranges: Vec::new(),
+            by_za: false,
         }
     }
 }
@@ -359,6 +372,8 @@ impl Process for Recent {
             output_no_background: self.output_no_background,
             make_non_negative: self.make_non_negative,
             edit_mode: self.edit_mode,
+            ranges: self.ranges.clone(),
+            by_za: self.by_za,
             ..Default::default()
         };
         let out = prepro::recent(input.tape(), &opts)?;
@@ -373,7 +388,7 @@ impl Process for Recent {
 /// Doppler broaden tabulated MF=3 cross sections (`SIGMA1`).
 ///
 /// Works after [`Recent`] / [`Linear`] as well as after NJOY's
-/// [`super::Reconstruct`], and can be followed by NJOY steps such as
+/// [`super::Reconstruct`], and can be followed by NJOY operations such as
 /// [`super::Heating`], [`super::GasProduction`], [`super::Thermal`], and
 /// [`super::GroupAverage`].
 #[derive(Clone, Debug)]
@@ -390,6 +405,11 @@ pub struct Sigma1 {
     pub make_non_negative: bool,
     /// Broaden the unresolved resonance region instead of copying it (default `false`).
     pub broaden_unresolved: bool,
+    /// Optional `(mat_min, mat_max)` selection ranges (empty: all the data).
+    /// The same as `ranges` of [`crate::prepro::Sigma1Opts`].
+    pub ranges: Vec<(i32, i32)>,
+    /// Select the ranges by ZA instead of MAT (default `false`).
+    pub by_za: bool,
 }
 
 impl Default for Sigma1 {
@@ -401,6 +421,8 @@ impl Default for Sigma1 {
             minimum_cross_section: 1.0e-30,
             make_non_negative: true,
             broaden_unresolved: false,
+            ranges: Vec::new(),
+            by_za: false,
         }
     }
 }
@@ -449,6 +471,8 @@ impl Process for Sigma1 {
             minimum_cross_section: self.minimum_cross_section,
             make_non_negative: self.make_non_negative,
             broaden_unresolved: self.broaden_unresolved,
+            ranges: self.ranges.clone(),
+            by_za: self.by_za,
             ..Default::default()
         };
         let out = prepro::sigma1(&prepared, &opts)?;
@@ -728,12 +752,26 @@ impl Process for Spectra {
     }
 }
 
+/// `Select(1 range)`, `Select(3 ranges)`, `Merger(all)`: the description of
+/// a MERGER operation with `n` request ranges.
+pub(crate) fn ranges_text(name: &str, n: usize) -> String {
+    match n {
+        0 => format!("{}(all)", name),
+        1 => format!("{}(1 range)", name),
+        n => format!("{}({} ranges)", name, n),
+    }
+}
+
 /// Select MAT/MF/MT (or ZA/MF/MT) section ranges from a [`Pointwise`] tape (`MERGER`).
+///
+/// In a recipe, `Select` also takes an evaluation or a tape of many
+/// materials (see [`recipe::Merger`](super::recipe::Merger)).
 #[derive(Clone, Debug)]
 pub struct Select {
     /// MAT/MF/MT (or ZA/MF/MT) request ranges `(mat1, mf1, mt1, mat2, mf2, mt2)` (1 to 100 ranges).
     pub requests: Vec<(i32, i32, i32, i32, i32, i32)>,
-    /// Output tape label (up to 66 chars; default `""`, which writes `MERGED ENDF TAPE`).
+    /// Output tape label (up to 66 chars; default `MERGED ENDF TAPE`). An
+    /// empty label goes to MERGER as it is.
     pub label: String,
     /// Tape number on the label card (default `1`).
     pub tape_number: i32,
@@ -743,12 +781,8 @@ pub struct Select {
 
 impl Default for Select {
     fn default() -> Self {
-        Select {
-            requests: Vec::new(),
-            label: String::new(),
-            tape_number: 1,
-            by_za: false,
-        }
+        let d = MergerOpts::default();
+        Select { requests: Vec::new(), label: d.label, tape_number: d.tape_number, by_za: d.by_za }
     }
 }
 
@@ -766,7 +800,7 @@ impl Process for Select {
         "Select"
     }
     fn describe(&self) -> String {
-        format!("Select({} ranges)", self.requests.len())
+        ranges_text("Select", self.requests.len())
     }
     fn validate(&self) -> Valid {
         if self.requests.is_empty() {
@@ -804,7 +838,7 @@ impl Process for Select {
             by_za: self.by_za,
             requests: self.requests.clone(),
         };
-        let out = prepro::merger(&[input.tape()], &with_default_label(&opts))?;
+        let out = prepro::merger(&[input.tape()], &opts)?;
         let rec = record(self.describe(), &out.listing, &out.terminal);
         next_pointwise(input, out.tape, rec)
     }
@@ -1076,11 +1110,7 @@ pub fn prepro_merge_with(
 /// Merge one or more [`Pointwise`], [`Evaluation`], or [`Tape`] inputs into a [`Library`] (`MERGER`).
 pub fn prepro_merge_library(inputs: &[MergeInput<'_>], opts: &MergerOpts) -> Result<Library> {
     let tapes: Vec<&Tape> = inputs.iter().map(|i| i.tape()).collect();
-    let out = prepro::merger(&tapes, &with_default_label(opts)).map_err(|e| FlowError::Prepro {
-        position: 1,
-        step: "Merger".into(),
-        error: Box::new(e),
-    })?;
+    let out = prepro::merger(&tapes, &with_default_label(opts)).map_err(|e| FlowError::prepro(1, "Merger", e))?;
     Library::from_tape(out.tape)
 }
 
@@ -1088,7 +1118,7 @@ pub fn prepro_merge_library(inputs: &[MergeInput<'_>], opts: &MergerOpts) -> Res
 /// single-material [`Pointwise`] (`MERGER`).
 ///
 /// Preserves the combined `history` and `plots` of all [`Pointwise`] inputs (in
-/// order, deduplicating shared step records) and appends the `Merger` record.
+/// order, deduplicating shared operation records) and appends the `Merger` record.
 /// Carries over the first [`Evaluation`] whose MAT matches the merged material
 /// (checking `Pointwise::evaluation()` first, then direct `Evaluation` inputs),
 /// or `None` if no matching evaluation is present.
@@ -1096,11 +1126,7 @@ pub fn prepro_merge_library(inputs: &[MergeInput<'_>], opts: &MergerOpts) -> Res
 /// Returns [`FlowError::Data`] if the merged tape does not contain exactly one material.
 pub fn prepro_merge_pointwise(inputs: &[MergeInput<'_>], opts: &MergerOpts) -> Result<Pointwise> {
     let tapes: Vec<&Tape> = inputs.iter().map(|i| i.tape()).collect();
-    let out = prepro::merger(&tapes, &with_default_label(opts)).map_err(|e| FlowError::Prepro {
-        position: 1,
-        step: "Merger".into(),
-        error: Box::new(e),
-    })?;
+    let out = prepro::merger(&tapes, &with_default_label(opts)).map_err(|e| FlowError::prepro(1, "Merger", e))?;
 
     let mut history: Vec<Arc<Record>> = Vec::new();
     let mut plots: Vec<(String, Tape)> = Vec::new();
@@ -1175,10 +1201,7 @@ impl Default for PreproMix {
 /// `parts` is a slice of `(data, mt, density)` tuples (up to 10 components).
 pub fn prepro_mix(parts: &[(&Pointwise, i32, f64)], settings: &PreproMix) -> Result<Pointwise> {
     if parts.is_empty() || parts.len() > 10 {
-        return Err(FlowError::Setting {
-            step: "Mixer".into(),
-            message: "prepro_mix requires between 1 and 10 parts".into(),
-        });
+        return Err(FlowError::setting("Mixer", "prepro_mix requires between 1 and 10 parts"));
     }
     // Combine the tapes into one multi-material tape if more than one distinct tape is passed.
     let combined: Tape = if parts.len() == 1 {
@@ -1197,11 +1220,7 @@ pub fn prepro_mix(parts: &[(&Pointwise, i32, f64)], settings: &PreproMix) -> Res
             tapes[0].clone()
         } else {
             prepro::merger(&tapes, &MergerOpts::default())
-                .map_err(|e| FlowError::Prepro {
-                    position: 1,
-                    step: "Mixer".into(),
-                    error: Box::new(e),
-                })?
+                .map_err(|e| FlowError::prepro(1, "Mixer", e))?
                 .tape
         }
     };
@@ -1218,11 +1237,7 @@ pub fn prepro_mix(parts: &[(&Pointwise, i32, f64)], settings: &PreproMix) -> Res
         by_atoms: settings.by_atoms,
         components,
     };
-    let out = prepro::mixer(&combined, &opts).map_err(|e| FlowError::Prepro {
-        position: 1,
-        step: "Mixer".into(),
-        error: Box::new(e),
-    })?;
+    let out = prepro::mixer(&combined, &opts).map_err(|e| FlowError::prepro(1, "Mixer", e))?;
     let rec = record("Mixer".into(), &out.listing, &out.terminal);
     Ok(Pointwise {
         p: Processed::first(out.tape, rec, Vec::new(), "pointwise")?,
@@ -1257,11 +1272,7 @@ impl SixpakResult {
         if !has_mat {
             return Ok(None);
         }
-        let out = prepro::linear(mf9, opts).map_err(|e| FlowError::Prepro {
-            position: 1,
-            step: "Linear(MF9)".into(),
-            error: Box::new(e),
-        })?;
+        let out = prepro::linear(mf9, opts).map_err(|e| FlowError::prepro(1, "Linear(MF9)", e))?;
         Ok(Some(out.tape))
     }
 }
@@ -1274,11 +1285,7 @@ pub fn sixpak(data: &Pointwise) -> Result<SixpakResult> {
 /// Translate MF=6 double-differential data with optional `(mat_min, mt_min, mat_max, mt_max)` ranges (`SIXPAK`).
 pub fn sixpak_with(data: &Pointwise, ranges: &[(i32, i32, i32, i32)]) -> Result<SixpakResult> {
     let opts = SixpakOpts { ranges: ranges.to_vec() };
-    let out = prepro::sixpak(data.tape(), &opts).map_err(|e| FlowError::Prepro {
-        position: 1,
-        step: "Sixpak".into(),
-        error: Box::new(e),
-    })?;
+    let out = prepro::sixpak(data.tape(), &opts).map_err(|e| FlowError::prepro(1, "Sixpak", e))?;
     let rec = record("Sixpak".into(), &out.listing, &out.terminal);
     Ok(SixpakResult {
         mf3: out.mf3,

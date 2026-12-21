@@ -1,9 +1,9 @@
-# Steps
+# Operations
 
-A step is one NJOY module with its settings. All settings are keyword
+An operation is one NJOY module with its settings. All settings are keyword
 arguments with default values. The units are eV, K and barns.
 
-| Step | NJOY | Input | Output | What it does |
+| Operation | NJOY | Input | Output | What it does |
 | --- | --- | --- | --- | --- |
 | {class}`~rustjoy.Reconstruct` | RECONR | Evaluation | Pointwise | Pointwise cross sections from the resonance parameters, at 0 K |
 | {class}`~rustjoy.Broaden` | BROADR | Pointwise | Pointwise | Doppler broadening to one or more temperatures |
@@ -17,19 +17,19 @@ arguments with default values. The units are eV, K and barns.
 | {class}`~rustjoy.DtfTables` | DTFR | Groupwise | Product | DTF transport tables |
 | {class}`~rustjoy.PowrLibrary` | POWR | Groupwise | Product | EPRI-CELL and EPRI-CPM libraries |
 
-## Make and change a step
+## Make and change an operation
 
 ```python
-from rustjoy import Broaden
+from rustjoy.operations import Broaden
 
 b = Broaden(temperatures=[293.6, 600.0], tolerance=0.002)
 b.describe()                       # 'Broaden(293.6, 600 K)'
 b2 = b.replace(temperatures=[900.0])
 ```
 
-A step is frozen: you cannot change it, but `replace` gives a changed
+An operation is frozen: you cannot change it, but `replace` gives a changed
 copy. A bad value raises {class}`~rustjoy.SettingError` when you make the
-step.
+operation.
 
 ## Names in place of numbers
 
@@ -42,14 +42,16 @@ The settings take names where NJOY takes numbers:
 * **Partial kermas**: `Heating(kerma=["damage", "elastic"])`. `"mt-450"`
   or `450` gives another MT number.
 * **Listing levels**: `Heating(listing="checks")`; `detailed_listing=True`
-  for the other steps.
+  for the other operations.
 
 ## Examples
 
 The NIS deck (Sn-119 at 293.6 K):
 
 ```python
-from rustjoy import Evaluation, Reconstruct, Broaden, Unresolved, Heating, GasProduction
+from rustjoy import Evaluation
+from rustjoy.operations import (Reconstruct, Broaden, Unresolved, Heating,
+                                GasProduction)
 
 sn119 = Evaluation.from_file("n-050_Sn_119-ENDF8.0.endf")
 heating = Heating(
@@ -69,7 +71,7 @@ pendf = zr | Reconstruct() | Broaden(temperatures=[296.0]) | Thermal(law=law, re
 A 30-group library and DTF tables:
 
 ```python
-from rustjoy import GroupAverage, DtfTables
+from rustjoy.operations import GroupAverage, DtfTables
 
 tables = pendf | GroupAverage(groups="lanl-30") | DtfTables.claw(tables=5, groups=30)
 tables.to_file("h2.dtf")
@@ -78,7 +80,7 @@ tables.to_file("h2.dtf")
 A POWR fast library:
 
 ```python
-from rustjoy import PowrLibrary
+from rustjoy.operations import PowrLibrary
 
 lib = pendf | GroupAverage(groups="gam-i-68", legendre_order=1) | PowrLibrary.fast()
 ```
@@ -87,11 +89,12 @@ Photon data needs the form factors (MF27). Older libraries keep them on
 another tape:
 
 ```python
-from rustjoy import Library, PhotonGroupAverage
+from rustjoy import Library
+from rustjoy.operations import PhotonGroupAverage
 
 photons = Library.from_file("tape30")
 form_factors = Library.from_file("tape32")
 g = photons["H"] | Reconstruct() | PhotonGroupAverage(groups="lanl-12", form_factors=form_factors["H"])
 ```
 
-The settings of each step are in {doc}`../reference/python`.
+The settings of each operation are in {doc}`../reference/python`.

@@ -1,5 +1,5 @@
-"""Unit tests of the settings of the steps: they are checked when a step
-is made, the Python defaults are the Rust defaults, and steps do not
+"""Unit tests of the settings of the operations: they are checked when an operation
+is made, the Python defaults are the Rust defaults, and operations do not
 change. No data and no NJOY module."""
 
 from __future__ import annotations
@@ -22,20 +22,20 @@ from rustjoy import (
     Thermal,
     Unresolved,
     _core,
-    steps,
+    operations,
 )
 
 
-STEP_CLASSES = [
-    steps.Reconstruct,
-    steps.Unresolved,
-    steps.ProbabilityTables,
-    steps.Heating,
-    steps.GasProduction,
-    steps.Thermal,
-    steps.FluxCalculator,
-    steps.FastLibrary,
-    steps.ThermalLibrary,
+OPERATION_CLASSES = [
+    operations.Reconstruct,
+    operations.Unresolved,
+    operations.ProbabilityTables,
+    operations.Heating,
+    operations.GasProduction,
+    operations.Thermal,
+    operations.FluxCalculator,
+    operations.FastLibrary,
+    operations.ThermalLibrary,
 ]
 
 
@@ -48,8 +48,8 @@ def lists(v: object) -> object:
     return v
 
 
-@pytest.mark.parametrize("cls", STEP_CLASSES + [steps.Broaden, steps.GroupAverage, steps.PhotonGroupAverage,
-                                                steps.DtfTables, steps.PowrLibrary, rj.Mix, rj.Resxs,
+@pytest.mark.parametrize("cls", OPERATION_CLASSES + [operations.Broaden, operations.GroupAverage, operations.PhotonGroupAverage,
+                                                operations.DtfTables, operations.PowrLibrary, rj.Mix, rj.Resxs,
                                                 rj.ScatteringLaw, rj.ScatteringTemperature])
 def test_python_defaults_are_the_rust_defaults(cls: type) -> None:
     rust = _core.default_settings(cls.__name__)
@@ -61,7 +61,7 @@ def test_python_defaults_are_the_rust_defaults(cls: type) -> None:
     assert lists(py) == lists(rust), cls.__name__
 
 
-def test_steps_are_frozen_and_keyword_only() -> None:
+def test_operations_are_frozen_and_keyword_only() -> None:
     s = Broaden(temperatures=[296.0])
     with pytest.raises(dataclasses.FrozenInstanceError):
         s.tolerance = 0.1  # type: ignore[misc]
@@ -120,7 +120,7 @@ SETTING_CASES = [
 
 
 @pytest.mark.parametrize("make,want", SETTING_CASES)
-def test_settings_are_checked_when_the_step_is_made(make, want: str) -> None:  # type: ignore[no-untyped-def]
+def test_settings_are_checked_when_the_operation_is_made(make, want: str) -> None:  # type: ignore[no-untyped-def]
     with pytest.raises(SettingError, match=want) as info:
         make()
     assert isinstance(info.value, ValueError)
@@ -136,6 +136,6 @@ def test_unknown_and_wrong_settings() -> None:
     with pytest.raises(TypeError, match="unknown setting"):
         _core.check_settings("Broaden", {"temperatures": [296.0], "temp": 1})
     with pytest.raises(SettingError):
-        _core.check_settings("NoSuchStep", {})
+        _core.check_settings("NoSuchOperation", {})
     with pytest.raises(TypeError):
         Broaden(temperatures="hot")  # type: ignore[arg-type]

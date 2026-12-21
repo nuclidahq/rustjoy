@@ -1,8 +1,8 @@
 """Shared tools of the example tests in this folder.
 
 Each file test_NAME.py in this folder does the work of the NJOY input deck
-examples/NAME/input with the steps of ``rustjoy`` (``Evaluation |
-Reconstruct() | ...``). The modules that do not have a step yet (ERRORR,
+examples/NAME/input with the operations of ``rustjoy`` (``Evaluation |
+Reconstruct() | ...``). The modules that do not have an operation yet (ERRORR,
 COVR, PLOTR, VIEWR, ACER) run with the functions of ``rustjoy.njoy`` on
 ``data.tape``. Then each file that the deck writes is compared with the
 checksum of the NJOY2016 file in examples/NAME/reference.txt: the text ENDF
@@ -10,7 +10,7 @@ tapes byte for byte, and the binary tapes with the bytes that NJOY2016 fills
 from uninitialised memory masked (as tests/examples.rs does).
 
 The reference files are from Linux x86-64, so the comparison runs there
-only. On other platforms the steps still run.
+only. On other platforms the operations still run.
 """
 
 from __future__ import annotations
@@ -153,8 +153,8 @@ def direct_text(data: Union[Pointwise, Groupwise], run: Callable[[Mode], njoy.Ta
     """The text tape of a module that writes text itself.
 
     When RECONR or MIXR write text, NJOY numbers the lines on from section
-    to section; the steps (and MODER) start the numbers again in each
-    section. The data is the same. So: the steps give the same binary tape
+    to section; the operations (and MODER) start the numbers again in each
+    section. The data is the same. So: the operations give the same binary tape
     as the NJOY function (``run("binary")``), and the text that the
     function writes is compared with NJOY2016.
     """

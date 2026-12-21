@@ -40,15 +40,15 @@ class _Processed(_Material):
         """In K."""
     @property
     def log(self) -> str:
-        """The listings of the steps that made the data."""
+        """The listings of the operations that made the data."""
     @property
     def terminal(self) -> str: ...
     @property
     def history(self) -> list[Record]:
-        """The steps that made the data, the first first."""
+        """The operations that made the data, the first first."""
     @property
     def plots(self) -> list[tuple[str, Tape]]:
-        """The plot tapes of the steps, in order: (name, tape), for example
+        """The plot tapes of the operations, in order: (name, tape), for example
         ("heating", tape)."""
     def plot(self, name: str) -> Optional[Tape]:
         """The last plot tape with this name (None if there is none)."""
@@ -153,11 +153,14 @@ class Product:
 
 @final
 class Record:
-    """One step that made the data."""
+    """One operation that made the data."""
 
     @property
+    def operation(self) -> str:
+        """The operation, for example "Broaden(293.6 K)"."""
+    @property
     def step(self) -> str:
-        """The step, for example "Broaden(293.6 K)"."""
+        """Deprecated: the old name of ``operation`` (gives a ``DeprecationWarning``)."""
     @property
     def listing(self) -> str: ...
     @property
@@ -165,29 +168,42 @@ class Record:
 
 Data = Union[Evaluation, Library, Pointwise, Groupwise, Product]
 
+EventData = Union[Data, Tape, tuple[Any, ...]]
+"""What a hook can get as the input or the output: a data object, or in a
+recipe also a ``Tape`` (the output of a ``Merger`` of many materials) or a
+tuple (the output of a fork)."""
+
 @final
-class StepEvent:
-    """What a hook gets: a step starts or ends, or a check gives a warning."""
+class OperationEvent:
+    """What a hook gets: an operation starts or ends, or a check gives a warning."""
 
     @property
     def position(self) -> int:
-        """The position of the step (1 is the first)."""
+        """The position of the operation (1 is the first)."""
     @property
     def total(self) -> int: ...
     @property
-    def step(self) -> str: ...
+    def operation(self) -> str:
+        """The operation, for example "Broaden(293.6 K)"."""
+    @property
+    def step(self) -> str:
+        """Deprecated: the old name of ``operation`` (gives a ``DeprecationWarning``)."""
     @property
     def name(self) -> str:
-        """The step class, for example "Broaden"."""
+        """The operation class, for example "Broaden"."""
+    @property
+    def path(self) -> str:
+        """Where the operation is in a recipe, for example "branch 2 / Heating #2"
+        (the operation name in a plain pipeline)."""
     @property
     def phase(self) -> Literal["start", "end", "warning"]: ...
     @property
     def warning(self) -> Optional[str]: ...
     @property
-    def input(self) -> Optional[Data]: ...
+    def input(self) -> Optional[EventData]: ...
     @property
-    def output(self) -> Optional[Data]:
-        """The output of the step (only at "end")."""
+    def output(self) -> Optional[EventData]:
+        """The output of the operation (only at "end")."""
     @property
     def seconds(self) -> Optional[float]: ...
     @property
@@ -195,15 +211,26 @@ class StepEvent:
 
 def default_settings(name: str) -> dict[str, Any]: ...
 def check_settings(name: str, settings: dict[str, Any]) -> str: ...
-def check_steps(steps: Sequence[tuple[str, dict[str, Any]]], data: Any) -> list[tuple[int, str]]: ...
-def run_steps(
-    steps: Sequence[tuple[str, dict[str, Any]]],
+def check_operations(operations: Sequence[tuple[str, dict[str, Any]]], data: Any) -> list[tuple[int, str]]: ...
+def run_operations(
+    operations: Sequence[tuple[str, dict[str, Any]]],
     data: Any,
     *,
     hooks: Sequence[Any] = ...,
     threads: Optional[int] = None,
     keep: bool = False,
 ) -> tuple[Any, list[Any]]: ...
+def recipe_check(spec: Any, data: Any = None) -> tuple[str, list[tuple[int, str, str]]]:
+    """Check a recipe: (the output shape, the warnings as (position, path, text))."""
+def recipe_paths(spec: Any) -> list[str]: ...
+def recipe_describe(spec: Any) -> str: ...
+def run_recipe(
+    spec: Any,
+    data: Any,
+    *,
+    hooks: Sequence[Any] = ...,
+    threads: Optional[int] = None,
+) -> Any: ...
 def mix(parts: Sequence[tuple[Pointwise, float]], settings: dict[str, Any], *, threads: Optional[int] = None) -> Pointwise: ...
 def resxs(parts: Sequence[tuple[str, Pointwise]], settings: dict[str, Any], *, threads: Optional[int] = None) -> Product: ...
 def scattering_law(settings: dict[str, Any], *, threads: Optional[int] = None) -> Evaluation: ...

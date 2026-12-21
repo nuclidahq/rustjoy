@@ -1,0 +1,89 @@
+# Changelog
+
+## Unreleased
+
+### Added
+
+* **Recipes**: the NJOY operations and the PREPRO operations in one pipeline, with
+  branches and joins. See `docs/guide/recipes.md`.
+  * `from rustjoy.operations import *` gives all the operations: NJOY, PREPRO and the
+    recipe operations.
+  * `a & b` makes a fork; its output is a tuple (`a & b & c` is a 3-tuple).
+  * `Keep()` gives its input on (a reference, not a copy).
+  * `Merger(requests, label, tape_number, by_za)` joins a tuple of tapes
+    (PREPRO MERGER); it skips `None` items.
+  * `Select(requests)` (the PREPRO operation `rustjoy.prustpro.Select`) also
+    works in a recipe, where it also takes an `Evaluation` or a `Tape` of
+    many materials. `Select` came after 0.6.0; this release changes it:
+    its default label and tape number are now those of MERGER
+    (`MERGED ENDF TAPE`, 1), and `label=""` goes to MERGER as it is.
+    `requests` can be given without its name: `Select(requests)`.
+  * `Sixpak(ranges, ...)` is SIXPAK, then LINEAR of its MF=9 data
+    (tolerance 0.01). It gives `None` when there is no MF=6 data.
+  * `Operation(function, name=...)` makes a Python function an operation.
+  * `Pipeline.describe()`, `Pipeline.paths` and
+    `Pipeline.replace(target, new)`; a fork has `paths` and
+    `replace(target, new)` too.
+  * `Tap(function)` also works after a fork: the function gets the tuple.
+  * The hooks get the operations in the branches. `OperationEvent.path` tells where an
+    operation is, for example `branch 2 / Heating #2` (with `fork k / ` first when a
+    chain has more than one fork). The errors give the path
+    too.
+  * The branches run at the same time in Rust threads, with the GIL
+    released (`threads` of 2 or more). `threads=1` runs them one after the
+    other, with a lower peak memory.
+  * Rust: the module `rustjoy::flow::recipe` (`Recipe`, `RecipeRunner`,
+    `Node`, `Value`).
+* `ranges` and `by_za` for the `Linear`, `Recent` and `Sigma1` operations, with
+  the same meaning as in the functions. `ranges=ALL` selects all the
+  materials (PREPRO RECENT uses `tolerance_table` only with ranges).
+* Docs: `docs/guide/decks.md` shows five NJOY decks of `examples/` next to
+  the same work in Python. A test (`python/tests/examples/test_docs_decks.py`)
+  runs the code on the page and compares the files with the NJOY2016
+  checksums.
+
+### Changed
+
+* "Steps" are now "operations", in Python and in Rust. Import the
+  operations from `rustjoy.operations`. The error messages now start with
+  `operation N (...)` (was `step N (...)`). A Python function operation now
+  describes itself as `Operation(name)` (was `Step(name)`), in
+  `describe()`, `paths`, the hooks and `record.operation`.
+* Rust: `FlowError`, `Record` and `OperationEvent` have the new field
+  `operation`. A pattern that gives all the fields of a variant (with no
+  `..`) or a `Record { ... }` literal must change: use `..`,
+  `Record::new` and the new constructors `FlowError::setting`,
+  `FlowError::pipeline`, `FlowError::njoy`, `FlowError::prepro` and
+  `FlowError::hook`.
+* Rust: `flow::Linear`, `flow::Recent` and `flow::Sigma1` have the new
+  public fields `ranges` and `by_za`. Code that gives all the fields of
+  these structs (with no `..Default::default()`) must add them.
+* Operations read the header of a tape faster: the numbers of a record are read
+  only for MF1/MT451. This makes each operation after a PREPRO module about
+  0.02 s faster on a 4 MB tape.
+
+### Deprecated
+
+* The old names with "step" still work, but they are deprecated. In Python
+  they give a `DeprecationWarning`.
+
+  | 0.6.0 name | New name |
+  | --- | --- |
+  | `rustjoy.steps` | `rustjoy.operations` |
+  | `Step` | `Operation` |
+  | `StepEvent` | `OperationEvent` |
+  | `event.step`, `record.step`, `error.step` | `.operation` |
+  | `Pipeline.steps`, `Pipeline(steps=...)` | `Pipeline.operations`, `Pipeline(operations=...)` |
+  | Rust: `flow::step`, `flow::steps` | `flow::operation`, `flow::operations` |
+  | Rust: `Step`, `DynStep`, `StepEvent` | `Operation`, `DynOperation`, `OperationEvent` |
+  | Rust: `Operation::steps`, `Pipeline::steps`, `Runner::run_steps` | `operations`, `operations`, `run_operations` |
+  | Rust: the `step` fields of `FlowError`, `Record` and `OperationEvent` | `operation` |
+
+  Rust gives a warning for the old fields, methods and `StepEvent`. It
+  cannot give one for an old trait or module name (`Step`, `DynStep`,
+  `flow::step`, `flow::steps`): these are deprecated in the docs only.
+
+### Not changed
+
+* The functions of `rustjoy.prustpro` and `rustjoy.njoy` of 0.6.0, and the
+  plain pipelines made of 0.6.0 operations, give the same bytes as in 0.6.0.

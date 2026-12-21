@@ -1,4 +1,4 @@
-"""Unit tests for rustjoy.prustpro steps, tape functions, and mixed PREPRO + NJOY pipelines."""
+"""Unit tests for rustjoy.prustpro operations, tape functions, and mixed PREPRO + NJOY pipelines."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ def test_prustpro_namespace_is_separate_from_njoy() -> None:
         assert hasattr(pp, name), f"{name} missing from rustjoy.prustpro"
 
 
-def test_prepro_and_njoy_steps_join_with_pipe() -> None:
+def test_prepro_and_njoy_operations_join_with_pipe() -> None:
     p1 = pp.Endf2c() | pp.Linear() | pp.Recent() | pp.Sigma1(temperature=293.6) | pp.Fixup() | pp.Dictin()
     assert p1.input_kind == "Evaluation"
     assert p1.output_kind == "Pointwise"
@@ -136,7 +136,7 @@ def test_recent_honors_tolerance_and_tolerance_table() -> None:
     assert tabled.to_bytes() != coarse.to_bytes()
 
 
-def test_select_step_and_pointwise_merge() -> None:
+def test_select_operation_and_pointwise_merge() -> None:
     h2 = rj.Evaluation.from_file(EXAMPLES / "h2-reconr" / "tape20")
     b10 = rj.Evaluation.from_file(EXAMPLES / "b10-gaspr" / "tape20")
 
@@ -187,21 +187,21 @@ def test_select_step_and_pointwise_merge() -> None:
     merged_pw_tape = pp.merge_pointwise([sigma1, ref])
     assert isinstance(merged_pw_tape, rj.Pointwise)
     assert merged_pw_tape.evaluation is not None
-    step_names = [r.step for r in merged_pw_tape.history]
-    assert any(s.startswith("Linear") for s in step_names)
-    assert any(s.startswith("Recent") for s in step_names)
-    assert any(s.startswith("Sigma1") for s in step_names)
-    assert step_names[-1] == "Merger"
+    operation_names = [r.operation for r in merged_pw_tape.history]
+    assert any(s.startswith("Linear") for s in operation_names)
+    assert any(s.startswith("Recent") for s in operation_names)
+    assert any(s.startswith("Sigma1") for s in operation_names)
+    assert operation_names[-1] == "Merger"
 
     activated = merged_pw_tape | pp.Activate()
     assert isinstance(activated, rj.Pointwise)
 
     merged_both = pp.merge_pointwise([activated, njoy_filtered])
     assert isinstance(merged_both, rj.Pointwise)
-    both_steps = [r.step for r in merged_both.history]
-    assert any(s.startswith("Activate") for s in both_steps)
-    assert any(s.startswith("Select") for s in both_steps)
-    assert both_steps[-1] == "Merger"
+    both_operations = [r.operation for r in merged_both.history]
+    assert any(s.startswith("Activate") for s in both_operations)
+    assert any(s.startswith("Select") for s in both_operations)
+    assert both_operations[-1] == "Merger"
 
     final = (
         merged_both

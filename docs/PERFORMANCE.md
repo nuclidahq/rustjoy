@@ -258,3 +258,75 @@ to operations that must stay as they are:
 * LEAPR `trans` (test 80): 40% of the time is libm `exp`, and most of the
   rest is one division for each point. A faster `exp` would change bits.
 
+
+## Recipes against the NIS pipeline of 0.6.0
+
+The NIS processing of one evaluation, as one recipe
+([recipes guide](guide/recipes.md)), against the same processing with the functions of 0.6.0: the PREPRO
+functions one by one on the main thread, with the NJOY pipeline in a
+parallel Python thread (`threads=1`), then the MERGER calls, the MT5 operation
+and the PREPRO group operations. The outputs are byte for byte the same.
+
+One Linux machine with 4 virtual CPUs. Wall-clock seconds, the best of 5
+runs (3 for U-238 and 1 for U-235) in one process. Peak RSS is the peak of
+the process over these runs.
+
+| Evaluation | 0.6.0 | Recipe, `threads=2` | Recipe, `threads=4` | Recipe, `threads=1` |
+| --- | ---: | ---: | ---: | ---: |
+| Ar-37 TENDL-2023 | 1.08 s, 171 MB | 1.08 s, 145 MB | 1.15 s, 202 MB | 1.55 s, 104 MB |
+| Ni-63 ENDF/B-VIII.0 | 0.39 s, 128 MB | 0.37 s, 121 MB | 0.42 s, 190 MB | 0.50 s, 90 MB |
+| Fe-56 TENDL-2019 | 3.12 s, 271 MB | 3.14 s, 236 MB | 2.79 s, 244 MB | 4.26 s, 166 MB |
+| U-238 JENDL-3.3 | 18.56 s, 558 MB | 17.48 s, 478 MB | 18.14 s, 605 MB | 24.10 s, 328 MB |
+| U-235 ENDF/B-VIII.0 (37 MB) | 36.1 s, 1133 MB | 34.5 s, 993 MB | | 57.1 s, 819 MB |
+
+* `threads=2` is the same work as the 0.6.0 pipeline: two branches, one
+  thread for each. It is as fast, and its peak memory is lower, because the
+  recipe reads the evaluation one time for the two branches and frees each
+  tape when no later operation needs it.
+* With `threads=4`, each branch gets two threads for its modules. The
+  modules then use more memory. The 0.6.0 pipeline with two NJOY threads
+  gives 17.9 s and 593 MB on U-238.
+* `threads=1` runs the branches one after the other: slower, with the
+  lowest peak memory.
+
+**One CPU for each evaluation.** When many evaluations run in parallel,
+one process for each CPU, the NJOY thread of the 0.6.0 pipeline gets no free
+CPU. The table below shows each process fixed to one CPU (`taskset -c 1`).
+"0.6.0, sequential" is the 0.6.0 pipeline with the NJOY operation on the main thread.
+Best of 5 runs (3 for U-238, 1 for U-235); the outputs are byte for byte the
+same.
+
+| Evaluation | 0.6.0, sequential | 0.6.0, NJOY thread | Recipe, `threads=1` |
+| --- | ---: | ---: | ---: |
+| Ar-37 TENDL-2023 | 1.66 s, 135 MB | 1.67 s, 154 MB | 1.61 s, 102 MB |
+| Ni-63 ENDF/B-VIII.0 | 0.55 s, 97 MB | 0.56 s, 126 MB | 0.53 s, 85 MB |
+| Fe-56 TENDL-2019 | 4.30 s, 219 MB | 4.35 s, 264 MB | 4.13 s, 172 MB |
+| U-238 JENDL-3.3 | 23.37 s, 492 MB | 23.56 s, 550 MB | 23.65 s, 320 MB |
+| U-235 ENDF/B-VIII.0 (37 MB) | 70.45 s, 1063 MB | | 69.10 s, 809 MB |
+
+On one CPU, the recipe is as fast as the 0.6.0 pipeline (from 4% faster to
+1% slower) and its peak memory is 12–35% lower.
+
+**Many evaluations in one process.** 25 small evaluations of the NJOY2016
+test resources, 4 times, in one process. RSS after each round, in MB:
+
+| | Round 1 | 2 | 3 | 4 | Peak | Time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.6.0 | 184 | 229 | 251 | 251 | 422 MB | 169 s |
+| Recipe, `threads=2` | 152 | 158 | 161 | 155 | 265 MB | 172 s |
+| Recipe, `threads=1` | 95 | 95 | 95 | 95 | 196 MB | 248 s |
+
+The memory does not increase from one run to the next. A first version of
+the recipes started a new thread for each branch of each run; with the
+glibc allocator, each new thread can get its own memory arena, which keeps
+freed memory. The RSS then increased over the runs (133 MB to 274 MB in 6
+rounds of 3 evaluations). Now the last branch runs on the thread that calls
+`run`, and the RSS is flat.
+
+Two changes made the recipes as fast as the functions:
+
+* An operation reads the header of its output tape (the MAT, the temperatures).
+  It read the six numbers of each record, but it needs them only for
+  MF1/MT451. Now it reads them only there: a `Select` of a 77 000-record
+  tape takes 0.032 s, not 0.057 s (the MERGER itself takes 0.027 s).
+* See above: the last branch of a fork runs on the calling thread.
