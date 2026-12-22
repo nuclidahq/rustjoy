@@ -96,6 +96,9 @@ See {doc}`../guide/recipes`.
 .. autoclass:: rustjoy.OperationEvent
    :members:
 
+.. autoclass:: rustjoy.CancelToken
+   :members:
+
 .. automodule:: rustjoy.hooks
    :members: progress, log, write_each
 ```

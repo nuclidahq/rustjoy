@@ -204,6 +204,11 @@ impl Evaluation {
         &self.0.block.sections
     }
 
+    /// True if the evaluation has the section (`mf`, `mt`).
+    pub fn has_section(&self, mf: i32, mt: i32) -> bool {
+        self.0.block.has(mf, mt)
+    }
+
     /// True if the two evaluations are the same object.
     pub fn ptr_eq(&self, other: &Evaluation) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
@@ -424,6 +429,11 @@ impl Processed {
     fn temperatures(&self) -> Vec<f64> {
         self.blocks.iter().map(|b| b.temperature).collect()
     }
+
+    fn sections(&self) -> Vec<(i32, i32)> {
+        let mut seen = std::collections::HashSet::new();
+        self.blocks.iter().flat_map(|b| &b.sections).copied().filter(|s| seen.insert(*s)).collect()
+    }
 }
 
 macro_rules! processed_methods {
@@ -456,6 +466,19 @@ macro_rules! processed_methods {
         /// The material blocks of the tape (one for each temperature).
         pub fn blocks(&self) -> &[Block] {
             &self.p.blocks
+        }
+
+        /// The sections (MF, MT) of the tape, in order. A section that is
+        /// there at more than one temperature is given once.
+        pub fn sections(&self) -> Vec<(i32, i32)> {
+            self.p.sections()
+        }
+
+        /// True if the tape has the section (`mf`, `mt`), at one or more
+        /// temperatures. It is known from when the data was made, so the
+        /// tape is not read again.
+        pub fn has_section(&self, mf: i32, mt: i32) -> bool {
+            self.p.blocks.iter().any(|b| b.has(mf, mt))
         }
 
         /// What each operation that made this data did, in order.
@@ -672,6 +695,16 @@ impl AnyData {
         self.history().last().map_or("", |r| r.listing.as_str())
     }
 
+    /// The listing of the operation that made this data from `input`: empty
+    /// if the operation gave its input on and ran no module.
+    pub fn listing_after(&self, input: &AnyData) -> &str {
+        let same = |a: &Arc<Record>| input.history().last().is_some_and(|b| Arc::ptr_eq(a, b));
+        match self.history().last() {
+            Some(r) if !same(r) => &r.listing,
+            _ => "",
+        }
+    }
+
     /// The bytes in the format `format` (default `endf`; a product is
     /// always in its own format).
     pub fn to_bytes(&self, format: Option<&str>) -> Result<Vec<u8>> {
@@ -792,6 +825,15 @@ mod tests {
         assert_eq!(p.blocks().len(), 2);
         assert!(p.evaluation().is_none());
         assert!(p.history().is_empty());
+    }
+
+    #[test]
+    fn has_section_looks_at_all_the_temperatures() {
+        let p = Fake::h2().temperatures(&[300.0, 600.0]).pointwise();
+        assert_eq!(p.sections(), [(1, 451), (3, 1), (3, 2)]);
+        assert!(p.has_section(3, 2) && !p.has_section(10, 5));
+        let e = Fake::h2().evaluation();
+        assert!(e.has_section(1, 451) && !e.has_section(2, 151));
     }
 
     #[test]

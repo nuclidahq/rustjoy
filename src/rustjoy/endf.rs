@@ -11,6 +11,7 @@ use crate::farr::F;
 use crate::ffmt;
 use crate::fio::{Io, RecW};
 use crate::fmath::{exp, log, log10, nint, int, powi, pow, sqrt};
+use crate::util::{int_log10, ten_to};
 
 pub struct Ctx {
     pub io: Box<Io>,
@@ -136,14 +137,14 @@ pub fn a11(x: f64, hx: &mut [u8; 11]) {
         // label 130
         let mut f: f64;
         let s: char;
-        let mut n = int(log10(x.abs()));
+        let mut n = int_log10(x.abs());
         if x.abs() < onem {
             // label 140
             f = x;
             s = '-';
             n = -1;
         } else {
-            f = x / powi(ten, n);
+            f = x / ten_to(n);
             s = '+';
             if n.abs() < 10 && f.abs() < top9 {
             } else if n.abs() >= 10 && f.abs() < bot9 {
@@ -186,12 +187,12 @@ pub fn a11(x: f64, hx: &mut [u8; 11]) {
         return;
     } else {
         let xx = x;
-        n = int(log10(xx.abs()));
+        n = int_log10(xx.abs());
         let ff;
         if xx.abs() < one {
             // label 110
             n = 1 - n;
-            let mut f2 = xx * powi(ten, n);
+            let mut f2 = xx * ten_to(n);
             let mut s2 = '-';
             if n.abs() < 10 && f2.abs() < top7 {
             } else if n.abs() < 100 && n.abs() >= 10 && f2.abs() < top6 {
@@ -207,7 +208,7 @@ pub fn a11(x: f64, hx: &mut [u8; 11]) {
             ff = f2;
             s = s2;
         } else {
-            let mut f2 = xx / powi(ten, n);
+            let mut f2 = xx / ten_to(n);
             if n.abs() < 10 && f2.abs() < top7 {
             } else if n.abs() < 100 && n.abs() >= 10 && f2.abs() < top6 {
             } else if n.abs() >= 100 && f2.abs() < top5 {
@@ -409,35 +410,26 @@ impl Ctx {
 
     // ------------------------------------------------------------ helpers
     fn wbin(&mut self, unit: i32, nb: i32, nw: i32, a: &F, n: i32) {
-        let mut r = RecW::new();
-        r.i(self.math).i(self.mfh).i(self.mth).i(nb).i(nw);
-        for i in 1..=n {
-            r.r(a[i]);
-        }
+        let v = &a.0[..n.max(0) as usize];
+        let mut r = RecW::with_len(20 + 8 * v.len());
+        r.i(self.math).i(self.mfh).i(self.mth).i(nb).i(nw).rs(v);
         self.io.write_rec(unit, r);
     }
 
     /// Binary read of `math,mfh,mth,nb,nw,(a(i),i=1,cnt(nw))`.
     fn rbin(&mut self, unit: i32, a: &mut F, cnt: impl Fn(i32) -> i32) -> (i32, i32) {
-        let (math, mfh, mth, nb, nw, vals) = self.io.read_rec_with(unit, |r| {
+        let (math, mfh, mth, nb, nw) = self.io.read_rec_with(unit, |r| {
             let math = r.i();
             let mfh = r.i();
             let mth = r.i();
             let nb = r.i();
             let nw = r.i();
-            let n = cnt(nw);
-            let mut v = Vec::with_capacity(n.max(0) as usize);
-            for _ in 0..n {
-                v.push(r.r());
-            }
-            (math, mfh, mth, nb, nw, v)
+            r.rs(&mut a.0[..cnt(nw).max(0) as usize]);
+            (math, mfh, mth, nb, nw)
         });
         self.math = math;
         self.mfh = mfh;
         self.mth = mth;
-        for (i, x) in vals.iter().enumerate() {
-            a[i as i32 + 1] = *x;
-        }
         (nb, nw)
     }
 
@@ -1307,28 +1299,15 @@ impl Ctx {
                 mat = rr.i();
                 mf = rr.i();
                 mt = rr.i();
-                let nb = rr.i();
+                let _nb = rr.i();
                 let nw = rr.i();
-                let mut v = Vec::with_capacity(nw.max(0) as usize);
-                for _ in 0..nw {
-                    v.push(rr.r());
-                }
-                for (i, x) in v.iter().enumerate() {
-                    a[i as i32 + 1] = *x;
-                }
-                let mk = || {
-                    let mut r = RecW::new();
-                    r.i(mat).i(mf).i(mt).i(nb).i(nw);
-                    for x in &v {
-                        r.r(*x);
+                rr.rs(&mut a.0[..nw.max(0) as usize]);
+                // the five integers and the nw reals, as they were read
+                let len = rr.off;
+                for unit in [nscr, nout] {
+                    if unit != 0 {
+                        self.io.write_bytes(unit.abs(), &rec[..len]);
                     }
-                    r
-                };
-                if nscr != 0 {
-                    self.io.write_rec(nscr.abs(), mk());
-                }
-                if nout != 0 {
-                    self.io.write_rec(nout.abs(), mk());
                 }
             }
             let cont = match which {

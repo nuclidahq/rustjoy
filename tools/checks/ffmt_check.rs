@@ -55,6 +55,13 @@ fn main() {
         println!("MISMATCH {}: new '{}' ref '{}'", what, a, b);
         std::process::exit(1);
     };
+    let fp_into = |x: f64, w: usize, d: usize, k: i32, b: &str| {
+        let mut a = vec![b'#'; w];
+        ffmt::fp_into(x, d, k, &mut a);
+        if a != b.as_bytes() {
+            fail(&format!("fp_into({:e},{},{},{})", x, w, d, k), &String::from_utf8_lossy(&a), b);
+        }
+    };
     for _ in 0..n {
         let x = value(&mut r);
         let w = 1 + r.below(30) as usize;
@@ -65,6 +72,7 @@ fn main() {
         if a != b {
             fail(&format!("fp({:e},{},{},{})", x, w, d, k), &a, &b);
         }
+        fp_into(x, w, d, k, &b);
         let ke = r.below(4) as i32;
         if ke as usize <= d + 1 && x.is_finite() {
             let a = ffmt::ep(x, w, d, ke);
@@ -95,6 +103,7 @@ fn main() {
             if a != b {
                 fail(&format!("fp({:e},{},{},{})", x, w, d, k), &a, &b);
             }
+            fp_into(x, w, d, k, &b);
             count += 1;
         }
         for &(w, d) in &[(11usize, 4usize), (12, 5), (10, 2), (12, 2), (13, 6), (11, 3), (10, 3)] {

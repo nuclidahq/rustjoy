@@ -93,15 +93,26 @@ impl RecordBuf {
 
     /// Add a record at the end.
     pub fn push(&mut self, record: &[u8]) {
-        let need = self.data.len() + record.len();
+        self.make_room(record.len());
+        self.data.extend_from_slice(record);
+        self.ends.push(self.data.len());
+    }
+
+    /// Add a record of reals at the end.
+    pub fn push_reals(&mut self, v: &[f64]) {
+        self.make_room(8 * v.len());
+        self.data.extend(v.iter().flat_map(|x| x.to_le_bytes()));
+        self.ends.push(self.data.len());
+    }
+
+    fn make_room(&mut self, len: usize) {
+        let need = self.data.len() + len;
         if need > self.data.capacity() {
             // grow by a quarter, not double: a tape is written once, and
             // doubling would leave up to its size again unused
-            let more = (self.data.capacity() / 4).max(record.len()).max(4096);
+            let more = (self.data.capacity() / 4).max(len).max(4096);
             self.data.reserve_exact(more);
         }
-        self.data.extend_from_slice(record);
-        self.ends.push(self.data.len());
     }
 
     /// Keep the first `n` records.

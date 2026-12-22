@@ -653,3 +653,13 @@ fn select_operation_and_pointwise_merge() {
     .unwrap_err();
     assert!(matches!(err, FlowError::Data(_)), "expected DataError, got {:?}", err);
 }
+
+#[test]
+fn describe_shows_the_tolerance_table() {
+    let table = vec![(0.0, 1e-2), (1e3, 1e-4)];
+    let r = pp::Recent { tolerance_table: table.clone(), ..Default::default() };
+    assert_eq!(r.describe(), "Recent(tolerance table: 0.0001 to 0.01, 2 points)");
+    let s = pp::Spectra { tolerance_table: table[..1].to_vec(), ..Default::default() };
+    assert_eq!(s.describe(), "Spectra(tolerance table: 0.01, 1 point)");
+    assert_eq!(pp::Linear::default().describe(), "Linear(tolerance 0.001)");
+}

@@ -14,12 +14,15 @@ use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
 
+use njoy::cancel::CancelToken;
 use njoy::deck::Options;
 use njoy::flow::recipe::{self, Keep, Leaf, Merger, Node, Recipe, RecipeEvent, RecipeRunner, Shape, Sixpak, OperationLeaf, Value};
 use njoy::flow::{Failure, FlowError, Phase, State};
 use njoy::prepro::{LinearOpts, MergerOpts};
 
-use crate::flow::{build, flow_error, from_py, to_py, OrPy, PyHook, PyOperationEvent, Settings};
+use crate::flow::{
+    build, from_py, run_error, to_py, token, OrPy, PyCancelToken, PyHook, PyOperationEvent, Settings,
+};
 use crate::{get, options, Tape};
 
 // ---------------------------------------------------------------------------
@@ -232,7 +235,7 @@ impl recipe::RecipeHook for PyHook {
                 input: value_to_py(py, e.input)?,
                 output: e.output.map(|o| value_to_py(py, o)).transpose()?,
                 seconds: e.seconds,
-                log: e.output.map(|o| o.last_listing().to_string()).unwrap_or_default(),
+                log: e.log().to_string(),
                 path: e.path.to_string(),
             };
             self.0.call1(py, (ev,))?;
@@ -282,20 +285,22 @@ fn recipe_describe(spec: &Bound<'_, PyAny>) -> PyResult<String> {
 
 /// Run a recipe on `data`, with the GIL released. Only the output is kept.
 #[pyfunction]
-#[pyo3(signature = (spec, data, *, hooks=Vec::new(), threads=None))]
+#[pyo3(signature = (spec, data, *, hooks=Vec::new(), threads=None, cancel=None))]
 fn run_recipe(
     py: Python<'_>,
     spec: &Bound<'_, PyAny>,
     data: &Bound<'_, PyAny>,
     hooks: Vec<Py<PyAny>>,
-    threads: Option<usize>,
+    threads: Option<i64>,
+    cancel: Option<PyRef<'_, PyCancelToken>>,
 ) -> PyResult<Py<PyAny>> {
     let r = recipe_of(spec)?;
     let input = value_from_py(data)?;
     let threads = options(threads)?.threads;
     let mut hooks: Vec<PyHook> = hooks.into_iter().map(PyHook).collect();
+    let cancel = token(cancel);
     let out = py.detach(|| {
-        let mut runner = RecipeRunner::new().threads(threads);
+        let mut runner = RecipeRunner::new().threads(threads).cancel(&cancel);
         for h in hooks.iter_mut() {
             runner = runner.hook(h);
         }
@@ -303,18 +308,18 @@ fn run_recipe(
     });
     match out {
         Ok(v) => value_to_py(py, &v),
-        Err(e) => Err(error_with_path(py, e)),
+        Err(e) => Err(error_with_path(py, e, &cancel)),
     }
 }
 
 /// The Python exception of a recipe error. A Python exception of an operation
 /// function or a hook gets a note with the operation and its path.
-fn error_with_path(py: Python<'_>, e: FlowError) -> PyErr {
+fn error_with_path(py: Python<'_>, e: FlowError, cancel: &CancelToken) -> PyErr {
     let note = match &e {
         FlowError::Hook { position, operation, .. } => Some(format!("in operation {} ({}) of the recipe", position, operation)),
         _ => None,
     };
-    let err = flow_error(py, e);
+    let err = run_error(py, e, cancel);
     if let Some(n) = note {
         let _ = err.value(py).call_method1("add_note", (n,));
     }

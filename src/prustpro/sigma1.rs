@@ -5,6 +5,7 @@
 
 use crate::prustpro::endfio_sr::{in9, incore10, out9, terpit, zaholm, Card, Endf, InFile, OutFile, L};
 use crate::fmath::{acos, exp, log, sqrt};
+use crate::simd2::{Lanes, F2};
 use std::sync::Arc;
 
 const MAXSAVE: usize = 12000;
@@ -22,11 +23,11 @@ const DC: usize = 4 * MAXPAGT3;
 const XCH: usize = 5 * MAXPAGT3;
 const PAD: usize = 8;
 
-/// The tabulated erfc of TABERFC (COMMON/ERFCCOM/): for each IX2, the
-/// row (ERFCX(IX2), F0, F1, F2, F3) in one place.
+/// The tabulated erfc of TABERFC (COMMON/ERFCCOM/): for each IX2, the row
+/// (F0, F1, F2, F3) in one place. ERFCX(IX2) is 1.0E-03*IX2.
 #[derive(Clone)]
 struct Erfc {
-    t: Vec<[f64; 5]>,
+    t: Vec<[f64; 4]>,
 }
 
 impl Erfc {
@@ -35,8 +36,23 @@ impl Erfc {
     fn val(&self, arg: f64, expv: f64) -> f64 {
         let ix2 = (1.0e3 * arg) as i32;
         let r = &self.t[ix2 as usize];
-        let z = arg - r[0];
-        expv * (((r[4] * z + r[3]) * z + r[2]) * z + r[1])
+        let z = arg - 1.0e-03 * (ix2 as f64);
+        expv * (((r[3] * z + r[2]) * z + r[1]) * z + r[0])
+    }
+
+    /// `val` for the lanes `arg[k..]`.
+    #[inline(always)]
+    fn val_lanes<V: Lanes>(&self, arg: &[f64], k: usize, expv: V) -> V {
+        let mut x = [0.0f64; 4];
+        let mut r = [&self.t[0]; 4];
+        for j in 0..V::N {
+            let ix2 = (1.0e3 * arg[k + j]) as i32;
+            r[j] = &self.t[ix2 as usize];
+            x[j] = 1.0e-03 * (ix2 as f64);
+        }
+        let z = V::up(arg, k) - V::up(&x, 0);
+        let [f0, f1, f2, f3] = V::columns(r);
+        expv * (((f3 * z + f2) * z + f1) * z + f0)
     }
 }
 
@@ -297,10 +313,7 @@ fn taberfc() -> Erfc {
         f1[i] = (d * d) * (2.0 * e1[i] - e2[i] - 2.0 * e3[i] - e4[i]);
         f0[i] = 2.0 * d * d * d * e2[i];
     }
-    let mut t = vec![[0.0f64; 5]; 10001];
-    for i in 0..=10000usize {
-        t[i] = [x[i + 1], f0[i], f1[i], f2[i], f3[i]];
-    }
+    let t = (0..=10000usize).map(|i| [f0[i], f1[i], f2[i], f3[i]]).collect();
     Erfc { t }
 }
 
@@ -1850,6 +1863,8 @@ impl Sigma1 {
             atop: self.atop,
             hotsy1: self.hotsy1,
             hotsy2: self.hotsy2,
+            #[cfg(target_arch = "x86_64")]
+            avx2: crate::simd2::has_f4(),
         }
     }
 
@@ -1857,190 +1872,257 @@ impl Sigma1 {
         self.kern().broad(y, sigy, heatm1, heatm2)
     }
 
-    /// Dry-run `broadn`'s cold-grid selection for `lo..=hi` and evaluate ONLY the
-    /// selected `(y, sigy, heatm1, heatm2)` points in parallel using `Kern`.
-    fn precompute_broad_tasks(&self, lo: i32, hi: i32, eh_init: f64) -> (Vec<(u64, u64, i32, i32)>, Vec<f64>) {
+    /// Values of BROAD for `broadn` on the cold points `lo..=hi`, computed in
+    /// parallel. `broadn` selects each hot point from the one before, so a
+    /// worker cannot know where a block of points starts exactly. A first
+    /// walk, without BROAD, gives a start that is right or nearly right, and
+    /// from it the walk of the worker comes to the points of `broadn` after
+    /// a few steps. `broadn` uses a value only if its arguments are exactly
+    /// the same, and computes the others itself.
+    fn broad_ahead(&self, lo: i32, hi: i32) -> Ahead {
         let nthr = crate::prefetch::threads();
         if nthr <= 1 || hi < lo || (hi - lo + 1) < 64 {
-            return (Vec::new(), Vec::new());
+            return Ahead::default();
         }
+        let hot3 = self.hot3;
+        let mut w = Walk {
+            bn: self.bn,
+            demaxh: self.demaxh,
+            enext2: 0.0,
+            hotend: 0,
+            nlow: if lo > 1 { lo - 1 } else { lo },
+            eh: if hot3 > 0 { self.g(EH, hot3) } else { 0.0 },
+            xch: if hot3 > 0 { Last::Value(self.g(XCH, hot3)) } else { Last::Value(0.0) },
+            count: 0,
+        };
+        // the start of each block: every BLOCK hot points
+        const BLOCK: usize = 256;
+        let mut blocks: Vec<(i32, Walk)> = Vec::new();
+        for iheat in lo..=hi {
+            if w.count >= blocks.len() * BLOCK {
+                blocks.push((iheat, w));
+            }
+            self.walk(&mut w, iheat, hi, None);
+        }
+        if w.count < 64 {
+            return Ahead::default();
+        }
+        let kern = self.kern();
+        in_parallel(nthr, blocks.len(), |b, out| {
+            let (first, mut w) = blocks[b];
+            let end = blocks.get(b + 1).map_or(hi + 1, |n| n.0);
+            for iheat in first..end {
+                self.walk(&mut w, iheat, hi, Some((&kern, &mut *out)));
+            }
+        })
+        .into_iter()
+        .collect()
+    }
+
+    /// The statements of `broadn` for the cold point `iheat` that select the
+    /// hot points. With `run` it calls BROAD for them and for the midpoints,
+    /// as `broadn` does; without, it assumes that one midpoint is sufficient.
+    fn walk(&self, w: &mut Walk, iheat: i32, hi: i32, mut run: Option<(&Kern, &mut Vec<(BroadKey, f64)>)>) {
         let e1mev = 1.0e6f64;
         let ethermal = 2.53e-2f64;
-        let mut bn = self.bn;
-        let mut demaxh = self.demaxh;
-        let mut eh_last = eh_init;
-        let mut enext2 = 0.0f64;
-        let mut hotend = 0;
-        let mut nlow = if lo > 1 { lo - 1 } else { lo };
-        let cold1p = self.cold1p;
-        let cold2p = self.cold2p;
-        let mut tasks: Vec<(f64, f64, i32, i32)> = Vec::new();
-        for iheat in lo..=hi {
-            let iheatm = iheat - 1;
-            let eih = self.g(EC, iheat);
-            let xcih = self.g(XCC, iheat);
-            if eih >= self.ehighest {
-                eh_last = eih;
-                hotend = 0;
-                nlow = iheat;
-                bn.sigy = xcih;
-                bn.enext = demaxh * eh_last;
-                if eh_last >= 1.0 {
-                    demaxh = self.demaxhi;
+        let iheatm = iheat - 1;
+        let eih = self.g(EC, iheat);
+        let xcih = self.g(XCC, iheat);
+        let next = |w: &mut Walk| {
+            w.bn.enext = w.demaxh * w.eh;
+            if w.eh >= 1.0 {
+                w.demaxh = self.demaxhi;
+            }
+            if w.eh < ethermal && w.bn.enext > ethermal {
+                w.bn.enext = ethermal;
+            }
+        };
+        // labels 70 (true) and 100 (false) for a point that is not the end
+        let mut select = true;
+        let mut point = None;
+        if eih >= self.ehighest {
+            (w.eh, w.xch) = (eih, Last::Value(xcih));
+            w.hotend = 0;
+            w.nlow = iheat;
+            w.bn.sigy = xcih;
+            next(w);
+            select = false;
+        } else if iheat == self.cold1p {
+            w.bn.dsignt = if self.g(DC, iheat) < 0.0 { -1.0 } else { 1.0 };
+            w.hotend = 1;
+            point = Some(100);
+        } else if iheat >= hi || iheat >= self.cold2p {
+            point = Some(100);
+        } else if w.bn.dsignt * self.g(DC, iheatm) < 0.0 {
+            w.bn.dsignt = -w.bn.dsignt;
+            if w.bn.eihm1 <= w.eh {
+                select = false;
+            } else {
+                point = Some(90);
+            }
+        }
+        while select {
+            let kind = point.take().or_else(|| {
+                // 70
+                let sigy = w.bn.sigy;
+                if w.eh >= eih {
+                    None
+                } else if eih >= e1mev || xcih <= 0.0 {
+                    Some(100)
+                } else if eih > w.bn.enext {
+                    Some(110)
+                } else if !(xcih <= 1.5 * sigy && sigy <= 1.5 * xcih) || eih > w.enext2 || (iheat - w.nlow) >= 10 {
+                    Some(100)
+                } else {
+                    None
                 }
-                if eh_last < ethermal && bn.enext > ethermal {
-                    bn.enext = ethermal;
+            });
+            let Some(kind) = kind else { break };
+            let (eh, y, h1, h2);
+            match kind {
+                90 => {
+                    (eh, y, h1, h2) = (w.bn.eihm1, self.g(YC, iheatm), iheatm, iheatm);
+                    w.bn.sigy = w.bn.xcihm1;
                 }
-                bn.eihm1 = eih;
-                bn.xcihm1 = xcih;
+                100 => {
+                    (eh, y, h1, h2) = (eih, self.g(YC, iheat), iheat, iheat);
+                    w.bn.sigy = xcih;
+                }
+                _ => {
+                    let (en, bn) = (w.bn.enext, w.bn);
+                    (eh, y, h1, h2) = (en, sqrt(self.alpha * en), iheat, iheatm);
+                    w.bn.sigy = ((eih - en) * bn.xcihm1 + (en - bn.eihm1) * xcih) / (eih - bn.eihm1);
+                }
+            }
+            w.count += 1;
+            // 120
+            let key: BroadKey = (y.to_bits(), w.bn.sigy.to_bits(), h1, h2);
+            let mut heatm1 = h1;
+            let before = (w.eh, w.xch);
+            (w.eh, w.xch) = (eh, Last::Key(key));
+            if let Some((kern, out)) = run.as_mut() {
+                let v = kern.broad_key(key);
+                out.push((key, v));
+                w.xch = Last::Value(v);
+                if w.hotend == 0 {
+                    let v0 = match before.1 {
+                        Last::Value(v) => v,
+                        Last::Key(k) => kern.broad_key(k),
+                    };
+                    if let Some(h) = self.midpoints(kern, (before.0, v0), (eh, v), w.nlow, iheat, out) {
+                        heatm1 = h;
+                    }
+                }
+            } else if w.hotend == 0 {
+                if let Some((_, k)) = self.midpoint(before.0, eh, w.nlow, iheat) {
+                    heatm1 = k.2;
+                }
+            }
+            if w.hotend == 0 {
+                // 270
+                w.nlow = heatm1;
+                w.enext2 = sqrt(self.alpha * w.eh) + self.atop;
+                w.enext2 = w.enext2 * w.enext2 / self.alpha;
+                next(w);
+                if kind != 100 {
+                    continue;
+                }
+            }
+            // 280
+            w.hotend = 0;
+            w.nlow = iheat;
+            w.bn.sigy = xcih;
+            next(w);
+            break;
+        }
+        // 290
+        w.bn.eihm1 = eih;
+        w.bn.xcihm1 = xcih;
+    }
+
+    /// The midpoint of the energies `a` and `b` (labels 160 to 220 of
+    /// `broadn`): EMID and the arguments of BROAD. None if there is no
+    /// energy of 10 digits between them.
+    fn midpoint(&self, a: f64, b: f64, nlow: i32, iheat: i32) -> Option<(f64, BroadKey)> {
+        if b <= a {
+            return None;
+        }
+        let mut emid = 5.0e-1 * (b + a);
+        incore10(&mut emid);
+        if emid <= a || emid >= b {
+            return None;
+        }
+        let ymid = sqrt(self.alpha * emid);
+        let mut n = nlow;
+        while n <= iheat && !(ymid <= self.g(YC, n)) {
+            n += 1;
+        }
+        if n > iheat || ymid == self.g(YC, n) {
+            let n = n.min(iheat);
+            return Some((emid, (ymid.to_bits(), self.g(XCC, n).to_bits(), n, n)));
+        }
+        let wt1 = (self.g(EC, n) - emid) / (self.g(EC, n) - self.g(EC, n - 1));
+        let wt2 = 1.0 - wt1;
+        let sigmid = wt1 * self.g(XCC, n - 1) + wt2 * self.g(XCC, n);
+        Some((emid, (ymid.to_bits(), sigmid.to_bits(), n, n - 1)))
+    }
+
+    /// Labels 160 to 260 of `broadn`: BROAD for the midpoints between the
+    /// hot points `a` and `b`. Gives HEATM1 of the last one, if any.
+    fn midpoints(
+        &self,
+        kern: &Kern,
+        mut a: (f64, f64),
+        mut b: (f64, f64),
+        nlow: i32,
+        iheat: i32,
+        out: &mut Vec<(BroadKey, f64)>,
+    ) -> Option<i32> {
+        let mut last = None;
+        let mut errxc3 = self.errxc3;
+        let mut save: Vec<(f64, f64)> = Vec::new();
+        loop {
+            // 160
+            let mut split = None;
+            let small = b.1.abs() < self.xclow && a.1.abs() < self.xclow;
+            if !small {
+                if let Some((emid, key)) = self.midpoint(a.0, b.0, nlow, iheat) {
+                    let x = kern.broad_key(key);
+                    out.push((key, x));
+                    last = Some(key.2);
+                    // 230
+                    let (x3, x3m1) = (b.1, a.1);
+                    let good = if x < 0.0 || x.abs() <= self.xclow {
+                        true
+                    } else if x3 > 0.0 && x3m1 > 0.0 && (x3m1 > 1.1 * x3 || x3 > 1.1 * x3m1) {
+                        false
+                    } else {
+                        let wt1 = (b.0 - emid) / (b.0 - a.0);
+                        let wt2 = 1.0 - wt1;
+                        let xclin = wt1 * x3m1 + wt2 * x3;
+                        if self.kerr3c != 0 {
+                            errxc3 = errok(emid, &self.ener3c, &self.er3c, self.maxerc, 2).0;
+                        }
+                        let turn = (x < x3 && x < x3m1) || (x > x3 && x > x3m1);
+                        (x - xclin).abs() <= ((if turn { self.erminmax } else { errxc3 }) * x).abs()
+                    };
+                    if !good {
+                        split = Some((emid, x));
+                    }
+                }
+            }
+            if let Some(m) = split {
+                save.push(b);
+                b = m;
                 continue;
             }
-            let mut lbl = 50;
-            let mut nhigh = iheat;
-            let mut heatm1 = iheat;
-            loop {
-                match lbl {
-                    50 => {
-                        if iheat != cold1p {
-                            lbl = 60;
-                            continue;
-                        }
-                        bn.dsignt = if self.g(DC, cold1p) < 0.0 { -1.0 } else { 1.0 };
-                        hotend = 1;
-                        lbl = 100;
-                    }
-                    60 => {
-                        if iheat >= hi || iheat >= cold2p {
-                            lbl = 100;
-                            continue;
-                        }
-                        if bn.dsignt * self.g(DC, iheatm) >= 0.0 {
-                            lbl = 70;
-                            continue;
-                        }
-                        bn.dsignt = -bn.dsignt;
-                        if bn.eihm1 <= eh_last {
-                            lbl = 290;
-                            continue;
-                        }
-                        lbl = 90;
-                    }
-                    70 => {
-                        if eh_last >= eih {
-                            lbl = 290;
-                            continue;
-                        }
-                        if eih >= e1mev || xcih <= 0.0 {
-                            lbl = 100;
-                            continue;
-                        }
-                        let sigy = bn.sigy;
-                        if xcih <= 1.5 * sigy && sigy <= 1.5 * xcih {
-                            if eih > bn.enext {
-                                lbl = 110;
-                                continue;
-                            }
-                            if eih > enext2 || (iheat - nlow) >= 10 {
-                                lbl = 100;
-                                continue;
-                            }
-                            lbl = 290;
-                            continue;
-                        }
-                        lbl = if eih <= bn.enext { 100 } else { 110 };
-                    }
-                    90 => {
-                        eh_last = bn.eihm1;
-                        let y = self.g(YC, iheatm);
-                        bn.sigy = bn.xcihm1;
-                        heatm1 = iheatm;
-                        nhigh = iheatm;
-                        tasks.push((y, bn.sigy, iheatm, iheatm));
-                        lbl = if hotend > 0 { 280 } else { 270 };
-                    }
-                    100 => {
-                        eh_last = eih;
-                        let y = self.g(YC, iheat);
-                        bn.sigy = xcih;
-                        heatm1 = iheat;
-                        nhigh = iheat;
-                        tasks.push((y, bn.sigy, iheat, iheat));
-                        lbl = if hotend > 0 { 280 } else { 270 };
-                    }
-                    110 => {
-                        let en = bn.enext;
-                        eh_last = en;
-                        let y = sqrt(self.alpha * eh_last);
-                        bn.sigy = ((eih - en) * bn.xcihm1 + (en - bn.eihm1) * xcih) / (eih - bn.eihm1);
-                        heatm1 = iheat;
-                        nhigh = iheatm;
-                        tasks.push((y, bn.sigy, iheat, iheatm));
-                        lbl = if hotend > 0 { 280 } else { 270 };
-                    }
-                    270 => {
-                        nlow = heatm1;
-                        bn.enext = demaxh * eh_last;
-                        enext2 = sqrt(self.alpha * eh_last) + self.atop;
-                        enext2 = enext2 * enext2 / self.alpha;
-                        if eh_last >= 1.0 {
-                            demaxh = self.demaxhi;
-                        }
-                        if eh_last < ethermal && bn.enext > ethermal {
-                            bn.enext = ethermal;
-                        }
-                        lbl = if nhigh != iheat { 70 } else { 280 };
-                    }
-                    280 => {
-                        hotend = 0;
-                        nlow = iheat;
-                        bn.sigy = xcih;
-                        bn.enext = demaxh * eh_last;
-                        if eh_last >= 1.0 {
-                            demaxh = self.demaxhi;
-                        }
-                        if eh_last < ethermal && bn.enext > ethermal {
-                            bn.enext = ethermal;
-                        }
-                        lbl = 290;
-                    }
-                    _ => {
-                        bn.eihm1 = eih;
-                        bn.xcihm1 = xcih;
-                        break;
-                    }
-                }
+            // 260
+            a = b;
+            match save.pop() {
+                Some(p) => b = p,
+                None => return last,
             }
         }
-        if tasks.len() < 64 {
-            return (Vec::new(), Vec::new());
-        }
-        let keys: Vec<(u64, u64, i32, i32)> =
-            tasks.iter().map(|&(y, s, h1, h2)| (y.to_bits(), s.to_bits(), h1, h2)).collect();
-        let mut vals = vec![0.0f64; tasks.len()];
-        let kern = self.kern();
-        let chunk = tasks.len().div_ceil(nthr);
-        let fpe_acc = std::sync::atomic::AtomicU32::new(0);
-        std::thread::scope(|s| {
-            for (t_slice, v_slice) in tasks.chunks(chunk).zip(vals.chunks_mut(chunk)) {
-                let k = &kern;
-                let acc = &fpe_acc;
-                s.spawn(move || {
-                    crate::prustpro::fio::fpe_clear();
-                    for (&(y, sigy, h1, h2), slot) in t_slice.iter().zip(v_slice.iter_mut()) {
-                        *slot = k.broad(y, sigy, h1, h2);
-                    }
-                    let f = crate::prustpro::fio::fpe_flags();
-                    if f != 0 {
-                        acc.fetch_or(f, std::sync::atomic::Ordering::Relaxed);
-                    }
-                });
-            }
-        });
-        let f = fpe_acc.load(std::sync::atomic::Ordering::Relaxed);
-        if f != 0 {
-            crate::prustpro::fio::record_worker_fpe(f);
-        }
-        (keys, vals)
     }
 
     /// `BROADN`: broaden the points of the current page.
@@ -2079,15 +2161,13 @@ impl Sigma1 {
         self.loheat = self.cold1p + 1;
         self.hiheat = self.cold2p - 1;
         let (hot1, hot2) = (self.hot1, self.hot2);
-        let eh_init = if self.hot3 > 0 { self.g(EH, self.hot3) } else { 0.0 };
-        let (mut pre_keys, mut pre_vals) = if hot1 <= self.unres1 {
-            self.precompute_broad_tasks(hot1, hot2.min(self.unres1), eh_init)
+        let mut ahead = if hot1 <= self.unres1 {
+            self.broad_ahead(hot1, hot2.min(self.unres1))
         } else if hot1 > self.unres2 {
-            self.precompute_broad_tasks(hot1, hot2, eh_init)
+            self.broad_ahead(hot1, hot2)
         } else {
-            (Vec::new(), Vec::new())
+            Ahead::default()
         };
-        let mut pre_pos = 0usize;
         let mut y = 0.0f64;
         let mut heatm1 = 0i32;
         let mut heatm2 = 0i32;
@@ -2096,6 +2176,7 @@ impl Sigma1 {
         let mut emid = 0.0f64;
         let mut xcmid = 0.0f64;
         for iheat in hot1..=hot2 {
+            crate::cancel::check();
             let iheatm = iheat - 1;
             let eih = self.g(EC, iheat);
             let xcih = self.g(XCC, iheat);
@@ -2129,9 +2210,7 @@ impl Sigma1 {
                         self.cold2p = self.cold2;
                         self.loheat = self.cold1p + 1;
                         self.hiheat = self.cold2p - 1;
-                        let eh_now = if self.hot3 > 0 { self.g(EH, self.hot3) } else { 0.0 };
-                        (pre_keys, pre_vals) = self.precompute_broad_tasks(self.unres2, hot2, eh_now);
-                        pre_pos = 0;
+                        ahead = self.broad_ahead(self.unres2, hot2);
                         lbl = 50;
                     }
                     50 => {
@@ -2238,15 +2317,9 @@ impl Sigma1 {
                         isave = 0;
                         let sigy = self.bn.sigy;
                         let key = (y.to_bits(), sigy.to_bits(), heatm1, heatm2);
-                        while pre_pos < pre_keys.len() && pre_keys[pre_pos].2 < heatm1 {
-                            pre_pos += 1;
-                        }
-                        let v = if pre_pos < pre_keys.len() && pre_keys[pre_pos] == key {
-                            let val = pre_vals[pre_pos];
-                            pre_pos += 1;
-                            val
-                        } else {
-                            self.broad(y, sigy, heatm1, heatm2)
+                        let v = match ahead.get(&key) {
+                            Some(&v) => v,
+                            None => self.broad(y, sigy, heatm1, heatm2),
                         };
                         let h3 = self.hot3;
                         self.s(XCH, h3, v);
@@ -2305,7 +2378,10 @@ impl Sigma1 {
                             let wt2 = 1.0 - wt1;
                             sigmid = wt1 * self.g(XCC, heatm2) + wt2 * self.g(XCC, nuse);
                         }
-                        xcmid = self.broad(ymid, sigmid, heatm1, heatm2);
+                        xcmid = match ahead.get(&(ymid.to_bits(), sigmid.to_bits(), heatm1, heatm2)) {
+                            Some(&v) => v,
+                            None => self.broad(ymid, sigmid, heatm1, heatm2),
+                        };
                         // 230
                         if xcmid < 0.0 || xcmid.abs() <= self.xclow {
                             lbl = 250;
@@ -3334,6 +3410,65 @@ fn read_2i11(r: &[u8]) -> Option<(i32, i32)> {
     Some((g(0)?, g(11)?))
 }
 
+/// The arguments (y, sigy, heatm1, heatm2) of a call of BROAD, by their bits.
+type BroadKey = (u64, u64, i32, i32);
+
+/// Values of BROAD computed ahead of `broadn`.
+type Ahead = std::collections::HashMap<BroadKey, f64>;
+
+/// What `broadn` keeps from one cold point to the next.
+#[derive(Clone, Copy)]
+struct Walk {
+    bn: BroadnSave,
+    demaxh: f64,
+    enext2: f64,
+    hotend: i32,
+    nlow: i32,
+    /// the last hot point
+    eh: f64,
+    xch: Last,
+    /// the hot points up to now
+    count: usize,
+}
+
+/// The cross section of the last hot point, or how to compute it.
+#[derive(Clone, Copy)]
+enum Last {
+    Value(f64),
+    Key(BroadKey),
+}
+
+/// Call `f(i, out)` for i in 0..n on `nthr` threads and give all that was
+/// put in `out`.
+fn in_parallel<R: Send>(nthr: usize, n: usize, f: impl Fn(usize, &mut Vec<R>) + Sync) -> Vec<R> {
+    use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+    let (next, fpe) = (AtomicUsize::new(0), AtomicU32::new(0));
+    let watch = crate::cancel::Watch::here();
+    let work = || {
+        crate::prustpro::fio::fpe_clear();
+        let mut out = Vec::new();
+        loop {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            if i >= n || watch.is_cancelled() {
+                break;
+            }
+            f(i, &mut out);
+        }
+        fpe.fetch_or(crate::prustpro::fio::fpe_flags(), Ordering::Relaxed);
+        out
+    };
+    let all = std::thread::scope(|s| {
+        let h: Vec<_> = (0..nthr.min(n)).map(|_| s.spawn(work)).collect();
+        h.into_iter().flat_map(|h| h.join().expect("SIGMA1 worker")).collect()
+    });
+    crate::cancel::check();
+    let f = fpe.into_inner();
+    if f != 0 {
+        crate::prustpro::fio::record_worker_fpe(f);
+    }
+    all
+}
+
 /// The broadening kernels (BROADL, BROADH, BROADS) on the cold page: they
 /// read only the cold arrays and the constants, so worker threads can call
 /// them on a copy.
@@ -3350,6 +3485,22 @@ pub(crate) struct Kern<'a> {
     atop: f64,
     hotsy1: f64,
     hotsy2: f64,
+    /// the processor has AVX2
+    #[cfg(target_arch = "x86_64")]
+    avx2: bool,
+}
+
+/// What a loop of BROADH or BROADS keeps from one point to the next: the
+/// point (A or B) and its cross section, F2 (BROADH) or ERFC (BROADS) and
+/// F4 there, the sums (DUMMY1, DUMMY2), and ERFC and EXP of the last point.
+struct Run {
+    p: f64,
+    sig: f64,
+    g: f64,
+    f4: f64,
+    sum: [f64; 2],
+    er: f64,
+    ex: f64,
 }
 
 impl<'a> Kern<'a> {
@@ -3374,6 +3525,10 @@ impl<'a> Kern<'a> {
         } else {
             self.broads(y, sigy, heatm1, heatm2)
         }
+    }
+
+    fn broad_key(&self, (y, sigy, heatm1, heatm2): BroadKey) -> f64 {
+        self.broad(f64::from_bits(y), f64::from_bits(sigy), heatm1, heatm2)
     }
 
     /// `BROADL`: broadening for y <= 8 (both tails of the kernel).
@@ -3495,6 +3650,112 @@ impl<'a> Kern<'a> {
         dummy1 / (four * yy)
     }
 
+    /// Points of a loop of BROADH (H true) or BROADS (H false), away from y:
+    /// up (UP true, points YCOLD(i+1), YCOLD(i+2), ...) or down (points
+    /// YCOLD(i-1), YCOLD(i-2), ...), `max` at most. It does the statements
+    /// of the loop on the points nearer to y than ATOP, some at a time, and
+    /// gives the number of points done. The other points, where the kernel
+    /// is cut off, are left to the statements of the loop.
+    #[inline(always)]
+    fn run<const H: bool, const UP: bool>(&self, y: f64, i: i32, max: i32, r: &mut Run) -> i32 {
+        if max < 2 {
+            return 0;
+        }
+        #[cfg(target_arch = "x86_64")]
+        if self.avx2 {
+            // SAFETY: the processor has AVX2.
+            return unsafe { self.run_avx2::<H, UP>(y, i, max, r) };
+        }
+        self.run_lanes::<F2, H, UP>(y, i, max, r)
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2")]
+    unsafe fn run_avx2<const H: bool, const UP: bool>(&self, y: f64, i: i32, max: i32, r: &mut Run) -> i32 {
+        self.run_lanes::<crate::simd2::F4, H, UP>(y, i, max, r)
+    }
+
+    #[inline(always)]
+    fn run_lanes<V: Lanes, const H: bool, const UP: bool>(&self, y: f64, i: i32, max: i32, r: &mut Run) -> i32 {
+        const BATCH: usize = 64;
+        let mut p = [0.0f64; BATCH];
+        let mut d = [0.0f64; BATCH];
+        let mut e = [0.0f64; BATCH];
+        let (yy, v15, v25) = (y * y, V::all(1.5), V::all(2.5));
+        let yya = yy + 0.5;
+        let (vyya, vyyb) = (V::all(yya), V::all(2.5 * yy + 0.75));
+        let (vy, vovpi) = (V::all(y), V::all(self.ovpi));
+        let mut sum = F2::load(&r.sum);
+        let mut yp = V::all((y - r.p) * (y + r.p));
+        let (mut g, mut f4, mut sig, mut er) = (V::all(r.g), V::all(r.f4), V::all(r.sig), V::all(0.0));
+        // the index of point j in YCOLD, from 0
+        let at = |j: usize| if UP { i as usize + j } else { i as usize - 2 - j };
+        let mut done = 0usize;
+        loop {
+            // the points of this batch, and exp(-distance**2)
+            let mut n = 0;
+            while n < BATCH && done + n < max as usize {
+                let x = self.yc[at(done + n)];
+                let dist = if UP { x - y } else { y - x };
+                if !(dist < self.atop) {
+                    break;
+                }
+                p[n] = x;
+                d[n] = dist;
+                n += 1;
+            }
+            let full = n == BATCH;
+            n -= n % V::N;
+            for j in 0..n {
+                e[j] = exp(-d[j] * d[j]);
+            }
+            for j in (0..n).step_by(V::N) {
+                let k = at(done + j);
+                let x = V::up(&p, j);
+                let ex = V::up(&e, j);
+                er = self.erfc.val_lanes(&d, j, ex);
+                // XCCOLD of the point, DCOLD of the interval to it
+                let (sg, dc) = if UP {
+                    (V::up(self.xcc, k), V::up(self.dc, k - 1))
+                } else {
+                    (V::down(self.xcc, k), V::down(self.dc, k))
+                };
+                // (Y-X)*(Y+X) of the point and of the point before
+                let yq = (vy - x) * (vy + x);
+                let yb = yp.before(yq);
+                let (g1, fb, fq);
+                if H {
+                    let x15 = x * x + v15;
+                    let xpy = x + vy;
+                    let a = vovpi * xpy * ex;
+                    let b = vovpi * (xpy * (x15 + yb) + vy) * ex;
+                    let q = vovpi * (xpy * (x15 + yq) + vy) * ex;
+                    let (cb, cq) = ((vyya * yb + vyyb) * er, (vyya * yq + vyyb) * er);
+                    (g1, fb, fq) = if UP { (vyya * er + a, cb + b, cq + q) } else { (vyya * er - a, cb - b, cq - q) };
+                } else {
+                    let a = vovpi * (x + vy) * ex;
+                    let (cb, cq) = ((yb + v25) * er, (yq + v25) * er);
+                    (g1, fb, fq) = if UP { (er, cb + a, cq + a) } else { (er, cb - a, cq - a) };
+                }
+                let t1 = sig.before(sg) * (g.before(g1) - g1);
+                let t2 = dc * (f4.before(fq) - fb);
+                sum = V::add_to(sum, t1, t2);
+                (yp, g, f4, sig) = (yq, g1, fq, sg);
+            }
+            if n > 0 {
+                (r.p, r.ex) = (p[n - 1], e[n - 1]);
+                done += n;
+            }
+            if !full {
+                break;
+            }
+        }
+        if done > 0 {
+            (r.sig, r.g, r.f4, r.er, r.sum) = (sig.last(), g.last(), f4.last(), er.last(), sum.get());
+        }
+        done as i32
+    }
+
     /// `BROADH`: broadening for 8 < y <= 1000 (one tail).
     fn broadh(&self, y: f64, sigy: f64, heatm1: i32, heatm2: i32) -> f64 {
         let (zero, half, quart3, onep5, two, twop5) = (0.0f64, 0.5f64, 0.75f64, 1.5f64, 2.0f64, 2.5f64);
@@ -3513,6 +3774,13 @@ impl<'a> Kern<'a> {
         let hiheat = self.hiheat;
         let mut heater = heatm2;
         while heater <= hiheat + 1 {
+            let mut r = Run { p: a, sig: siga, g: f2a, f4: f4a, sum: [dummy1, dummy2], er: 0.0, ex: 0.0 };
+            let n = self.run::<true, true>(y, heater, hiheat - heater + 1, &mut r);
+            if n > 0 {
+                (a, siga, f2a, f4a, [dummy1, dummy2]) = (r.p, r.sig, r.g, r.f4, r.sum);
+                heater += n;
+                continue;
+            }
             let (b, bmy);
             if heater > hiheat {
                 bmy = atop;
@@ -3566,6 +3834,15 @@ impl<'a> Kern<'a> {
         let (mut erfcam, mut expam) = (0.0f64, 0.0f64);
         let mut ll = self.loheat;
         while ll <= heatm1 {
+            let mut r = Run { p: b, sig: sigb, g: f2b, f4: f4b, sum: [dummy1, dummy2], er: 0.0, ex: 0.0 };
+            let n = self.run::<true, false>(y, heater, heatm1 - ll + 1, &mut r);
+            if n > 0 {
+                (b, sigb, f2b, f4b, [dummy1, dummy2]) = (r.p, r.sig, r.g, r.f4, r.sum);
+                (erfcam, expam) = (r.er, r.ex);
+                heater -= n;
+                ll += n;
+                continue;
+            }
             heater -= 1;
             let mut a = self.yc(heater);
             let mut yma = y - a;
@@ -3614,6 +3891,13 @@ impl<'a> Kern<'a> {
         let hiheat = self.hiheat;
         let mut heater = heatm2;
         while heater <= hiheat + 1 {
+            let mut r = Run { p: a, sig: siga, g: erfcam, f4: f4a, sum: [dummy1, dummy2], er: 0.0, ex: 0.0 };
+            let n = self.run::<false, true>(y, heater, hiheat - heater + 1, &mut r);
+            if n > 0 {
+                (a, siga, erfcam, f4a, [dummy1, dummy2]) = (r.p, r.sig, r.g, r.f4, r.sum);
+                heater += n;
+                continue;
+            }
             let (b, bmy);
             if heater > hiheat {
                 bmy = atop;
@@ -3662,6 +3946,15 @@ impl<'a> Kern<'a> {
         let (mut erfcam, mut expam) = (0.0f64, 0.0f64);
         let mut ll = self.loheat;
         while ll <= heatm1 {
+            let mut r = Run { p: b, sig: sigb, g: erfcbm, f4: f4b, sum: [dummy1, dummy2], er: 0.0, ex: 0.0 };
+            let n = self.run::<false, false>(y, heater, heatm1 - ll + 1, &mut r);
+            if n > 0 {
+                (b, sigb, erfcbm, f4b, [dummy1, dummy2]) = (r.p, r.sig, r.g, r.f4, r.sum);
+                (erfcam, expam) = (r.er, r.ex);
+                heater -= n;
+                ll += n;
+                continue;
+            }
             heater -= 1;
             let mut a = self.yc(heater);
             let mut yma = y - a;

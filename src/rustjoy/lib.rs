@@ -11,6 +11,8 @@ pub const NJOY_COMMIT: &str = "ab27c64";
 
 pub mod api;
 pub mod broadr;
+#[path = "../common/cancel.rs"]
+pub mod cancel;
 pub mod covr;
 pub mod deck;
 pub mod dtfr;
@@ -37,6 +39,8 @@ pub mod mathm;
 pub mod moder;
 #[path = "../common/prefetch.rs"]
 pub mod prefetch;
+#[path = "../common/simd2.rs"]
+pub(crate) mod simd2;
 pub mod purr;
 pub mod thermr;
 pub mod unresr;

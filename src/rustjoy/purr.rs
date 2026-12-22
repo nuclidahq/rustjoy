@@ -1815,6 +1815,7 @@ impl Purr {
         //--loop over ladders
         //--use first pass to set prob table limits
         for iladr in 1..=self.nladr {
+            crate::cancel::check();
             let ne = nsamp;
 
             //--choose random energy grid

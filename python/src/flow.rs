@@ -13,6 +13,7 @@ use pyo3::prelude::*;
 use pyo3::BoundObject;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyList, PyString, PyTuple};
 
+use njoy::cancel::CancelToken;
 use njoy::deck::Options;
 use njoy::flow::{
     self, AnyData, Data, DtfEdit, DtfLayout, DtfPlot, DtfTables, DtfThermal, DynOperation, FastLibrary, FlowError,
@@ -82,7 +83,18 @@ pub(crate) fn flow_error(py: Python<'_>, e: FlowError) -> PyErr {
         FlowError::Njoy { position, operation, error, .. } => njoy_error_with(py, *error, Some((position, operation))),
         FlowError::Prepro { position, operation, error, .. } => prepro_error_with(py, *error, Some((position, operation))),
         FlowError::Hook { position, operation, error, .. } => match error.downcast::<PyErr>() {
-            Ok(e) => *e,
+            Ok(e) => {
+                // where the run stopped, as in the errors of rustjoy; an
+                // attribute that the exception already has stays
+                let v = e.value(py);
+                for (name, value) in [("position", obj(py, position)), ("operation", obj(py, operation))] {
+                    if v.getattr(name).map_or(true, |old| old.is_none()) {
+                        // some exceptions take no new attributes
+                        let _ = v.setattr(name, value);
+                    }
+                }
+                *e
+            }
             Err(error) => py_error(
                 py,
                 "HookError",
@@ -208,6 +220,17 @@ macro_rules! processed_methods {
             #[getter]
             fn temperatures(&self) -> Vec<f64> {
                 self.0.temperatures()
+            }
+            /// The sections (MF, MT) of the data, in order. A section that
+            /// is there at more than one temperature is given once.
+            #[getter]
+            fn sections(&self) -> Vec<(i32, i32)> {
+                self.0.sections()
+            }
+            /// True if the data has the section (mf, mt), at one or more
+            /// temperatures. This does not read the tape again.
+            fn has_section(&self, mf: i32, mt: i32) -> bool {
+                self.0.has_section(mf, mt)
             }
             /// The listings of all the operations, in order.
             #[getter]
@@ -335,6 +358,10 @@ impl PyEvaluation {
     #[getter]
     fn sections(&self) -> Vec<(i32, i32)> {
         self.0.sections().to_vec()
+    }
+    /// True if the evaluation has the section (mf, mt).
+    fn has_section(&self, mf: i32, mt: i32) -> bool {
+        self.0.has_section(mf, mt)
     }
 }
 
@@ -1430,7 +1457,7 @@ impl flow::Hook for PyHook {
                 input: to_py(py, e.input.clone())?,
                 output: e.output.map(|o| to_py(py, o.clone())).transpose()?,
                 seconds: e.seconds,
-                log: e.output.map(|o| o.last_listing().to_string()).unwrap_or_default(),
+                log: e.log().to_string(),
                 path: e.operation.name().to_string(),
             };
             self.0.call1(py, (ev,))?;
@@ -1442,6 +1469,46 @@ impl flow::Hook for PyHook {
 
 // ---------------------------------------------------------------------------
 // Runs
+
+/// Stops the runs that use it, also in the middle of a module.
+#[pyclass(module = "rustjoy", frozen, name = "CancelToken")]
+#[derive(Default)]
+pub(crate) struct PyCancelToken(CancelToken);
+
+#[pymethods]
+impl PyCancelToken {
+    #[new]
+    fn new() -> PyCancelToken {
+        PyCancelToken::default()
+    }
+    /// Stop the runs that use this token. It stays set.
+    fn cancel(&self) {
+        self.0.cancel();
+    }
+    /// True after `cancel()`.
+    #[getter]
+    fn cancelled(&self) -> bool {
+        self.0.is_cancelled()
+    }
+    fn __repr__(&self) -> String {
+        format!("<CancelToken{}>", if self.0.is_cancelled() { " cancelled" } else { "" })
+    }
+}
+
+/// The token of the `cancel` argument of a run.
+pub(crate) fn token(cancel: Option<PyRef<'_, PyCancelToken>>) -> CancelToken {
+    cancel.map(|c| c.0.clone()).unwrap_or_default()
+}
+
+/// The Python exception of a run: `Cancelled` if the token stopped it.
+pub(crate) fn run_error(py: Python<'_>, e: FlowError, token: &CancelToken) -> PyErr {
+    match e {
+        FlowError::Data(m) if token.is_cancelled() && m.starts_with("stopped: ") => {
+            py_error(py, "Cancelled", "the run was cancelled".into(), &[])
+        }
+        e => flow_error(py, e),
+    }
+}
 
 /// The Rust pipeline of a list of (name, settings) pairs; a name "Tap"
 /// has the settings {"function": f, "name": str}.
@@ -1477,28 +1544,30 @@ pub(crate) fn check_operations(py: Python<'_>, operations: &Bound<'_, PyAny>, da
 /// Run the operations on `data`. Returns (the output, the outputs of all the
 /// operations if `keep`, else an empty list).
 #[pyfunction]
-#[pyo3(signature = (operations, data, *, hooks=Vec::new(), threads=None, keep=false))]
+#[pyo3(signature = (operations, data, *, hooks=Vec::new(), threads=None, keep=false, cancel=None))]
 pub(crate) fn run_operations(
     py: Python<'_>,
     operations: &Bound<'_, PyAny>,
     data: &Bound<'_, PyAny>,
     hooks: Vec<Py<PyAny>>,
-    threads: Option<usize>,
+    threads: Option<i64>,
     keep: bool,
+    cancel: Option<PyRef<'_, PyCancelToken>>,
 ) -> PyResult<(Py<PyAny>, Vec<Py<PyAny>>)> {
     let p = pipeline(operations)?;
     let input = from_py(data)?;
     let threads = options(threads)?.threads;
     let mut hooks: Vec<PyHook> = hooks.into_iter().map(PyHook).collect();
+    let cancel = token(cancel);
     let r = py.detach(|| {
-        let mut runner = Runner::new().threads(threads).keep(keep);
+        let mut runner = Runner::new().threads(threads).keep(keep).cancel(&cancel);
         for h in hooks.iter_mut() {
             runner = runner.hook(h);
         }
         let out = runner.run_pipeline(&p, &input)?;
         Ok::<_, FlowError>((out, runner.take_kept()))
     });
-    let (out, kept) = r.py(py)?;
+    let (out, kept) = r.map_err(|e| run_error(py, e, &cancel))?;
     let kept = kept.into_iter().map(|d| to_py(py, d)).collect::<PyResult<Vec<_>>>()?;
     Ok((to_py(py, out)?, kept))
 }
@@ -1513,7 +1582,7 @@ pub(crate) fn mix(
     py: Python<'_>,
     parts: Vec<(PyPointwise, f64)>,
     settings: &Bound<'_, PyAny>,
-    threads: Option<usize>,
+    threads: Option<i64>,
 ) -> PyResult<PyPointwise> {
     let mut s = Settings::new("mix", settings)?;
     let d = flow::Mix::default();
@@ -1538,7 +1607,7 @@ pub(crate) fn resxs(
     py: Python<'_>,
     parts: Vec<(String, PyPointwise)>,
     settings: &Bound<'_, PyAny>,
-    threads: Option<usize>,
+    threads: Option<i64>,
 ) -> PyResult<PyProduct> {
     let mut s = Settings::new("resxs", settings)?;
     let d = flow::Resxs::new(s.req("min_energy")?, s.req("max_energy")?);
@@ -1585,7 +1654,7 @@ fn temperatures(v: Option<Bound<'_, PyAny>>) -> PyResult<Vec<flow::ScatteringTem
 /// A thermal scattering law (LEAPR), as an Evaluation for Thermal.
 #[pyfunction]
 #[pyo3(signature = (settings, *, threads=None))]
-pub(crate) fn scattering_law(py: Python<'_>, settings: &Bound<'_, PyAny>, threads: Option<usize>) -> PyResult<PyEvaluation> {
+pub(crate) fn scattering_law(py: Python<'_>, settings: &Bound<'_, PyAny>, threads: Option<i64>) -> PyResult<PyEvaluation> {
     let mut s = Settings::new("scattering_law", settings)?;
     let d = flow::ScatteringLaw::default();
     let secondary = match sub(&mut s, "secondary")? {
@@ -1802,6 +1871,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyProduct>()?;
     m.add_class::<PyRecord>()?;
     m.add_class::<PyOperationEvent>()?;
+    m.add_class::<PyCancelToken>()?;
     m.add_function(wrap_pyfunction!(default_settings, m)?)?;
     m.add_function(wrap_pyfunction!(check_settings, m)?)?;
     m.add_function(wrap_pyfunction!(check_operations, m)?)?;

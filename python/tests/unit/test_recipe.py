@@ -501,3 +501,68 @@ def test_and_gives_the_other_side_a_chance() -> None:
     assert ((Linear() & Recent()) & Other()) == "other"
     with pytest.raises(TypeError):
         Linear() & 42  # type: ignore[operator]
+
+
+# --- Stop a run, threads, and the errors of Python code
+
+
+def test_a_token_stops_a_run_in_the_middle_of_a_module(sn119: rj.Evaluation) -> None:
+    slow = Reconstruct(tolerance=1e-7)
+    for r in (slow, slow & Keep()):
+        token = rj.CancelToken()
+        assert not token.cancelled
+        ended: list[str] = []
+        timer = threading.Timer(0.1, token.cancel)
+        timer.start()
+        with pytest.raises(rj.Cancelled, match="cancelled"):
+            r.run(sn119, cancel=token, hooks=[lambda e: ended.append(e.path) if e.phase == "end" else None])
+        assert token.cancelled and not [p for p in ended if "Reconstruct" in p]
+    with pytest.raises(rj.Cancelled):
+        Reconstruct().pipeline().run_all(sn119, cancel=token)
+
+
+def test_a_token_that_is_not_set_changes_nothing(h2: rj.Evaluation) -> None:
+    r = Linear() | Recent()
+    assert r.run(h2, cancel=rj.CancelToken()).to_bytes() == r.run(h2).to_bytes()
+
+
+@pytest.mark.parametrize("threads", [0, -1])
+def test_threads_less_than_one_is_a_value_error(h2: rj.Evaluation, threads: int) -> None:
+    for r in (Linear(), Linear() & Keep()):
+        with pytest.raises(ValueError, match="threads must be 1 or more"):
+            r.run(h2, threads=threads)
+
+
+def test_keep_has_an_empty_log(h2: rj.Evaluation) -> None:
+    logs: list[tuple[str, bool]] = []
+
+    def hook(e: rj.OperationEvent) -> None:
+        if e.phase == "end":
+            logs.append((e.name, bool(e.log)))
+
+    ((Linear() | Keep()) & Keep() | Merger(EVERYTHING)).run(h2, hooks=[hook], threads=1)
+    assert logs == [("Linear", True), ("Keep", False), ("Keep", False), ("Merger", True)]
+
+
+def test_a_python_error_has_the_position(h2: rj.Evaluation) -> None:
+    class Own(Exception):
+        position = "mine"
+
+    def fail(error: Exception) -> Any:
+        def f(_: Any) -> Any:
+            raise error
+
+        return Operation(f, name="fail")
+
+    fork = Linear() & (Keep() | fail(ValueError("no")))
+    for r, where in ((Linear() | fail(ValueError("no")), (2, "fail")), (fork, (3, "branch 2 / fail"))):
+        with pytest.raises(ValueError) as info:
+            r.run(h2, threads=1)
+        assert (info.value.position, info.value.operation) == where  # type: ignore[attr-defined]
+    with pytest.raises(Own) as own:
+        (Linear() | fail(Own())).run(h2)
+    assert own.value.position == "mine"
+
+
+def test_describe_shows_the_tolerance_table() -> None:
+    assert Recent(tolerance_table=[(0.0, 1e-2), (1e3, 1e-4)]).describe() == "Recent(tolerance table: 0.0001 to 0.01, 2 points)"

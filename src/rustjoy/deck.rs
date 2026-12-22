@@ -25,6 +25,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
+use crate::cancel;
+
 use crate::endf::Ctx;
 use crate::fio::{Exit, Io, Kind};
 use crate::samm::Samm;
@@ -155,8 +157,11 @@ fn run_in_memory(
 
 /// Run `f`; an [`Exit`] unwind becomes `Err`. Another panic goes on.
 fn catch_exit<T>(f: impl FnOnce() -> T) -> Result<T, Exit> {
-    catch_unwind(AssertUnwindSafe(f)).map_err(|p| match p.downcast::<Exit>() {
+    catch_unwind(AssertUnwindSafe(|| cancel::armed(f))).map_err(|p| match p.downcast::<Exit>() {
         Ok(e) => *e,
+        Err(p) if p.is::<cancel::Stopped>() => {
+            Exit { code: cancel::STOPPED, message: cancel::MESSAGE.into(), reason: cancel::MESSAGE.into() }
+        }
         Err(p) => resume_unwind(p),
     })
 }

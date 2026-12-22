@@ -840,6 +840,7 @@ impl Leapr {
                 let (pre, info) = trans_pre(&sd, nbt, delta, &lap, &betan, nbeta, ndmax, al, f0, &sb, c.threads);
                 let mut sbw: Option<RV> = None;
                 for ibeta in 1..=nbeta {
+                    crate::cancel::check();
                     let mut jprt = (ibeta - 1) % self.nbint + 1;
                     if ibeta == nbeta {
                         jprt = 1;
@@ -1108,6 +1109,7 @@ impl Leapr {
             c.io.so("\n sab checks\n      alpha      norm   sum rule");
         }
         for nal in 1..=nalpha {
+            crate::cancel::check();
             let mut iprt = (nal - 1) % self.naint + 1;
             if nal == nalpha {
                 iprt = 1;
@@ -1412,6 +1414,7 @@ impl Leapr {
 
         //--main alpha loop
         for nal in 1..=nalpha {
+            crate::cancel::check();
             let mut iprt = (nal - 1) % self.naint + 1;
             if nal == nalpha {
                 iprt = 1;
@@ -1700,6 +1703,7 @@ impl Leapr {
             c.io.so("\n results after applying skold approximation");
         }
         for nal in 1..=nalpha {
+            crate::cancel::check();
             let mut iprt = (nal - 1) % self.naint + 1;
             if nal == nalpha {
                 iprt = 1;

@@ -82,17 +82,26 @@ impl Recent {
             ..Default::default()
         };
         let mut packs = vec![None; n + 2];
+        let mut fis = vec![None; n + 2];
         for i in 1..=n {
-            if self.mode[i].abs() == 3 && self.lfwl[i] == 0 {
-                packs[i] = Some(std::sync::Arc::new(super::sx::RmPack::build(&self.sx.res, self.nlow[i], self.nhigh[i])));
+            if self.mode[i].abs() != 3 {
+                continue;
+            }
+            let (low, lhi) = (self.nlow[i], self.nhigh[i]);
+            if self.lfwl[i] == 0 {
+                packs[i] = Some(std::sync::Arc::new(super::sx::RmPack::build(&self.sx.res, low, lhi)));
+            } else {
+                fis[i] = Some(std::sync::Arc::new(super::sx::RmFisPack::build(&self.sx.res, low, lhi)));
             }
         }
         self.sx.rmpack = packs;
+        self.sx.rmfis = fis;
         self.pfmap = HashMap::new();
     }
 
     /// `SIGMA`: the resonance cross sections at energy e.
     pub(crate) fn sigma(&mut self, e: f64, signow: &mut [f64; MAXNREACT + 1]) {
+        crate::cancel::check();
         if let Some(v) = self.pfmap.get(&e.to_bits()) {
             let n = self.nreact as usize;
             signow[1..=n].copy_from_slice(&v[1..=n]);

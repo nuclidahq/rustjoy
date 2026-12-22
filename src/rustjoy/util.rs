@@ -5,7 +5,7 @@
 use crate::endf::Ctx;
 use crate::farr::F;
 use crate::ffmt;
-use crate::fio::{RecW, Status};
+use crate::fio::Status;
 use crate::fmath::{int, log10, nint, powi, ipow};
 
 pub mod physics {
@@ -37,7 +37,6 @@ pub mod physics {
 pub fn sigfig(x: f64, ndig: i32, idig: i32) -> f64 {
     let bias = 1.0000000000001e0f64;
     let zero = 0.0f64;
-    let ten = 10.0f64;
     let mut xx = 0.0f64;
     if x != zero {
         let ipwr0 = match floor_log10(x.abs()) {
@@ -45,7 +44,7 @@ pub fn sigfig(x: f64, ndig: i32, idig: i32) -> f64 {
             None => return sigfig_ref(x, ndig, idig),
         };
         let mut ipwr = ndig - 1 - ipwr0;
-        let p = |n: i32| pow10_tab(n).unwrap_or_else(|| powi(ten, n));
+        let p = ten_to;
         let mut ii = nint(x * p(ipwr) + p(ndig - 11));
         const IP10: [i32; 10] = [1, 10, 100, 1000, 10_000, 100_000, 1_000_000, 10_000_000, 100_000_000, 1_000_000_000];
         let top = if (0..10).contains(&ndig) { IP10[ndig as usize] } else { ipow(10, ndig) };
@@ -58,6 +57,23 @@ pub fn sigfig(x: f64, ndig: i32, idig: i32) -> f64 {
     }
     xx = xx * bias;
     xx
+}
+
+/// `int(log10(ax))` for ax > 0, without the log where the table of powers
+/// of ten gives it (see `floor_log10`).
+#[inline]
+pub(crate) fn int_log10(ax: f64) -> i32 {
+    match floor_log10(ax) {
+        // int rounds to zero, and log10(ax) is not an integer here
+        Some(k) => k + (k < 0) as i32,
+        None => int(log10(ax)),
+    }
+}
+
+/// `powi(10.0, n)`.
+#[inline]
+pub(crate) fn ten_to(n: i32) -> f64 {
+    pow10_tab(n).unwrap_or_else(|| powi(10.0, n))
 }
 
 /// The `ipwr` of `sigfig` before `ndig` (`int(log10(ax))`, less 1 when
@@ -417,27 +433,21 @@ impl Ctx {
     /// `loada`: buffered write of na words to a scratch tape.
     pub fn loada(&mut self, i: i32, a: &[f64], na: i32, ntape: i32, buf: &mut [f64], nbuf: i32) {
         let nl = nbuf / na;
-        let j = i.abs();
-        let mut x = j as f64;
-        x = x / nl as f64;
-        let ix = j / nl;
-        let xnow = (x - ix as f64) * nl as f64;
-        let mut inow = nint(xnow);
+        // NJOY gets inow as nint((x-ix)*nl), x=j/nl in reals, ix=j/nl in
+        // integers: the error is below j*2**-50, so it is the remainder
+        let mut inow = i.abs() % nl;
         if inow == 0 {
             inow = nl;
         }
-        let mut k = na * (inow - 1);
-        for jj in 0..na as usize {
-            k += 1;
-            buf[(k - 1) as usize] = a[jj];
+        let k = (na * (inow - 1)) as usize;
+        for (b, a) in buf[k..k + na as usize].iter_mut().zip(&a[..na as usize]) {
+            *b = *a;
         }
         if i == 1 {
             self.repoz(-ntape);
         }
         if inow == nl || i < 0 {
-            let mut r = RecW::new();
-            r.rs(&buf[..nbuf as usize]);
-            self.io.write_rec(ntape, r);
+            self.io.write_reals(ntape, &buf[..nbuf as usize]);
         }
     }
 
@@ -454,10 +464,9 @@ impl Ctx {
         if inow == 1 {
             self.read_buf(ntape, buf, nbuf);
         }
-        let mut k = na * (inow - 1);
-        for jj in 0..na as usize {
-            k += 1;
-            a[jj] = buf[(k - 1) as usize];
+        let k = (na * (inow - 1)) as usize;
+        for (a, b) in a[..na as usize].iter_mut().zip(&buf[k..k + na as usize]) {
+            *a = *b;
         }
     }
 

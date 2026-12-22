@@ -119,9 +119,7 @@ class _All:
 
 
 ALL: Any = _All()
-"""``ranges=ALL`` selects all the materials. PREPRO RECENT reads
-``tolerance_table`` only when it has ranges: use ``Recent(...,
-ranges=ALL)`` with a tolerance table."""
+"""``ranges=ALL`` selects all the materials, the same as no ranges."""
 
 
 class _Ranges:
@@ -173,8 +171,7 @@ class Recent(_Ranges, Operation[Pointwise, Pointwise]):
     make_non_negative: bool = True
     edit_mode: int = 0
     ranges: Union[Sequence[tuple[int, int]], _All] = ()
-    """``(mat_min, mat_max)`` ranges (empty: all). PREPRO RECENT reads
-    ``tolerance_table`` only when there are ranges: use ``ranges=ALL``."""
+    """``(mat_min, mat_max)`` ranges (empty: all)."""
     by_za: bool = False
     """Read the ranges as ZA, not MAT."""
 

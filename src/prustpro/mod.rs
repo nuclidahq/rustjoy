@@ -211,10 +211,13 @@ pub(crate) fn run_program_owned(name: &str, files: Vec<(String, Vec<u8>)>) -> Re
                 files: out_files,
             })
         }
-        Err(fio::PreproExit::RuntimeError(msg)) => Err(PreproError {
+        Err(e @ (fio::PreproExit::RuntimeError(_) | fio::PreproExit::Stopped)) => Err(PreproError {
             program: canonical.to_string(),
-            message: msg,
-            exit_code: 2,
+            exit_code: if matches!(e, fio::PreproExit::Stopped) { crate::cancel::STOPPED } else { 2 },
+            message: match e {
+                fio::PreproExit::RuntimeError(msg) => msg,
+                _ => crate::cancel::MESSAGE.to_string(),
+            },
             listing,
             terminal,
             files: out_files,

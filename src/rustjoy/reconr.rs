@@ -10,6 +10,7 @@ use crate::endf::Ctx;
 use crate::farr::{IV, RM, RV};
 use crate::ffmt;
 use crate::fio::{Kind, Val};
+use crate::simd2::F2;
 use crate::fmath::{log10, nint, sqrt, pow};
 use crate::samm::Samm;
 use crate::util::physics::{AMASSN, AMU, EV, HBAR};
@@ -228,8 +229,119 @@ pub struct CsrRes {
 #[derive(Clone)]
 pub struct CsrJ {
     pub lists: [Vec<CsrRes>; 2],
+    /// `lists`, laid out for two resonances at a time (see [`CsrPack`])
+    pub packs: [Option<CsrPack>; 2],
     pub kpstv: i32,
     pub kngtv: i32,
+}
+
+/// The resonances of one list of [`CsrJ`], one array per value, for the
+/// sums of `csrmat` with two resonances at a time. A list with some
+/// resonances with fission widths and some without has no pack.
+#[derive(Clone)]
+pub struct CsrPack {
+    fis: bool,
+    er: Vec<f64>,
+    gn: Vec<f64>,
+    per: Vec<f64>,
+    a2: Vec<f64>,
+    a3: Vec<f64>,
+    /// quar*gg and quar*gg*gg
+    qg: Vec<f64>,
+    qgg: Vec<f64>,
+}
+
+impl CsrPack {
+    fn build(list: &[CsrRes]) -> Option<CsrPack> {
+        let quar = 0.25e0f64;
+        let fis = list.first()?.fis;
+        if list.iter().any(|r| r.fis != fis) {
+            return None;
+        }
+        let v = |f: fn(&CsrRes) -> f64| list.iter().map(f).collect::<Vec<f64>>();
+        Some(CsrPack {
+            fis,
+            er: v(|r| r.er),
+            gn: v(|r| r.gn),
+            per: v(|r| r.per),
+            a2: v(|r| r.a2),
+            a3: v(|r| r.a3),
+            qg: list.iter().map(|r| quar * r.gg).collect(),
+            qgg: list.iter().map(|r| quar * r.gg * r.gg).collect(),
+        })
+    }
+
+    /// The R and S sums of the loop over the resonances in `csrmat`: the
+    /// same operations, and for each sum the same additions in the same
+    /// order. False (and nothing changed) if a denominator is zero: the
+    /// original loop must run, because it writes a message.
+    #[inline]
+    fn sums(&self, pe: f64, e: f64, r: &mut [[f64; 4]; 4], s: &mut [[f64; 4]; 4]) -> bool {
+        let n = self.er.len();
+        let (er, gn, per) = (&self.er[..n], &self.gn[..n], &self.per[..n]);
+        let (a2, a3) = (&self.a2[..n], &self.a3[..n]);
+        let (qg, qgg) = (&self.qg[..n], &self.qgg[..n]);
+        // (11, 12), (13, 22), (23, 33)
+        let mut rs = [F2::splat(0.0); 3];
+        let mut ss = [F2::splat(0.0); 3];
+        let (vpe, ve, haf) = (F2::splat(pe), F2::splat(e), F2::splat(0.5));
+        let mut k = 0;
+        while k < n {
+            // an odd last resonance is in both lanes, and added once
+            let two = k + 1 < n;
+            let get = |v: &[f64]| if two { F2::at(v, k) } else { F2::splat(v[k]) };
+            let a1 = (get(gn) * vpe / get(per)).sqrt();
+            let diff = get(er) - ve;
+            let den = diff * diff + get(qgg);
+            let [d0, d1] = den.get();
+            if d0 == 0.0 || d1 == 0.0 {
+                return false;
+            }
+            let de2 = haf * diff / den;
+            let gg4 = get(qg) / den;
+            let (g1, d1) = (gg4 * a1, de2 * a1);
+            if self.fis {
+                let (a2, a3) = (get(a2), get(a3));
+                let (g2, d2) = (gg4 * a2, de2 * a2);
+                let (g3, d3) = (gg4 * a3, de2 * a3);
+                let m = [a1.lo(a2), a3.lo(a2), a3.lo(a3)];
+                let g = [g1.lo(g1), g1.lo(g2), g2.lo(g3)];
+                let d = [d1.lo(d1), d1.lo(d2), d2.lo(d3)];
+                for i in 0..3 {
+                    rs[i] = rs[i] + g[i] * m[i];
+                    ss[i] = ss[i] - d[i] * m[i];
+                }
+                if two {
+                    let m = [a1.hi(a2), a3.hi(a2), a3.hi(a3)];
+                    let g = [g1.hi(g1), g1.hi(g2), g2.hi(g3)];
+                    let d = [d1.hi(d1), d1.hi(d2), d2.hi(d3)];
+                    for i in 0..3 {
+                        rs[i] = rs[i] + g[i] * m[i];
+                        ss[i] = ss[i] - d[i] * m[i];
+                    }
+                }
+            } else {
+                let (g, d) = (g1 * a1, d1 * a1);
+                rs[0] = rs[0] + g;
+                ss[0] = ss[0] - d;
+                if two {
+                    rs[0] = rs[0] + g.hi(g);
+                    ss[0] = ss[0] - d.hi(d);
+                }
+            }
+            k += 2;
+        }
+        r[1][1] = rs[0].get()[0];
+        s[1][1] = ss[0].get()[0];
+        if self.fis {
+            for (m, v) in [(r, rs), (s, ss)] {
+                m[1][2] = v[0].get()[1];
+                [m[1][3], m[2][2]] = v[1].get();
+                [m[2][3], m[3][3]] = v[2].get();
+            }
+        }
+        true
+    }
 }
 
 /// csrmat lists of one resonance section: one entry per l block (in file
@@ -3968,7 +4080,7 @@ impl Reconr {
             let mut js = Vec::new();
             for _jj in 1..=numj {
                 ajc = ajc + 1.0;
-                let mut cj = CsrJ { lists: [Vec::new(), Vec::new()], kpstv: 0, kngtv: 0 };
+                let mut cj = CsrJ { lists: [Vec::new(), Vec::new()], packs: [None, None], kpstv: 0, kngtv: 0 };
                 let mut ir = inowb + 6;
                 let mut ip = inowb + 6 + nrs * 6;
                 for _i in 1..=nrs {
@@ -4016,6 +4128,7 @@ impl Reconr {
                     ir += ncyc;
                     ip += 6;
                 }
+                cj.packs = [CsrPack::build(&cj.lists[0]), CsrPack::build(&cj.lists[1])];
                 js.push(cj);
             }
             ls.push(js);
@@ -4135,7 +4248,17 @@ impl Reconr {
                     let cj = &lists.ls[(_l - 1) as usize][(jj - 1) as usize];
                     kpstv += cj.kpstv;
                     kngtv += cj.kngtv;
-                    for rr in cj.lists[(kchanl - 1) as usize].iter() {
+                    // two resonances at a time if possible, else one by one
+                    let mut list = &cj.lists[(kchanl - 1) as usize][..];
+                    if let Some(p) = &cj.packs[(kchanl - 1) as usize] {
+                        if p.sums(pe, e, &mut r, &mut s) {
+                            if p.fis {
+                                gf = 1.0;
+                            }
+                            list = &[];
+                        }
+                    }
+                    for rr in list.iter() {
                         {
                                 let er = rr.er;
                                 let gn = rr.gn;

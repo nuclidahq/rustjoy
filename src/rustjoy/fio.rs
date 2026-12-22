@@ -52,6 +52,10 @@ impl RecW {
     pub fn new() -> Self {
         RecW { b: Vec::new() }
     }
+    /// A record that will have `n` bytes.
+    pub fn with_len(n: usize) -> Self {
+        RecW { b: Vec::with_capacity(n) }
+    }
     pub fn i(&mut self, v: i32) -> &mut Self {
         self.b.extend_from_slice(&v.to_le_bytes());
         self
@@ -273,6 +277,7 @@ impl Io {
     }
 
     fn unit(&mut self, nun: i32, formatted: bool) -> &mut Unit {
+        crate::cancel::check();
         if !self.units.contains_key(&nun) {
             // implicit open, as gfortran does with fort.N
             // (gfortran creates the file when it does not exist)
@@ -399,11 +404,25 @@ impl Io {
     }
 
     pub fn write_rec(&mut self, nun: i32, rec: RecW) {
+        self.write_bytes(nun, &rec.b);
+    }
+
+    /// `write_rec` for the bytes of a record.
+    pub fn write_bytes(&mut self, nun: i32, rec: &[u8]) {
+        self.write_rec_with(nun, |recs| recs.push(rec));
+    }
+
+    /// `write_rec` for a record that has only reals.
+    pub fn write_reals(&mut self, nun: i32, v: &[f64]) {
+        self.write_rec_with(nun, |recs| recs.push_reals(v));
+    }
+
+    fn write_rec_with(&mut self, nun: i32, push: impl FnOnce(&mut crate::tape::RecordBuf)) {
         let u = self.unit(nun, false);
         let pos = u.pos;
         let recs = u.recs_mut();
         recs.truncate(pos);
-        recs.push(&rec.b);
+        push(recs);
         u.pos += 1;
         u.dirty = true;
     }
