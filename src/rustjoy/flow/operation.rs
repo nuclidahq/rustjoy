@@ -516,6 +516,14 @@ pub struct OperationEvent<'a> {
     pub seconds: f64,
 }
 
+impl<'a> OperationEvent<'a> {
+    /// The listing that the operation made: empty before the end, and for an
+    /// operation that gives its input on (for example [`Tap`]).
+    pub fn log(&self) -> &'a str {
+        self.output.map_or("", |o| o.new_listing(&[self.input]))
+    }
+}
+
 /// A function that a run calls for each event. A closure
 /// `|e: &OperationEvent| ...` is a hook. An error stops the run.
 pub trait Hook {

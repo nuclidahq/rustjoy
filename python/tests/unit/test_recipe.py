@@ -311,6 +311,56 @@ def test_an_error_names_the_operation_and_its_path(h2: rj.Evaluation) -> None:
             (Operation(lambda e: (e, e), name="pair") | (Activate() & Keep()) | Merger()).run(h2, threads=threads)
 
 
+def test_a_python_exception_has_the_position_and_the_path(h2: rj.Evaluation) -> None:
+    def fail(_: Any) -> Any:
+        raise ValueError("no")
+
+    for threads in (1, 4):
+        with pytest.raises(ValueError, match="no") as info:
+            (Linear() & (Keep() | Operation(fail))).run(h2, threads=threads)
+        assert getattr(info.value, "position") == 3
+        assert getattr(info.value, "operation") == "branch 2 / fail"
+
+
+def test_an_exception_keeps_its_own_position(h2: rj.Evaluation) -> None:
+    class Own(Exception):
+        position = 77
+
+    def fail(_: Any) -> Any:
+        raise Own("no")
+
+    with pytest.raises(Own) as info:
+        (Keep() | Operation(fail)).run(h2)
+    assert info.value.position == 77 and not hasattr(info.value, "operation")
+    assert getattr(info.value, "__notes__") == ["in operation 2 (fail) of the recipe"]
+
+
+def test_the_log_is_only_the_listing_that_the_operation_made(h2: rj.Evaluation) -> None:
+    logs: dict[str, Optional[str]] = {}
+
+    def hook(e: rj.OperationEvent) -> None:
+        if e.phase == "end":
+            logs[e.path] = e.log
+
+    def same(x: Any) -> Any:
+        return x
+
+    recipe = Linear() | Keep() | rj.Tap(same) | (Keep() & Recent()) | Operation(same) | Merger() | Operation(same, name="last")
+    recipe.run(h2, hooks=[hook], threads=1)
+    assert [path for path, log in logs.items() if log] == ["Linear", "branch 2 / Recent", "Merger"]
+    assert len(logs) == 8
+
+
+def test_describe_tells_the_tolerance_table() -> None:
+    table = [(0.0, 1e-4), (2e8, 1e-3)]
+    assert Recent().describe() == "Recent(tolerance 0.001)"
+    assert Recent(tolerance_table=table).describe() == "Recent(tolerance table of 2 points)"
+    assert Linear(tolerance_table=table[:1]).describe() == "Linear(tolerance table of 1 point)"
+    assert pp.Spectra(tolerance_table=table).describe() == "Spectra(tolerance table of 2 points)"
+    assert Sigma1(temperature=300.0).describe() == "Sigma1(300 K)"
+    assert Sigma1(temperature=300.0, tolerance_table=table).describe() == "Sigma1(300 K, tolerance table of 2 points)"
+
+
 def test_a_hook_error_stops_the_run(h2: rj.Evaluation) -> None:
     def hook(e: rj.OperationEvent) -> None:
         if e.phase == "end" and e.path == "branch 2 / Keep":

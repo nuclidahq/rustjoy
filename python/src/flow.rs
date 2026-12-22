@@ -56,6 +56,33 @@ fn obj<'py, T: IntoPyObject<'py>>(py: Python<'py>, v: T) -> Py<PyAny> {
 /// The Python exception of a flow error. A Python exception that a hook
 /// or a `Tap` raised comes back as it was.
 pub(crate) fn flow_error(py: Python<'_>, e: FlowError) -> PyErr {
+    flow_error_in(py, e, "pipeline")
+}
+
+/// Tell where the Python exception `e` of a user function or a hook occurred: a note,
+/// and the attributes `position` and `operation` (not if the exception has
+/// one of them already).
+fn add_place(py: Python<'_>, e: &PyErr, position: usize, operation: &str, whole: &str) {
+    let v = e.value(py);
+    let note = format!("in operation {} ({}) of the {}", position, operation, whole);
+    if v.call_method1("add_note", (&note,)).is_err() {
+        // Python 3.10 has no add_note: keep the note in the same attribute.
+        let _ = match v.getattr("__notes__") {
+            Ok(notes) => notes.call_method1("append", (&note,)).map(|_| ()),
+            Err(_) => v.setattr("__notes__", vec![&note]),
+        };
+    }
+    let free = |name: &str| v.getattr(name).map_or(true, |x| x.is_none());
+    if free("position") && free("operation") {
+        // An exception that takes no attributes has only the note.
+        let _ = v.setattr("position", position);
+        let _ = v.setattr("operation", operation);
+    }
+}
+
+/// As `flow_error`; `whole` is what ran ("pipeline" or "recipe"), for the note
+/// of an exception from Python.
+pub(crate) fn flow_error_in(py: Python<'_>, e: FlowError, whole: &str) -> PyErr {
     let text = e.to_string();
     match e {
         FlowError::Setting { operation, message, .. } => {
@@ -82,7 +109,10 @@ pub(crate) fn flow_error(py: Python<'_>, e: FlowError) -> PyErr {
         FlowError::Njoy { position, operation, error, .. } => njoy_error_with(py, *error, Some((position, operation))),
         FlowError::Prepro { position, operation, error, .. } => prepro_error_with(py, *error, Some((position, operation))),
         FlowError::Hook { position, operation, error, .. } => match error.downcast::<PyErr>() {
-            Ok(e) => *e,
+            Ok(e) => {
+                add_place(py, &e, position, &operation, whole);
+                *e
+            }
             Err(error) => py_error(
                 py,
                 "HookError",
@@ -1382,7 +1412,8 @@ pub(crate) struct PyOperationEvent {
     /// The time the operation took, in seconds (0 before the end).
     #[pyo3(get)]
     pub(crate) seconds: f64,
-    /// The NJOY listing of the operation (only at the end of an operation).
+    /// The listing that the operation made (only at the end of an operation;
+    /// empty for an operation that gives its input on, for example Keep or Tap).
     #[pyo3(get)]
     pub(crate) log: String,
     /// Where the operation is in a recipe, for example "branch 2 / Heating #2"
@@ -1430,7 +1461,7 @@ impl flow::Hook for PyHook {
                 input: to_py(py, e.input.clone())?,
                 output: e.output.map(|o| to_py(py, o.clone())).transpose()?,
                 seconds: e.seconds,
-                log: e.output.map(|o| o.last_listing().to_string()).unwrap_or_default(),
+                log: e.log().to_string(),
                 path: e.operation.name().to_string(),
             };
             self.0.call1(py, (ev,))?;

@@ -7,6 +7,8 @@ each hook:
 
 * before each operation (`phase == "start"`),
 * after each operation (`phase == "end"`, with `output`, `seconds` and `log`),
+  `log` is the listing that the operation made. It is empty for an operation
+  that gives its input on, for example `Keep` or `Tap`,
 * for each warning of the checks (`phase == "warning"`, with `warning`).
 
 ```python
@@ -21,7 +23,8 @@ The hooks run in the thread that called `run`. A hook gets the data, not
 a copy, so a hook is fast.
 
 If a hook raises an exception, the run stops and the exception comes back
-from `run` as it was.
+from `run` with its own type. `position` and `operation` of the exception, and a
+note, tell the operation.
 
 ## Hooks that are ready to use
 
@@ -56,7 +59,8 @@ h2 | pipeline
 ```
 
 A tap can stop the run: an exception in the function stops the run, and
-comes back from `run`.
+comes back from `run`, with the same `position`, `operation` and note as for a
+hook.
 
 ```python
 def no_negative(p):

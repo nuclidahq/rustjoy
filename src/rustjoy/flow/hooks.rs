@@ -84,8 +84,8 @@ impl<W: Write> Log<W> {
 /// The text that [`Log`] writes for an event (`None`: nothing).
 pub fn log_text(e: &OperationEvent<'_>) -> Option<String> {
     match (e.phase, e.output) {
-        (Phase::End, Some(out)) => {
-            Some(format!("==== [{}/{}] {} ====\n{}", e.position, e.total, e.operation.describe(), out.last_listing()))
+        (Phase::End, Some(_)) => {
+            Some(format!("==== [{}/{}] {} ====\n{}", e.position, e.total, e.operation.describe(), e.log()))
         }
         _ => None,
     }

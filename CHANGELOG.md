@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+* An exception from Python in `Operation(function)`, `Tap` or a hook gets the
+  attributes `position` and `operation`. The note with the operation is now
+  also there in a plain pipeline, and in `__notes__` on Python 3.10.
+* `OperationEvent.log` is empty for an operation that makes no listing (`Keep`,
+  `Tap`, or a function that gives its input on). Before, it was the listing of
+  an earlier operation. `hooks.log` thus writes each listing one time.
+* `describe()` of `Linear`, `Recent`, `Sigma1` and `Spectra` tells when a
+  tolerance table is used, for example `Recent(tolerance table of 4 points)`.
+  This is also the text in the `history` of the data.
+* Rust: `OperationEvent::log` and `RecipeEvent::log`.
+
 ## 0.7.0
 
 ### Added

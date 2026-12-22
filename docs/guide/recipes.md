@@ -211,8 +211,11 @@ PipelineError: operation 2 (branch 2 / Reconstruct): the evaluation has no cross
 When a module fails in a branch, the other branches stop at their next
 operation.
 
-The errors of an `Operation(function)` keep their Python type, with the note
-`in operation N (path) of the recipe`.
+An exception of an `Operation(function)`, a `Tap` or a hook keeps its Python
+type. It gets the note `in operation N (path) of the recipe` and the
+attributes `position` and `operation` (the path). If the exception has one of
+these attributes already, rustjoy does not change them. The traceback of Python
+3.10 does not show notes, but they are in `error.__notes__`.
 
 ## Change a recipe
 

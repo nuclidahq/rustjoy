@@ -62,8 +62,9 @@ def test_an_error_in_a_tap_stops_the_run() -> None:
     def bad(_: Pointwise) -> None:
         raise ValueError("bad data")
 
-    with pytest.raises(ValueError, match="bad data"):
+    with pytest.raises(ValueError, match="bad data") as info:
         data() | (Tap(function=bad, name="check") | tap("after", seen))
+    assert getattr(info.value, "position") == 1 and getattr(info.value, "operation") == "Tap(check)"
     assert seen == []
 
 
@@ -74,8 +75,9 @@ def test_an_error_in_a_hook_stops_the_run() -> None:
         if e.phase == "start" and e.position == 2:
             raise RuntimeError("stop here")
 
-    with pytest.raises(RuntimeError, match="stop here"):
+    with pytest.raises(RuntimeError, match="stop here") as info:
         (tap("a", seen) | tap("b", seen)).run(data(), hooks=[fail])
+    assert getattr(info.value, "__notes__", None) == ["in operation 2 (Tap(b)) of the pipeline"]
     assert seen == ["a: H2 at [300.0]"]
 
 

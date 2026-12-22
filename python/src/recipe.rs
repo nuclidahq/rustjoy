@@ -16,10 +16,10 @@ use pyo3::types::{PyDict, PyTuple};
 
 use njoy::deck::Options;
 use njoy::flow::recipe::{self, Keep, Leaf, Merger, Node, Recipe, RecipeEvent, RecipeRunner, Shape, Sixpak, OperationLeaf, Value};
-use njoy::flow::{Failure, FlowError, Phase, State};
+use njoy::flow::{Failure, Phase, State};
 use njoy::prepro::{LinearOpts, MergerOpts};
 
-use crate::flow::{build, flow_error, from_py, to_py, OrPy, PyHook, PyOperationEvent, Settings};
+use crate::flow::{build, flow_error_in, from_py, to_py, OrPy, PyHook, PyOperationEvent, Settings};
 use crate::{get, options, Tape};
 
 // ---------------------------------------------------------------------------
@@ -232,7 +232,7 @@ impl recipe::RecipeHook for PyHook {
                 input: value_to_py(py, e.input)?,
                 output: e.output.map(|o| value_to_py(py, o)).transpose()?,
                 seconds: e.seconds,
-                log: e.output.map(|o| o.last_listing().to_string()).unwrap_or_default(),
+                log: e.log().to_string(),
                 path: e.path.to_string(),
             };
             self.0.call1(py, (ev,))?;
@@ -303,22 +303,8 @@ fn run_recipe(
     });
     match out {
         Ok(v) => value_to_py(py, &v),
-        Err(e) => Err(error_with_path(py, e)),
+        Err(e) => Err(flow_error_in(py, e, "recipe")),
     }
-}
-
-/// The Python exception of a recipe error. A Python exception of an operation
-/// function or a hook gets a note with the operation and its path.
-fn error_with_path(py: Python<'_>, e: FlowError) -> PyErr {
-    let note = match &e {
-        FlowError::Hook { position, operation, .. } => Some(format!("in operation {} ({}) of the recipe", position, operation)),
-        _ => None,
-    };
-    let err = flow_error(py, e);
-    if let Some(n) = note {
-        let _ = err.value(py).call_method1("add_note", (n,));
-    }
-    err
 }
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

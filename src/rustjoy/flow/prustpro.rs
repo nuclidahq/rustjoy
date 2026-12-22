@@ -263,7 +263,7 @@ impl Process for Linear {
         "Linear"
     }
     fn describe(&self) -> String {
-        format!("Linear(tolerance {})", self.tolerance)
+        format!("Linear({})", tolerance_text(self.tolerance, &self.tolerance_table))
     }
     fn validate(&self) -> Valid {
         tolerance_ok(self.tolerance, "tolerance")?;
@@ -350,7 +350,7 @@ impl Process for Recent {
         "Recent"
     }
     fn describe(&self) -> String {
-        format!("Recent(tolerance {})", self.tolerance)
+        format!("Recent({})", tolerance_text(self.tolerance, &self.tolerance_table))
     }
     fn validate(&self) -> Valid {
         tolerance_ok(self.tolerance, "tolerance")?;
@@ -441,7 +441,11 @@ impl Process for Sigma1 {
         "Sigma1"
     }
     fn describe(&self) -> String {
-        format!("Sigma1({} K)", self.temperature)
+        if self.tolerance_table.is_empty() {
+            format!("Sigma1({} K)", self.temperature)
+        } else {
+            format!("Sigma1({} K, {})", self.temperature, tolerance_text(self.tolerance, &self.tolerance_table))
+        }
     }
     fn validate(&self) -> Valid {
         temperature_ok(self.temperature)?;
@@ -728,7 +732,7 @@ impl Process for Spectra {
         "Spectra"
     }
     fn describe(&self) -> String {
-        format!("Spectra(tolerance {})", self.tolerance)
+        format!("Spectra({})", tolerance_text(self.tolerance, &self.tolerance_table))
     }
     fn validate(&self) -> Valid {
         tolerance_ok(self.tolerance, "tolerance")?;
@@ -754,6 +758,16 @@ impl Process for Spectra {
 
 /// `Select(1 range)`, `Select(3 ranges)`, `Merger(all)`: the description of
 /// a MERGER operation with `n` request ranges.
+/// The tolerance in a description. PREPRO does not use `tolerance` when there
+/// is a table.
+fn tolerance_text(tolerance: f64, table: &[(f64, f64)]) -> String {
+    match table.len() {
+        0 => format!("tolerance {}", tolerance),
+        1 => "tolerance table of 1 point".into(),
+        n => format!("tolerance table of {} points", n),
+    }
+}
+
 pub(crate) fn ranges_text(name: &str, n: usize) -> String {
     match n {
         0 => format!("{}(all)", name),

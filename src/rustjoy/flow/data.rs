@@ -672,6 +672,16 @@ impl AnyData {
         self.history().last().map_or("", |r| r.listing.as_str())
     }
 
+    /// The listing of the operation that made this data from `input` (empty
+    /// if the last operation of this data was already in `input`: then the
+    /// operation gave its input on and made no listing).
+    pub(crate) fn new_listing<'a>(&'a self, input: &[&AnyData]) -> &'a str {
+        match self.history().last() {
+            Some(r) if !input.iter().any(|d| d.history().iter().any(|x| Arc::ptr_eq(x, r))) => &r.listing,
+            _ => "",
+        }
+    }
+
     /// The bytes in the format `format` (default `endf`; a product is
     /// always in its own format).
     pub fn to_bytes(&self, format: Option<&str>) -> Result<Vec<u8>> {

@@ -9,7 +9,7 @@ All the errors of rustjoy are subclasses of {class}`~rustjoy.FlowError`.
 | {class}`~rustjoy.FormatError` | An unknown format, or a format that cannot hold the data | `ValueError` |
 | {class}`~rustjoy.DataError` | The data is not correct for the operation (for example no form factors) | `ValueError` |
 | {class}`~rustjoy.NjoyError` | An NJOY module stopped with an error | |
-| {class}`~rustjoy.HookError` | A hook failed (an exception from a Python hook comes back as it was) | |
+| {class}`~rustjoy.HookError` | A hook failed (an exception from a Python hook keeps its type and gets `position`, `operation` and a note) | |
 
 A wrong type of setting (for example a string for a number) raises
 `TypeError`, and a missing file raises `OSError`.

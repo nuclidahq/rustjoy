@@ -132,6 +132,15 @@ impl Value {
         }
     }
 
+    /// Add all the data of the value to `out` (each item of a tuple).
+    fn all_data<'a>(&'a self, out: &mut Vec<&'a AnyData>) {
+        match self {
+            Value::Data(d) => out.push(d),
+            Value::Tuple(v) => v.iter().for_each(|x| x.all_data(out)),
+            Value::None | Value::Tape(_) => {}
+        }
+    }
+
     /// The listing of the last operation that made the value ("" if none).
     pub fn last_listing(&self) -> &str {
         match self {
@@ -893,6 +902,19 @@ pub struct RecipeEvent<'a> {
     pub seconds: f64,
 }
 
+impl<'a> RecipeEvent<'a> {
+    /// The listing that the operation made: empty before the end, and for an
+    /// operation that gives its input on (for example [`Keep`]).
+    pub fn log(&self) -> &'a str {
+        let Some(out) = self.output.and_then(Value::data) else {
+            return "";
+        };
+        let mut input = Vec::new();
+        self.input.all_data(&mut input);
+        out.new_listing(&input)
+    }
+}
+
 /// A function that a recipe run calls for each event. With branches in
 /// parallel, the hooks are called from more than one thread, but never at
 /// the same time. An error stops the run.
@@ -1173,6 +1195,29 @@ mod tests {
         };
         RecipeRunner::new().threads(1).hook(&mut h).run(&r, data()).unwrap();
         assert_eq!(*seen.lock().unwrap(), ["branch 1 / A", "branch 2 / B #1", "branch 2 / B #2"]);
+    }
+
+    #[test]
+    fn the_log_of_an_event_is_only_the_listing_that_the_operation_made() {
+        let h2 = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/endf/n-001_H_002-ENDF8.0.endf");
+        let h2 = Evaluation::from_file(h2).unwrap();
+        let linear = Node::operation(crate::flow::prustpro::Linear::default());
+        let r = Recipe::new(Node::chain([
+            linear,
+            Node::leaf(Keep),
+            Node::fork([Node::leaf(Keep), Node::leaf(Keep)]),
+            Node::leaf(Keep),
+            Node::leaf(Merger::new(Vec::new())),
+        ]))
+        .unwrap();
+        let mut seen = Vec::new();
+        let mut h = |e: &RecipeEvent<'_>| {
+            if e.phase == Phase::End && !e.log().is_empty() {
+                seen.push(e.path.to_string());
+            }
+        };
+        RecipeRunner::new().threads(1).hook(&mut h).run(&r, Value::from(h2)).unwrap();
+        assert_eq!(seen, ["Linear", "Merger"]);
     }
 
     #[test]
