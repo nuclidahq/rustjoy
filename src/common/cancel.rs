@@ -19,10 +19,15 @@ pub(crate) const MESSAGE: &str = "stopped: the run was cancelled";
 /// A flag that stops the runs that use it. A clone is the same flag.
 ///
 /// ```
-/// let token = rustjoy::cancel::CancelToken::new();
+/// use rustjoy::{cancel::{CancelToken, STOPPED}, deck, tape::{Mode, Tape}};
+///
+/// let endf = Tape::new(Mode::Text);
+/// let token = CancelToken::new();
 /// token.cancel(); // in general from another thread
-/// let r = token.scope(|| rustjoy::deck::run("moder\n20 -21\nstop\n", Vec::new(), &Default::default()));
-/// assert_eq!(r.unwrap_err().exit_code, rustjoy::cancel::STOPPED);
+/// let r = token.scope(|| {
+///     deck::run_deck("moder\n20 -21/\nstop\n", [("tape20".to_string(), endf)], &Default::default())
+/// });
+/// assert_eq!(r.unwrap_err().exit_code, STOPPED);
 /// ```
 #[derive(Clone, Debug, Default)]
 pub struct CancelToken(Arc<AtomicBool>);
