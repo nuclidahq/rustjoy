@@ -1500,13 +1500,38 @@ pub(crate) fn token(cancel: Option<PyRef<'_, PyCancelToken>>) -> CancelToken {
     cancel.map(|c| c.0.clone()).unwrap_or_default()
 }
 
-/// The Python exception of a run: `Cancelled` if the token stopped it.
-pub(crate) fn run_error(py: Python<'_>, e: FlowError, token: &CancelToken) -> PyErr {
-    match e {
+/// The Python exception of a run: `Cancelled` if the token stopped it. `whole`
+/// is what ran ("pipeline" or "recipe"): an exception of a Python function or
+/// a hook gets a note with the operation.
+pub(crate) fn run_error(py: Python<'_>, e: FlowError, token: &CancelToken, whole: &str) -> PyErr {
+    let note = match &e {
+        FlowError::Hook { position, operation, .. } => {
+            Some(format!("in operation {} ({}) of the {}", position, operation, whole))
+        }
+        _ => None,
+    };
+    let err = match e {
         FlowError::Data(m) if token.is_cancelled() && m.starts_with("stopped: ") => {
             py_error(py, "Cancelled", "the run was cancelled".into(), &[])
         }
         e => flow_error(py, e),
+    };
+    if let Some(n) = note {
+        add_note(py, &err, &n);
+    }
+    err
+}
+
+/// `BaseException.add_note`. Python 3.10 does not have it: there the note goes
+/// into the same attribute, `__notes__`.
+fn add_note(py: Python<'_>, err: &PyErr, note: &str) {
+    let v = err.value(py);
+    if v.call_method1("add_note", (note,)).is_err() {
+        // some exceptions take no new attributes
+        let _ = match v.getattr("__notes__") {
+            Ok(notes) => notes.call_method1("append", (note,)).map(|_| ()),
+            Err(_) => v.setattr("__notes__", vec![note]),
+        };
     }
 }
 
@@ -1567,7 +1592,7 @@ pub(crate) fn run_operations(
         let out = runner.run_pipeline(&p, &input)?;
         Ok::<_, FlowError>((out, runner.take_kept()))
     });
-    let (out, kept) = r.map_err(|e| run_error(py, e, &cancel))?;
+    let (out, kept) = r.map_err(|e| run_error(py, e, &cancel, "pipeline"))?;
     let kept = kept.into_iter().map(|d| to_py(py, d)).collect::<PyResult<Vec<_>>>()?;
     Ok((to_py(py, out)?, kept))
 }

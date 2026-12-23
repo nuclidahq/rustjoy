@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fake_tapes import H2
@@ -74,9 +75,24 @@ def test_an_error_in_a_hook_stops_the_run() -> None:
         if e.phase == "start" and e.position == 2:
             raise RuntimeError("stop here")
 
-    with pytest.raises(RuntimeError, match="stop here"):
+    with pytest.raises(RuntimeError, match="stop here") as info:
         (tap("a", seen) | tap("b", seen)).run(data(), hooks=[fail])
+    assert getattr(info.value, "__notes__", None) == ["in operation 2 (Tap(b)) of the pipeline"]
     assert seen == ["a: H2 at [300.0]"]
+
+
+def test_an_exception_without_add_note_gets_the_note() -> None:
+    class Old(Exception):
+        @property
+        def add_note(self) -> Any:
+            raise AttributeError("add_note")  # as Python 3.10
+
+    def bad(_: Pointwise) -> None:
+        raise Old("no")
+
+    with pytest.raises(Old) as info:
+        data() | (tap("a", []) | Tap(function=bad, name="check"))
+    assert getattr(info.value, "__notes__", None) == ["in operation 2 (Tap(check)) of the pipeline"]
 
 
 def test_hook_errors_are_flow_errors() -> None:

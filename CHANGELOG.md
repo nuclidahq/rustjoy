@@ -13,6 +13,8 @@ The output of all the modules is the same as before.
   `Groupwise`: they do not convert the tape to text.
 * An exception of a Python hook, `Tap` or `Operation(function)` has the
   attributes `position` and `operation`, as the errors of rustjoy have.
+* The note with the operation on such an exception is now also there in a plain
+  pipeline, and in `__notes__` on Python 3.10.
 * Rust: `log()` of `OperationEvent` and `RecipeEvent`.
 
 ### Changed

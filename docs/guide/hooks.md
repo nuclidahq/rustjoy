@@ -21,7 +21,8 @@ The hooks run in the thread that called `run`. A hook gets the data, not
 a copy, so a hook is fast.
 
 If a hook raises an exception, the run stops and the exception comes back
-from `run` as it was.
+from `run` with its own type. It gets a note and the attributes `position` and
+`operation`, which tell where the run stopped ([errors guide](errors.md)).
 
 ## Hooks that are ready to use
 

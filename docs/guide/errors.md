@@ -10,7 +10,7 @@ All the errors of rustjoy are subclasses of {class}`~rustjoy.FlowError`.
 | {class}`~rustjoy.DataError` | The data is not correct for the operation (for example no form factors) | `ValueError` |
 | {class}`~rustjoy.NjoyError` | An NJOY module stopped with an error | |
 | {class}`~rustjoy.Cancelled` | The run was stopped with its `CancelToken` | |
-| {class}`~rustjoy.HookError` | A hook failed (an exception from a Python hook comes back as it was) | |
+| {class}`~rustjoy.HookError` | A hook failed (an exception from a Python hook keeps its type and gets `position`, `operation` and a note) | |
 
 A wrong type of setting (for example a string for a number) raises
 `TypeError`, and a missing file raises `OSError`.
@@ -22,8 +22,9 @@ The errors have:
 * `detail`: the message without the operation.
 
 An exception of your own Python code (a hook, a `Tap` or an `Operation(function)`)
-comes back as it was, also with `position` and `operation`. An attribute that the
-exception already has does not change.
+keeps its type and its message. It gets `position` and `operation`, and a note such
+as `in operation 2 (Tap(check)) of the pipeline`. An attribute that the exception
+already has does not change.
 
 {class}`~rustjoy.NjoyError` also has `module`, `message`, `exit_code`,
 `listing` and `terminal`: the same as NJOY gives.

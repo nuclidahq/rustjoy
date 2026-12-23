@@ -14,10 +14,9 @@ use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
 
-use njoy::cancel::CancelToken;
 use njoy::deck::Options;
 use njoy::flow::recipe::{self, Keep, Leaf, Merger, Node, Recipe, RecipeEvent, RecipeRunner, Shape, Sixpak, OperationLeaf, Value};
-use njoy::flow::{Failure, FlowError, Phase, State};
+use njoy::flow::{Failure, Phase, State};
 use njoy::prepro::{LinearOpts, MergerOpts};
 
 use crate::flow::{
@@ -308,22 +307,8 @@ fn run_recipe(
     });
     match out {
         Ok(v) => value_to_py(py, &v),
-        Err(e) => Err(error_with_path(py, e, &cancel)),
+        Err(e) => Err(run_error(py, e, &cancel, "recipe")),
     }
-}
-
-/// The Python exception of a recipe error. A Python exception of an operation
-/// function or a hook gets a note with the operation and its path.
-fn error_with_path(py: Python<'_>, e: FlowError, cancel: &CancelToken) -> PyErr {
-    let note = match &e {
-        FlowError::Hook { position, operation, .. } => Some(format!("in operation {} ({}) of the recipe", position, operation)),
-        _ => None,
-    };
-    let err = run_error(py, e, cancel);
-    if let Some(n) = note {
-        let _ = err.value(py).call_method1("add_note", (n,));
-    }
-    err
 }
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

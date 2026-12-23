@@ -216,7 +216,9 @@ middle of a module. A `CancelToken` stops a run in the same way
 
 The errors of an `Operation(function)` keep their Python type, with the note
 `in operation N (path) of the recipe` and the attributes `position` and
-`operation`.
+`operation`. A plain pipeline does the same (`... of the pipeline`). The
+traceback of Python 3.10 does not show notes, but they are in
+`error.__notes__`.
 
 ## Change a recipe
 
