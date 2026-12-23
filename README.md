@@ -44,7 +44,7 @@ it is a large Fortran program that is hard to build, embed and speed up.
 rustjoy keeps the results and changes the rest:
 
 * ⚡ **Faster.** On one thread, 2.8× faster than an optimised NJOY2016 build
-  in total over [2,484 cases](#speed), and not slower on any of them. More
+  in total over [2,736 cases](#speed), and not slower on any of them. More
   threads make it faster still, and never change a single output byte.
 * 📦 **Easy to install.** `pip install rustjoy` gives ready-made wheels for
   Linux, macOS and Windows. You do not need a Fortran compiler.
@@ -56,7 +56,7 @@ rustjoy keeps the results and changes the rest:
   Fortran reads memory that is not set or writes past an array. In rustjoy,
   every array access is checked, and these places are listed under
   [Known limits](#known-limits).
-* ✅ **Proven equal.** More than 2,400 cases give the same bytes as
+* ✅ **Proven equal.** More than 2,700 cases give the same bytes as
   NJOY2016 (see [below](#a-drop-in-replacement-for-njoy)).
 
 ---
@@ -237,7 +237,7 @@ options, data formats and error exits that the test suite does not use.
 | LEAPR  | 7   | 66  | ✅ 73 / 73   | 97.6% |
 | MIXR   | –   | 28  | ✅ 28 / 28   | 99.4% |
 | RESXSR | –   | 18  | ✅ 18 / 18   | 99.5% |
-| MATXSR | 3   | 89  | ✅ 92 / 92   | 92.8% |
+| MATXSR | 3   | 341 | ✅ 344 / 344 | 92.8% |
 | DTFR   | 1   | 32  | ✅ 33 / 33   | 98.9% |
 | GAMINR | 3   | 33  | ✅ 36 / 36   | 99.0% |
 | GROUPR | 48  | 115 | ✅ 163 / 163 | 89.3% |
@@ -247,7 +247,7 @@ options, data formats and error exits that the test suite does not use.
 | PLOTR  | 2   | 44  | ✅ 46 / 46   | 92.4% |
 | VIEWR  | 113 | 83  | ✅ 196 / 196 | 99.4% |
 | ACER   | 182 | 198 | ✅ 380 / 380 | 86.1% |
-| **Total** | **1,062** | **1,410** | **✅ 2,472 / 2,472** | |
+| **Total** | **1,062** | **1,662** | **✅ 2,724 / 2,724** | |
 
 "–": no NJOY2016 test calls this module. Not in the totals: 6 RECONR cases
 with made-up Adler-Adler and hybrid data, where NJOY2016 reads an unset
@@ -285,7 +285,7 @@ The benchmark is rustjoy on **one thread** against NJOY2016 built with `-O3`:
 | RECONR Pu-239 (test 27) | 8.3 s | **2.3 s** | **3.7×** | 1.0 s |
 | LEAPR, test 80 | 109 s | **46.8 s** | **2.3×** | 20.4 s |
 | BROADR U-235, ENDF/B-VIII.0 (test 65) | 9.0 s | **6.7 s** | **1.4×** | 3.0 s |
-| **All 21 modules, 2,484 cases** | 2,251 s | **813 s** | **2.8×** | 491 s |
+| **All 21 modules, 2,736 cases** | 2,264 s | **816 s** | **2.8×** | 494 s |
 
 Wall-clock time on one Linux machine (the best run of each program). NJOY2016
 is the Release build (`cmake -DCMAKE_BUILD_TYPE=Release`, gfortran 13 `-O3`).
@@ -294,9 +294,9 @@ The cases are those of the byte-for-byte comparison, the small ones too. With
 
 **No case is slower than NJOY2016** on one thread:
 
-* 328 cases of 1 s or more: at least 1.27× faster.
-* 1,863 cases of 10 ms or more: all are faster.
-* 621 shorter cases, of which many only start and stop with an error message
+* 329 cases of 1 s or more: at least 1.27× faster.
+* 1,998 cases of 10 ms or more: all are faster.
+* 738 shorter cases, of which many only start and stop with an error message
   (about 2 ms): faster, by a few per cent for the shortest.
 
 NJOY2016's own CMake default build has no optimisation (`-O0`). That build
@@ -480,9 +480,11 @@ runs thousands of cases made from the NJOY2016 test suite.
    `tools/make_variants_resxsr.py` makes all 18 cases (RECONR and
    sometimes BROADR or MODER by the Fortran, then RESXSR).
    **MATXSR corpus**: the MATXSR calls of tests 03 and 30 (3 cases), and
-   `tools/make_variants_matxsr.py` adds 89 variants (GENDF tapes from
+   `tools/make_variants_matxsr.py` adds 341 variants (GENDF tapes from
    GROUPR and GAMINR by the Fortran, or written by the script for reactions
-   and limits that no evaluation here has, then MATXSR).
+   and limits that no evaluation here has, then MATXSR). 100 of them
+   are for input with which NJOY2016 can give wrong data (the port must give
+   the same wrong data), and 120 have a damaged tape.
    **DTFR corpus**: the same for the one DTFR call (test 03), and
    `tools/make_variants_dtfr.py` adds 32 variants (the module chain of a
    test up to its GROUPR run, or RECONR, BROADR, GROUPR or GAMINR, by the
@@ -646,6 +648,20 @@ purpose:
 * MATXSR never sets the file name of a binary MATXS file. The word holds
   what was in the array before: the name of the last material. The port
   writes the same. A text MATXS file has the correct name, `matxs`.
+* MATXSR with incident charged particles gives wrong vectors in NJOY2016,
+  and the port gives the same ones. If GROUPR wrote MT1, the partial cross
+  sections are added to it again in the total (`ptot0`). If it wrote neither
+  MT1 nor MT2, they are added to the second vector. If it wrote MT2, the
+  last two vectors are missing.
+* MATXSR writes the constant sub-block of a matrix (for example the
+  photons from capture) with its full value at each temperature. The other
+  data after the first temperature and sigma zero are differences.
+* MATXSR does not compare the particles and group counts of the input with
+  the tape. A wrong count gives a wrong file, with no message. The first
+  particle always gets the first group structure of the tape (neutrons, for
+  a GROUPR tape), so `n` must come before `g`.
+* MATXSR gives the heating of old photon data (MT621, for example DLC-7E)
+  the name `p21`, and MT602 the name `p02`, not `gheat` and `gabs`.
 * MATXSR has no name for MT 850 to 874 (lumped covariance reactions) and
   uses a variable that is not set. The port uses blanks. GROUPR does not
   write these MTs, so no case here has them.

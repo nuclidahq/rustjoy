@@ -364,7 +364,10 @@ def matxsr(
     """neutron, proton, ..., photonuclear: GROUPR tapes; photoatomic: a GAMINR
     tape. particles: (name, number of groups). data_types: (name, input
     particle, output particle), with names from particles. materials: (name,
-    MAT) or (name, MAT, MAT of the photoatomic data). Returns the MATXS file."""
+    MAT) or (name, MAT, MAT of the photoatomic data). As in NJOY, the numbers
+    of groups are not compared with the tape, and the first particle gets the
+    first group structure of the tape: put "n" before "g". Returns the MATXS
+    file."""
 
 class _PowrMat(TypedDict):
     mat: int

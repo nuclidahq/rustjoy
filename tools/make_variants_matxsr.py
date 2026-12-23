@@ -21,6 +21,11 @@ alone (one or more runs).
            two passes, bounds without an exponent, 17 title words, constant
            spectra, charged-particle elastic, 1 to 10 particles
   err_*    error exits
+  m_*      a sweep of real materials: neutrons, photons, each outgoing
+           charged particle and nuclide production (File 10)
+  bug_*    input with which NJOY2016 can give wrong data: the port must give the
+           same wrong data
+  x_*      synthetic tapes with one damaged line, always the same ones
 
 Usage: make_variants_matxsr.py NJOY2016_DIR CORPUS_DIR
 """
@@ -282,6 +287,112 @@ def main():
     case("g_mix", PU + PA % 33, matxsr("25 33 34", P30, NG + [("gscat", 2, 2)], ["'u235' 1395 9200"]), c511 + pat)
     case("err_fm", PA % 33, matxsr("0 33 34", [("g", 12)], [("gscat", 1, 1)], ["'fm255' 9936"]), pat)
 
+    for name, mat, f in (("he3", 225, "g-002-He-3-IAEA.endf"), ("bi209", 8325, "g-083_Bi_209-ENDF8.0.endf"),
+                         ("pu239", 9437, "g-094-Pu-239-IAEA.endf")):
+        case("g_" + name, cpre(mat, ".02") + gr(24, mat, "3 3 3 1 1 1 1", "0.", "1.e10", " 3/\n 0/\n 0/\n"),
+             matxsr("0 0 31 0 0 0 0 0 24", P30, [("gg", 2, 2), ("gn", 2, 1)], ["'%s' %d" % (name, mat)]), [(20, f)])
+    # old photon data (its heating is MT621)
+    case("g_dlc7e", "reconr\n 30 31/\n 'photon'/\n 1 0/\n .001/\n 92 0/\n .001/\n 0/\ngaminr\n 32 31 0 33/\n"
+         " 1 3 3 4 1/\n 'dlc7e'/\n -1/\n 92/\n -1/\n 0/\n",
+         matxsr("0 33 34", [("g", 12)], [("gscat", 1, 1)], ["'h' 125 1", "'u' 9228 92"]),
+         [(30, "gam23"), (32, "gam27")])
+
+    # ------------------------------------------------------ real materials --
+    MA = " 3/\n 6/\n 10/\n 13/\n 16/\n 21/\n 22/\n 23/\n 24/\n 25/\n 0/\n"
+    for k, (name, mat, f) in enumerate((
+            ("be9", 425, "n-004_Be_009-ENDF8.0.endf"),
+            ("al27", 1325, "n-013_Al_027-ENDF8.0.endf"),
+            ("ar37", 1828, "n-018_Ar_37-tendl2023.endf"),
+            ("ca40", 2025, "n-020_Ca_040-ENDF8.0.endf"),
+            ("mn55", 2525, "n-025_Mn_055-ENDF8.0.endf"),
+            ("fe56j", 2631, "n-026_Fe_056-JEFF3.3.endf"),
+            ("fe56t", 2631, "n-026_Fe_056-TENDL19.endf"),
+            ("fe58", 2637, "n-026_Fe_058-ENDF8.0-Beta4.endf"),
+            ("co58", 2722, "n-027_Co_058-ENDF8.0.endf"),
+            ("co58m", 2723, "n-027_Co_058m1-ENDF8.0.endf"),
+            ("ni63", 2840, "n-028_Ni_063-ENDF8.0.endf"),
+            ("zn67", 3034, "n-030_Zn_067-ENDF8.0.endf"),
+            ("ge71", 3228, "n-032_Ge_071-ENDF8.0.endf"),
+            ("kr83", 3640, "n-036_Kr_083-ENDF8.0.endf"),
+            ("sr88", 3837, "n-038_Sr_088-ENDF8.1.endf"),
+            ("zr90", 4025, "n-040_Zr_090-ENDF8.0.endf"),
+            ("mo95", 4234, "n-042_Mo_095-beta.endf"),
+            ("ag109", 4731, "n-047_Ag_109-ENDF8.0.endf"),
+            ("sn119", 5046, "n-050_Sn_119-ENDF8.0.endf"),
+            ("hf177", 7234, "n-072_Hf_177-TENDL2021.endf"),
+            ("pt190", 7825, "n-078_Pt_190-ENDF8.1.endf"),
+            ("pb208", 8237, "n-082_Pb_208-TENDL2021.endf"),
+            ("pu241", 9443, "n-094_Pu_241-ENDF8.0.endf"),
+            ("pu245", 9455, "n-094_Pu_245-ENDF8.0-Beta6.endf"),
+            ("am242", 9546, "n-095_Am_242-ENDF8.0.endf"),
+            ("am242m", 9547, "n-095_Am_242m1-ENDF8.0.endf"))):
+        # each combination of a binary and a text tape, in turns
+        i, o = (-24, 24)[k % 2], (31, -31)[k // 2 % 2]
+        case("m_" + name, pre([mat], temps="296. 900.", tol=".02") +
+             gr(i, mat, "3 3 3 3 2 2 1", "296. 900.", "1.e10 10.", MA + " 3/\n 6/\n 16/\n 0/\n 0/\n"),
+             matxsr("%d 0 %d" % (i, o), PP, NX, ["'%s' %d" % (name, mat)]), [(20, f)])
+
+    # ------------------------------------ input that gives wrong data ------
+    # incident charged particles: the partials are added to the total again
+    # (MT1), or to the second vector (no MT1 or MT2), or vectors are lost (MT2)
+    for name, rx in (("mt1", (1, 28, 102)), ("none", (28, 102)), ("one", (102,))):
+        cards = "".join(" 3 %d/\n" % mt for mt in rx)
+        for s, i, o in (("a", 24, 31), ("b", -24, -31)):
+            case("bug_p_%s_%s" % (name, s),
+                 cpre(128) + gr(i, 128, "3 0 3 1 1 1 1", "0.", "1.e10", cards + " 0/\n 0/\n"),
+                 matxsr("0 0 %d %d" % (o, i), CP, [("pp", 1, 1)], ["'h2' 128"]), [(20, "p-001_H_002-ENDF8.0.endf")])
+    case("bug_p_h3", cpre(131) + "groupr\n -21 -22 0 24/\n 131 1 0 3 1 1 1 1/\n 'gendf'/\n 0./\n 1.e10/\n 30/\n %s/\n"
+         % " ".join("%.1fe5" % (4 * k) for k in range(31)) + " 3 50/\n 3 650/\n 0/\n 0/\n",
+         matxsr("0 0 31 24", [("p", 30), ("n", 30)], [("pp", 1, 1), ("pn", 1, 2)], ["'h3' 131"]),
+         [(20, "p-001_H_003-ENDF8.0.endf")])
+    # with MT2 the tapes are written here: GROUPR writes outside its arrays
+    # for the elastic scattering of charged particles, and can crash
+    for k, rx in enumerate(((2,), (2, 28), (2, 28, 102), (1, 2, 28, 102), (1, 2), (1, 28, 102), (28, 102))):
+        for unit, part in ((23, "p"), (24, "d"), (25, "t"), (26, "h"), (27, "a")):
+            g = Gendf(128, 8, 4, za=1002.0, awr=1.9968)
+            for temp in (300.0, 600.0)[:1 + k % 2]:
+                g.head(temp, [1.e10])
+                for mt in rx:
+                    g.vec(3, mt, {1: 9.0, 2: 6.0, 28: 2.0, 102: 1.0}[mt], nl=1 + k % 3 if mt == 1 else 1, temp=temp)
+                g.fend()
+                g.matrix(6, 2, 6.0, nl=2, temp=temp)
+                g.fend()
+                g.mend()
+            u = [0] * 9
+            for s, i, o in (("a", unit, 31), ("b", -30, -31)):
+                u[2], u[unit - 20 if unit > 22 else 0] = o, i
+                case("bug_c%s%d_%s" % (part, k, s), "moder\n %d -30/\n" % unit if s == "b" else "",
+                     matxsr(" ".join(str(x) for x in u), [(part, 8)], [("el", 1, 1)], ["'h2' 128"]),
+                     text=[(unit, g.text())])
+    # the constant sub-block is not a difference at the second temperature
+    PH = pre([128], temps="300. 600.", tol=".01") + gr(
+        -24, 128, "3 3 6 3 2 3 1", "300. 600.", "1.e10 10. 1.", (" 3/\n 6/\n 16/\n 0/\n" * 2) + " 0/\n") + "moder\n -24 25/\n"
+    H2, MH = [(20, "n-001_H_002-ENDF8.0.endf")], ["'h2' 128"]
+    case("bug_const_a", PH, matxsr("25 0 31", P30, NG, MH), H2)
+    case("bug_const_b", PH, matxsr("-24 0 -31", P30, NG, MH), H2)
+    # group counts and particles that are not those of the tape
+    for name, parts, types in (("n29", [("n", 29), ("g", 12)], NG), ("n31", [("n", 31), ("g", 12)], NG),
+                               ("g11", [("n", 30), ("g", 11)], NG), ("g13", [("n", 30), ("g", 13)], NG),
+                               ("n0", [("n", 0), ("g", 12)], NG),
+                               ("gfirst", [("g", 12), ("n", 30)], [("nscat", 2, 2), ("ng", 2, 1)]),
+                               ("swapped", [("n", 30), ("g", 12)], [("nscat", 2, 1), ("ng", 1, 2)]),
+                               ("twice", [("n", 30), ("n", 30)], [("nscat", 1, 2), ("nagain", 2, 1)]),
+                               ("unknown", [("n", 30), ("x", 30)], [("nscat", 1, 1), ("xs", 2, 2)])):
+        for s, i, o in (("a", 25, 31), ("b", -24, -31)):
+            case("bug_grp_%s_%s" % (name, s), PH, matxsr("%d 0 %d" % (i, o), parts, types, MH), H2)
+    # photonuclear data with the photons first: they get the neutron bounds
+    for name, parts, k in (("gn", [("g", 12), ("n", 30)], 1), ("g", [("g", 12)], 1), ("ng", P30, 2)):
+        case("bug_phn_" + name, cpre(9228, ".02") + gr(24, 9228, "3 3 3 1 1 1 1", "0.", "1.e10", " 3/\n 0/\n 0/\n"),
+             matxsr("0 0 31 0 0 0 0 0 24", parts, [("gg", k, k)], ["'u5' 9228"]), [(20, "g-092_U_235-ENDF8.0.endf")])
+
+    # 1102 groups: long group records, many blocks
+    nf = 1102
+    fine = ["%.7e" % (1.e-5 * 2.e12 ** (i / nf)) for i in range(nf + 1)]
+    fine = " %d/\n %s/\n" % (nf, "\n ".join(" ".join(fine[i:i + 5]) for i in range(0, nf + 1, 5)))
+    for s, i, o in (("a", 24, 31), ("b", -24, -31)):
+        case("fine_" + s, pre([128], tol=".01") + "groupr\n -21 -22 0 %d/\n 128 1 0 3 3 1 1 1/\n 'gendf'/\n 296./\n 1.e10/\n" % i
+             + fine + " 3/\n 6 2/\n 0/\n 0/\n", matxsr("%d 0 %d" % (i, o), [("n", nf)], NG[:1], MH), H2)
+
     # ---------------------------------------------------- synthetic tapes --
     N8, NS = [("n", 8)], [("nscat", 1, 1)]
     MS = ["'syn' 9228"]
@@ -519,6 +630,52 @@ def main():
             g.fend()
             g.mend()
         case(name, "", matxsr("24 0 31", N8, NS, MS), text=[(24, g.text())])
+    # tapes with one damaged line. The numbers come from a fixed generator,
+    # so the cases are the same in each run and with each Python version.
+    seed = 20161
+
+    def rnd(k):
+        nonlocal seed
+        seed = (seed * 1103515245 + 12345) % 2 ** 31
+        return (seed >> 8) % k
+
+    def base(kind):
+        g = Gendf(9228, 8, 4)
+        nz = 1 + kind % 3
+        for temp in (300.0, 600.0)[:1 + kind % 2]:
+            g.head(temp, [1.e10, 10.0, 1.0][:nz])
+            g.vec(3, 1, 5.0, nl=2, nz=nz, temp=temp)
+            g.vec(3, 2, 4.0, nz=nz, temp=temp)
+            g.vec(3, 51, 0.5, lr=22 * (kind % 2), last=8, first=5, temp=temp)
+            g.vec(3, 102, 0.1, nz=nz, temp=temp)
+            g.fend()
+            g.matrix(6, 2, 2.0, nl=4, nz=nz, temp=temp)
+            g.spectrum(6, 18, 3, 8, temp=temp)
+            g.matrix(6, 51, 0.3, nl=2, first=5, temp=temp)
+            g.fend()
+            g.spectrum(16, 102, 5, 4, 0.1, temp=temp)
+            g.fend()
+            g.mend()
+        return g.text().split("\n")
+
+    for k in range(120):
+        lines = base(k % 6)
+        i = 1 + rnd(len(lines) - 2)
+        how, col = k // 6 % 5, 11 * (2 + rnd(4))
+        if how == 0:
+            lines = lines[:i] + [""]
+        elif how == 1:
+            del lines[i]
+        elif how == 2:
+            j = 1 + rnd(len(lines) - 2)
+            lines[i], lines[j] = lines[j], lines[i]
+        elif how == 3:
+            col = 11 * rnd(2)
+            lines[i] = lines[i][:col] + (" 1.234567+3", "-9.876543-2", " 0.000000+0")[rnd(3)] + lines[i][col + 11:]
+        else:
+            lines[i] = lines[i][:col] + "%11d" % (0, 1, 2, 3, 5, 9, 17, -1)[rnd(8)] + lines[i][col + 11:]
+        case("x_%03d" % k, "", matxsr("24 0 %d" % (31, -31)[k // 30 % 2], [("n", 8), ("g", 4)], NG, MS),
+             text=[(24, "\n".join(lines))])
     print("cases: %d" % n)
 
 

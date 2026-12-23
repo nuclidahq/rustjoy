@@ -90,16 +90,29 @@ flag; no test file gives an ENDF-5 PENDF tape.
 | Check | Cases | Identical |
 | --- | --- | --- |
 | The MATXSR runs of the NJOY2016 test suite (tests 03 and 30), with test 30 also in the other tape form | 3 | **3** |
-| Variants on GROUPR and GAMINR tapes: binary and text input and output in each combination; two temperatures and three sigma zeros; self-shielded matrices (Pu-238); fission, delayed neutrons and photon production (U-235); two materials, also with a data type that has no data; thermal data (H in ZrH, Al); File 6 particles; incident protons, deuterons and alphas; photonuclear and photoatomic data; two MATXSR runs in one deck | 28 | **28** |
+| Variants on GROUPR and GAMINR tapes: binary and text input and output in each combination; two temperatures and three sigma zeros; self-shielded matrices (Pu-238); fission, delayed neutrons and photon production (U-235); two materials, also with a data type that has no data; thermal data (H in ZrH, Al); File 6 particles; incident protons, deuterons and alphas; photonuclear and photoatomic data (ENDF-6 and DLC-7E); two MATXSR runs in one deck | 32 | **32** |
+| Real materials from Be-9 to Am-242m at two temperatures and two sigma zeros, with seven particles, photon and nuclide production; binary and text tapes in turns | 26 | **26** |
+| 1,102 groups, binary and text | 2 | **2** |
+| Input with which NJOY2016 can give wrong data: incident charged particles with and without MT1 and MT2, the constant sub-block at a second temperature, particles and group counts that are not those of the tape, photons as the first particle | 100 | **100** |
 | Variants on GENDF tapes that `tools/make_variants_matxsr.py` writes: the name of each reaction, LR flags, repeated names, constant spectra, a matrix that needs two passes, 1 to 10 particles and data types, bounds without an exponent, 17 title words | 45 | **45** |
+| GENDF tapes with one damaged line (cut, removed, exchanged, or with a wrong number); always the same ones | 120 | **120** |
 | Error exits (missing tape or material, no input unit, too many submaterials, each of the array limits) | 16 | **16** |
 
-Fortran line coverage of the 92 cases: `matxsr.f90` 1,234 of 1,330
+Fortran line coverage of the 344 cases: `matxsr.f90` 1,234 of 1,330
 executable lines run (**92.8%**). Of the 96 lines not run, 95 cannot be
 reached: the output half of `lst1io` (76 lines; it is only called without
 output units), the ENDF-5 level names of `hname` (17; it sets `iverf=6`
 first), and a branch for File 2 (2; a GENDF tape has none). The other one is
 the continuation of a format that does run.
+
+The File 2 branch is probably an error in NJOY2016: line 1160 tests `mfh`
+(the file) where `mth` (the reaction) seems to be meant. It would count the
+three vectors that MT2 of an incident charged particle makes. Because it
+never runs, only one is counted, and the last two vectors are lost. The port
+does the same: with that line corrected in NJOY2016, 60 of the variants
+differ. The results of NJOY2016 do not depend on memory that it did not set:
+they are the same with `MALLOC_PERTURB_=165`. See [Known limits](../README.md#known-limits) for the other
+NJOY2016 behaviour that is copied.
 
 ## Results: DTFR
 

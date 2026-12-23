@@ -1268,7 +1268,9 @@ pub struct MatxsrOpts {
     /// The lines of the identification of the set (72 characters each).
     pub text: Vec<String>,
     /// The particles (at most 10): (name, 8 characters; number of groups).
-    /// NJOY knows the names n, g, p, d, t, h and a.
+    /// NJOY knows the names n, g, p, d, t, h and a. As in NJOY, the numbers
+    /// of groups are not compared with the tape, and the first particle gets
+    /// the first group structure of the tape: put `n` before `g`.
     pub particles: Vec<(String, i32)>,
     /// The data types (at most 10): (name, 8 characters; index in
     /// `particles` of the input particle; the same for the output particle).
