@@ -85,6 +85,22 @@ Fortran line coverage of the 18 cases: `resxsr.f90` 211 of 212
 executable lines run (**99.5%**). The line not run sets the ENDF-5 format
 flag; no test file gives an ENDF-5 PENDF tape.
 
+## Results: MATXSR
+
+| Check | Cases | Identical |
+| --- | --- | --- |
+| The MATXSR runs of the NJOY2016 test suite (tests 03 and 30), with test 30 also in the other tape form | 3 | **3** |
+| Variants on GROUPR and GAMINR tapes: binary and text input and output in each combination; two temperatures and three sigma zeros; self-shielded matrices (Pu-238); fission, delayed neutrons and photon production (U-235); two materials, also with a data type that has no data; thermal data (H in ZrH, Al); File 6 particles; incident protons, deuterons and alphas; photonuclear and photoatomic data; two MATXSR runs in one deck | 28 | **28** |
+| Variants on GENDF tapes that `tools/make_variants_matxsr.py` writes: the name of each reaction, LR flags, repeated names, constant spectra, a matrix that needs two passes, 1 to 10 particles and data types, bounds without an exponent, 17 title words | 45 | **45** |
+| Error exits (missing tape or material, no input unit, too many submaterials, each of the array limits) | 16 | **16** |
+
+Fortran line coverage of the 92 cases: `matxsr.f90` 1,234 of 1,330
+executable lines run (**92.8%**). Of the 96 lines not run, 95 cannot be
+reached: the output half of `lst1io` (76 lines; it is only called without
+output units), the ENDF-5 level names of `hname` (17; it sets `iverf=6`
+first), and a branch for File 2 (2; a GENDF tape has none). The other one is
+the continuation of a format that does run.
+
 ## Results: DTFR
 
 | Check | Cases | Identical |
@@ -409,6 +425,7 @@ versions), which is why synthetic data was needed to test them at all.
 | `leapr.f90` (3,625 lines) | `src/rustjoy/leapr.rs` | all routines |
 | `mixr.f90` (533 lines) | `src/rustjoy/mixr.rs` | all routines |
 | `resxsr.f90` (505 lines) | `src/rustjoy/resxsr.rs` | all routines |
+| `matxsr.f90` (2,512 lines) | `src/rustjoy/matxsr.rs` | all routines; the parts that cannot be reached (see [Results: MATXSR](#results-matxsr)) are left out |
 | `dtfr.f90` (1,510 lines) | `src/rustjoy/dtfr.rs` | all routines |
 | `gaminr.f90` (1,517 lines) | `src/rustjoy/gaminr.rs` | all routines |
 | `groupr.f90` (12,690 lines) | `src/rustjoy/groupr/` (`mod.rs`, `weight.rs`, `core.rs`, `mf6.rs`, `dist.rs`, `conver.rs`) and `src/rustjoy/groupr_tables.rs` (group structures and weight functions, made from the Fortran by a script) | all routines; the Madland-Nix spectrum (MF5 LF=12 in `anased`, which needs `e1` and `gami`) stops with a message |
@@ -420,7 +437,7 @@ versions), which is why synthetic data was needed to test them at all.
 | `powr.f90` (4,902 lines) | `src/rustjoy/powr/` (`mod.rs`: main routine and the fast library; `therm.rs`; `cpm.rs` and `cpm4.rs`: the CPM library) | all routines |
 | `mathm.f90` | `src/rustjoy/mathm.rs` | `erfc` with `csevl` and `initds` (SLATEC), `legndr` |
 | `endf.f90` (`skip6`, `intgio`) | `src/rustjoy/endf.rs` | added for HEATR and MODER |
-| `main.f90` | `src/rustjoy/main.rs`, `src/rustjoy/deck.rs` | banner and module loop (`moder`, `reconr`, `broadr`, `heatr`, `thermr`, `unresr`, `gaspr`, `purr`, `leapr`, `mixr`, `resxsr`, `dtfr`, `gaminr`, `groupr`, `powr`, `errorr`, `covr`, `plotr`, `viewr`, `acer`) |
+| `main.f90` | `src/rustjoy/main.rs`, `src/rustjoy/deck.rs` | banner and module loop (`moder`, `reconr`, `broadr`, `heatr`, `thermr`, `unresr`, `gaspr`, `purr`, `leapr`, `mixr`, `resxsr`, `matxsr`, `dtfr`, `gaminr`, `groupr`, `powr`, `errorr`, `covr`, `plotr`, `viewr`, `acer`) |
 | — | `src/rustjoy/prefetch.rs` | worker threads for the parallel prefetch (no Fortran equivalent) |
 | gfortran runtime | `src/rustjoy/fio.rs`, `src/common/ffmt.rs`, `src/rustjoy/fmath.rs` | sequential units, formatted I/O, `__powidf2`, libm calls |
 | — | `src/rustjoy/tape.rs` | tapes in memory (`Tape`, `TapeStore`); `main.rs` reads and writes the `tapeNN` files |

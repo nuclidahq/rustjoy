@@ -90,6 +90,10 @@ CXV="$W/corpus-mixr-var"
 python3 "$R/tools/make_variants_mixr.py" "$N" "$CXV"
 CRV="$W/corpus-resxsr-var"
 python3 "$R/tools/make_variants_resxsr.py" "$N" "$CRV"
+CMX="$W/corpus-matxsr"
+python3 "$R/tools/build_corpus.py" "$N" "$CMX" --module matxsr
+CMXV="$W/corpus-matxsr-var"
+python3 "$R/tools/make_variants_matxsr.py" "$N" "$CMXV"
 CD="$W/corpus-dtfr"
 python3 "$R/tools/build_corpus.py" "$N" "$CD" --module dtfr
 CDV="$W/corpus-dtfr-var"
@@ -166,6 +170,10 @@ echo "   mixr variants:"
 python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CXV" "$W/compare-mixr-var" | tail -1
 echo "   resxsr variants:"
 python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CRV" "$W/compare-resxsr-var" | tail -1
+echo "   matxsr:"
+python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CMX" "$W/compare-matxsr" | tail -1
+echo "   matxsr variants:"
+python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CMXV" "$W/compare-matxsr-var" | tail -1
 echo "   dtfr:"
 python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CD" "$W/compare-dtfr" | tail -1
 echo "   dtfr variants:"
@@ -294,6 +302,10 @@ for d in "$CL"/* "$CLV"/*; do [ -e "$CLA/$(basename "$d")" ] || ln -s "$d" "$CLA
 bash "$R/tools/coverage.sh" "$W/njoy-cov" "$CLA" "$W/coverage-leapr" leapr
 bash "$R/tools/coverage.sh" "$W/njoy-cov" "$CXV" "$W/coverage-mixr" mixr
 bash "$R/tools/coverage.sh" "$W/njoy-cov" "$CRV" "$W/coverage-resxsr" resxsr
+CMXA="$W/corpus-matxsr-all"
+mkdir -p "$CMXA"
+for d in "$CMX"/* "$CMXV"/*; do [ -e "$CMXA/$(basename "$d")" ] || ln -s "$d" "$CMXA/$(basename "$d")"; done
+bash "$R/tools/coverage.sh" "$W/njoy-cov" "$CMXA" "$W/coverage-matxsr" matxsr
 CDA="$W/corpus-dtfr-all"
 mkdir -p "$CDA"
 for d in "$CD"/* "$CDV"/*; do [ -e "$CDA/$(basename "$d")" ] || ln -s "$d" "$CDA/$(basename "$d")"; done

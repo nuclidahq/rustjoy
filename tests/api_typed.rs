@@ -14,6 +14,8 @@
 //! * The `h2-errorr` example as function calls gives the NJOY2016
 //!   reference tapes; errorr calls with more options give the same tapes
 //!   as their decks.
+//! * The `h2-matxsr` example as function calls gives the NJOY2016 reference
+//!   tapes; a matxsr call with GAMINR data gives the same tape as its deck.
 //! * The `h2-covr` example as function calls gives the NJOY2016 reference
 //!   tapes; covr calls with more options give the same tapes as their
 //!   decks.
@@ -36,7 +38,7 @@ use common::{mask_tape, mask_text, sha256_hex};
 
 use rustjoy::api::{
     self, AcerFast, AcerOpts, AcerOutput, AcerThermal, BroadrOpts, CovrLibrary, CovrOpts, DataKind, DtfrOpts, ErrorrOpts, ErrorrTapes, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts,
-    LeaprOpts, LeaprTemp, MixrOpts, PlotrAxes, PlotrCurve, PlotrData, PlotrOpts, PlotrPage, PlotrTapeData, PowrFast, PowrLib, PowrOpts, PowrThermal, PurrOpts, ReconrOpts, ResxsrOpts,
+    LeaprOpts, LeaprTemp, MatxsrOpts, MatxsrTapes, MixrOpts, PlotrAxes, PlotrCurve, PlotrData, PlotrOpts, PlotrPage, PlotrTapeData, PowrFast, PowrLib, PowrOpts, PowrThermal, PurrOpts, ReconrOpts, ResxsrOpts,
     SelectOpts, TapeOutput, ThermrOpts, UnresrOpts,
 };
 use rustjoy::deck::Options;
@@ -598,6 +600,73 @@ fn photon_gaminr_dtfr_give_the_reference_tapes() {
     let r = api::dtfr(&t33, Some(&t31), &d, &o).unwrap();
     let t36 = r.plot.unwrap();
     check_reference("photon-gaminr", &[("tape31", &t31), ("tape33", &t33), ("tape34", &r.tape), ("tape36", &t36)]);
+}
+
+/// `examples/h2-matxsr` as function calls gives the NJOY2016 tapes.
+#[test]
+fn h2_matxsr_gives_the_reference_tapes() {
+    let o = opts();
+    let t21 = api::to_binary(&example_tape("h2-matxsr", "tape20"), &o).unwrap().tape;
+    let r = ReconrOpts { label: "pendf for h-2 matxsr example".into(), ..ReconrOpts::new(128, 0.01) };
+    let t22 = api::reconr(&t21, &r, &o).unwrap().tape;
+    let t23 = api::broadr(&t21, &t22, &BroadrOpts::new(128, &[300.0, 600.0], 0.01), &o).unwrap().tape;
+    let g = GrouprOpts {
+        mat: 128,
+        ign: 3,
+        igg: 3,
+        iwt: 6,
+        lord: 3,
+        title: "h-2 30 neutron and 12 photon groups".into(),
+        temperatures: vec![300.0, 600.0],
+        sigma_zeros: vec![1e10],
+        reactions: vec![(3, None, String::new()), (6, None, String::new()), (16, None, String::new())],
+        output: Mode::Binary,
+        ..Default::default()
+    };
+    let t24 = api::groupr(&t21, &t23, &g, &o).unwrap().tape;
+    let m = MatxsrOpts {
+        version: 1,
+        user: "rustjoy example".into(),
+        text: vec!["h-2 from endf/b-viii.0".into()],
+        particles: vec![("n".into(), 30), ("g".into(), 12)],
+        data_types: vec![("nscat".into(), 0, 0), ("ng".into(), 0, 1)],
+        materials: vec![("h2".into(), 128, None)],
+        output: Mode::Text,
+    };
+    let tapes = MatxsrTapes { neutron: Some(&t24), ..Default::default() };
+    let t25 = api::matxsr(&tapes, &m, &o).unwrap().tape;
+    let t26 = api::matxsr(&tapes, &MatxsrOpts { output: Mode::Binary, ..m }, &o).unwrap().tape;
+    check_reference(
+        "h2-matxsr",
+        &[("tape21", &t21), ("tape22", &t22), ("tape23", &t23), ("tape24", &t24), ("tape25", &t25), ("tape26", &t26)],
+    );
+}
+
+/// matxsr with a GAMINR tape and the MAT number of the photoatomic data
+/// gives the same tape as its deck, and so does a run that stops.
+#[test]
+fn matxsr_with_photoatomic_data_gives_the_tape_of_its_deck() {
+    let o = opts();
+    let e = example_tape("photon-gaminr", "tape30");
+    let p = api::reconr(&e, &ReconrOpts::new(92, 0.01), &o).unwrap().tape;
+    let g = GaminrOpts { materials: vec![92], igg: 3, iwt: 3, lord: 3, ..Default::default() };
+    let gam = api::gaminr(&example_tape("photon-gaminr", "tape32"), &p, &g, &o).unwrap().tape;
+    let m = MatxsrOpts {
+        particles: vec![("g".into(), 12)],
+        data_types: vec![("gscat".into(), 0, 0)],
+        materials: vec![("u".into(), 9228, Some(92))],
+        output: Mode::Text,
+        ..Default::default()
+    };
+    let tapes = MatxsrTapes { photoatomic: Some(&gam), ..Default::default() };
+    let t = api::matxsr(&tapes, &m, &o).unwrap().tape;
+    let deck = "matxsr\n 0 -21 28/\n 0 ' '/\n 1 1 0 1/\n 'g'/\n 12/\n 'gscat'/\n 1/\n 1/\n 'u' 9228 92/\nstop\n";
+    let (_, d) = run_deck("matxsr", deck, &[("tape21", &gam)]);
+    assert!(t.to_bytes() == d["tape28"]);
+    assert!(t.to_bytes().windows(5).any(|w| w == b"gwt0 "));
+    // the default MAT of the photoatomic data (9200) is not on the tape
+    let bad = MatxsrOpts { materials: vec![("u".into(), 9228, None)], ..m };
+    assert!(api::matxsr(&tapes, &bad, &o).is_err());
 }
 
 /// The 141 group bounds of `examples/fe-groupr/input`.

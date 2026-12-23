@@ -12,6 +12,8 @@
 * The h2-errorr example as function calls gives the NJOY2016 reference
   tapes (Linux x86-64 only); errorr with more options, and its argument
   checks.
+* The h2-matxsr example as function calls gives the NJOY2016 reference
+  tapes (Linux x86-64 only), and the argument checks of matxsr.
 * The h2-covr example as function calls gives the NJOY2016 reference
   tapes (Linux x86-64 only); covr with more options, and its argument
   checks.
@@ -336,6 +338,30 @@ def test_photon_gaminr_dtfr():
         rustjoy.gaminr(t30, t31, materials=[], igg=3, iwt=3, lord=4)
     with pytest.raises(ValueError):
         rustjoy.dtfr(t33, None, materials=[("x", 0, 1, 0.0)])
+
+
+def test_matxsr():
+    t21 = rustjoy.to_binary(example("h2-matxsr"))
+    t22 = rustjoy.reconr(t21, mat=128, err=0.01, label="pendf for h-2 matxsr example")
+    t23 = rustjoy.broadr(t21, t22, mat=128, temperatures=[300, 600], errthn=0.01)
+    t24 = rustjoy.groupr(t21, t23, mat=128, ign=3, igg=3, iwt=6, lord=3, temperatures=[300, 600], sigma_zeros=[1e10],
+                         title="h-2 30 neutron and 12 photon groups",
+                         reactions=[(3, None, ""), (6, None, ""), (16, None, "")])
+    args = dict(particles=[("n", 30), ("g", 12)], data_types=[("nscat", "n", "n"), ("ng", "n", "g")],
+                materials=[("h2", 128)], version=1, user="rustjoy example", text=["h-2 from endf/b-viii.0"])
+    t25 = rustjoy.matxsr(t24, output="text", **args)
+    t26 = rustjoy.matxsr(t24, **args)
+    assert t25.mode == "text" and t26.mode == "binary"
+    assert rustjoy.matxsr(t24, output="text", **dict(args, materials=[("h2", 128, None)])) == t25
+    if LINUX_X86_64:
+        check_reference("h2-matxsr", {"tape21": t21, "tape22": t22, "tape23": t23, "tape24": t24, "tape25": t25,
+                                      "tape26": t26})
+    with pytest.raises(ValueError, match="no particle"):
+        rustjoy.matxsr(t24, **dict(args, data_types=[("np", "n", "p")]))
+    with pytest.raises(ValueError):
+        rustjoy.matxsr(t24, **dict(args, materials=[]))
+    with pytest.raises(rustjoy.NjoyError):
+        rustjoy.matxsr(t24, **dict(args, materials=[("x", 9999)]))
 
 
 def fe_groups():

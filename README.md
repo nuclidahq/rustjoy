@@ -31,11 +31,11 @@ It is a **drop-in replacement for NJOY**: give it your existing NJOY input
 deck and tapes, and it writes the same tapes and the same listing, byte for
 byte.
 
-**20 modules are ported**, each in full:
+**21 modules are ported**, each in full:
 
 `MODER` · `RECONR` · `BROADR` · `HEATR` · `THERMR` · `UNRESR` · `GASPR` ·
-`PURR` · `LEAPR` · `MIXR` · `RESXSR` · `DTFR` · `GAMINR` · `GROUPR` · `POWR` ·
-`ERRORR` · `COVR` · `PLOTR` · `VIEWR` · `ACER`
+`PURR` · `LEAPR` · `MIXR` · `RESXSR` · `MATXSR` · `DTFR` · `GAMINR` · `GROUPR` ·
+`POWR` · `ERRORR` · `COVR` · `PLOTR` · `VIEWR` · `ACER`
 
 ### Why rewrite NJOY in Rust?
 
@@ -44,7 +44,7 @@ it is a large Fortran program that is hard to build, embed and speed up.
 rustjoy keeps the results and changes the rest:
 
 * ⚡ **Faster.** On one thread, 2.8× faster than an optimised NJOY2016 build
-  in total over [2,392 cases](#speed), and not slower on any of them. More
+  in total over [2,484 cases](#speed), and not slower on any of them. More
   threads make it faster still, and never change a single output byte.
 * 📦 **Easy to install.** `pip install rustjoy` gives ready-made wheels for
   Linux, macOS and Windows. You do not need a Fortran compiler.
@@ -56,7 +56,7 @@ rustjoy keeps the results and changes the rest:
   Fortran reads memory that is not set or writes past an array. In rustjoy,
   every array access is checked, and these places are listed under
   [Known limits](#known-limits).
-* ✅ **Proven equal.** More than 2,300 cases give the same bytes as
+* ✅ **Proven equal.** More than 2,400 cases give the same bytes as
   NJOY2016 (see [below](#a-drop-in-replacement-for-njoy)).
 
 ---
@@ -171,10 +171,10 @@ rustjoy < input
 
 `NJOY_THREADS=n` sets the number of threads (default: the number of CPUs;
 `1` turns them off). The output is the same for any value. A deck can use
-any of the 20 ported modules; for a module that is not ported, run it with
+any of the 21 ported modules; for a module that is not ported, run it with
 NJOY2016 on the same tapes.
 
-[`examples/`](examples) has 16 ready-to-run input decks with their ENDF files.
+[`examples/`](examples) has 17 ready-to-run input decks with their ENDF files.
 
 ### Rust library
 
@@ -237,6 +237,7 @@ options, data formats and error exits that the test suite does not use.
 | LEAPR  | 7   | 66  | ✅ 73 / 73   | 97.6% |
 | MIXR   | –   | 28  | ✅ 28 / 28   | 99.4% |
 | RESXSR | –   | 18  | ✅ 18 / 18   | 99.5% |
+| MATXSR | 3   | 89  | ✅ 92 / 92   | 92.8% |
 | DTFR   | 1   | 32  | ✅ 33 / 33   | 98.9% |
 | GAMINR | 3   | 33  | ✅ 36 / 36   | 99.0% |
 | GROUPR | 48  | 115 | ✅ 163 / 163 | 89.3% |
@@ -246,7 +247,7 @@ options, data formats and error exits that the test suite does not use.
 | PLOTR  | 2   | 44  | ✅ 46 / 46   | 92.4% |
 | VIEWR  | 113 | 83  | ✅ 196 / 196 | 99.4% |
 | ACER   | 182 | 198 | ✅ 380 / 380 | 86.1% |
-| **Total** | **1,059** | **1,321** | **✅ 2,380 / 2,380** | |
+| **Total** | **1,062** | **1,410** | **✅ 2,472 / 2,472** | |
 
 "–": no NJOY2016 test calls this module. Not in the totals: 6 RECONR cases
 with made-up Adler-Adler and hybrid data, where NJOY2016 reads an unset
@@ -284,7 +285,7 @@ The benchmark is rustjoy on **one thread** against NJOY2016 built with `-O3`:
 | RECONR Pu-239 (test 27) | 8.3 s | **2.3 s** | **3.7×** | 1.0 s |
 | LEAPR, test 80 | 109 s | **46.8 s** | **2.3×** | 20.4 s |
 | BROADR U-235, ENDF/B-VIII.0 (test 65) | 9.0 s | **6.7 s** | **1.4×** | 3.0 s |
-| **All 20 modules, 2,392 cases** | 2,238 s | **811 s** | **2.8×** | 489 s |
+| **All 21 modules, 2,484 cases** | 2,251 s | **813 s** | **2.8×** | 491 s |
 
 Wall-clock time on one Linux machine (the best run of each program). NJOY2016
 is the Release build (`cmake -DCMAKE_BUILD_TYPE=Release`, gfortran 13 `-O3`).
@@ -293,9 +294,9 @@ The cases are those of the byte-for-byte comparison, the small ones too. With
 
 **No case is slower than NJOY2016** on one thread:
 
-* 327 cases of 1 s or more: at least 1.27× faster.
-* 1,825 cases of 10 ms or more: all are faster.
-* 567 shorter cases, of which many only start and stop with an error message
+* 328 cases of 1 s or more: at least 1.27× faster.
+* 1,863 cases of 10 ms or more: all are faster.
+* 621 shorter cases, of which many only start and stop with an error message
   (about 2 ms): faster, by a few per cent for the shortest.
 
 NJOY2016's own CMake default build has no optimisation (`-O0`). That build
@@ -394,7 +395,7 @@ The library has its own tests, in three groups:
 * **Integration tests** run the operations on real ENDF files
   (`tests/flow.rs` and `python/tests/integration/`).
 * **Example tests**: `python/tests/examples/` has one Python file for
-  each of the 16 decks (`test_NAME.py` for `examples/NAME/input`). Each
+  each of the 17 decks (`test_NAME.py` for `examples/NAME/input`). Each
   file does the work of its deck with the Python operations and compares the
   files with the same NJOY2016 checksums. The docs page "Validation of the
   examples" tells where an operation is not byte for byte the same as an NJOY
@@ -478,6 +479,10 @@ runs thousands of cases made from the NJOY2016 test suite.
    **RESXSR corpus**: no test calls RESXSR either, so
    `tools/make_variants_resxsr.py` makes all 18 cases (RECONR and
    sometimes BROADR or MODER by the Fortran, then RESXSR).
+   **MATXSR corpus**: the MATXSR calls of tests 03 and 30 (3 cases), and
+   `tools/make_variants_matxsr.py` adds 89 variants (GENDF tapes from
+   GROUPR and GAMINR by the Fortran, or written by the script for reactions
+   and limits that no evaluation here has, then MATXSR).
    **DTFR corpus**: the same for the one DTFR call (test 03), and
    `tools/make_variants_dtfr.py` adds 32 variants (the module chain of a
    test up to its GROUPR run, or RECONR, BROADR, GROUPR or GAMINR, by the
@@ -638,6 +643,15 @@ purpose:
   If more than 50 points in a row are inside the tolerance, the Fortran
   writes past the array. The port uses a larger array, so it can differ
   from the Fortran in that case. No case here keeps more than 50.
+* MATXSR never sets the file name of a binary MATXS file. The word holds
+  what was in the array before: the name of the last material. The port
+  writes the same. A text MATXS file has the correct name, `matxs`.
+* MATXSR has no name for MT 850 to 874 (lumped covariance reactions) and
+  uses a variable that is not set. The port uses blanks. GROUPR does not
+  write these MTs, so no case here has them.
+* MATXSR does not check some of its arrays (for example 3,000 vector and
+  3,000 matrix names). The port has some space after the main array and
+  then stops with a panic, where the Fortran writes over other data.
 * DTFR with `nplot=0` writes its plot commands to unit 0, which is the
   listing (`nsyso` is `ERROR_UNIT`, connected to `output`). The port
   writes them to the listing too.

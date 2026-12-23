@@ -1,0 +1,52 @@
+moder
+ 20 -21/
+reconr
+ -21 -22/
+ 'pendf for h-2 matxsr example'/
+ 128 0/
+ .01/
+ 0/
+broadr
+ -21 -22 -23/
+ 128 2 0 0 0./
+ .01/
+ 300. 600./
+ 0/
+groupr
+ -21 -23 0 -24/
+ 128 3 3 6 3 2 1 1/
+ 'h-2 30 neutron and 12 photon groups'/
+ 300. 600./
+ 1.e10/
+ 3/
+ 6/
+ 16/
+ 0/
+ 3/
+ 6/
+ 16/
+ 0/
+ 0/
+matxsr
+ -24 0 25/
+ 1 'rustjoy example'/
+ 2 2 1 1/
+ 'h-2 from endf/b-viii.0'/
+ 'n' 'g'/
+ 30 12/
+ 'nscat' 'ng'/
+ 1 1/
+ 1 2/
+ 'h2' 128/
+matxsr
+ -24 0 -26/
+ 1 'rustjoy example'/
+ 2 2 1 1/
+ 'h-2 from endf/b-viii.0'/
+ 'n' 'g'/
+ 30 12/
+ 'nscat' 'ng'/
+ 1 1/
+ 1 2/
+ 'h2' 128/
+stop

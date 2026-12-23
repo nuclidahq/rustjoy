@@ -1,0 +1,12 @@
+# NJOY2016 results for this example, checked by tests/examples.rs.
+# Made with NJOY2016 commit ab27c64 (gfortran, CMake defaults, Linux x86-64).
+# Each file line: SHA-256 of the masked bytes, length in bytes, file name.
+exit 0
+dbaebf17ecdedb45906d5e96faa6ece50448427cfadfb8aea0c129e2fe3a7250 57636 output
+d1c45b6b04f38b1472fbe54b406ce10edd96274cf48a659be5c0bf89ee8adb32 1165 stdout
+9c2ae41d779fcbf819a4d4b38fc0a8617b0f88625a34376fb56ff5f15367a11c 105440 tape21
+5d83daeae6c07311a81c612ca7eb60dc202e92678e357d8c63d1e6e163c52628 28468 tape22
+97e15b9d5bfecfaacb1882220aaac36a26265a2d6cadfe9c8bbf1b0bbcb75238 53672 tape23
+2bc7ae8c5c00ba12651c595b575d4d2af1de9189848425720bc4c9d5d7de20d8 55976 tape24
+f108c1c1995fc47ea1f0e7af4d30e0e8227ccf69ea89697af3c844e04c9f8f8b 37336 tape25
+9e94c0453a2ccc6fb18709f7081d1588e6e6c2c848bd190c9d387dd12c589c02 13272 tape26

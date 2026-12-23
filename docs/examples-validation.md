@@ -1,9 +1,9 @@
 # Validation of the examples
 
 Each input deck in `examples/` has the SHA-256 checksum of each file that
-NJOY2016 writes for it (`examples/NAME/reference.txt`). There are 16 decks.
+NJOY2016 writes for it (`examples/NAME/reference.txt`). There are 17 decks.
 They use all the modules: RECONR, BROADR, HEATR, THERMR, UNRESR, PURR,
-GASPR, GROUPR, GAMINR, ERRORR, COVR, MIXR, RESXSR, LEAPR, ACER, DTFR,
+GASPR, GROUPR, GAMINR, ERRORR, COVR, MIXR, RESXSR, MATXSR, LEAPR, ACER, DTFR,
 PLOTR, VIEWR and MODER.
 
 Two test suites compare with these checksums:
@@ -16,7 +16,7 @@ Two test suites compare with these checksums:
   its deck with the
   Python operations (`Evaluation | Reconstruct() | ...`) and compares the
   files. The modules that do not have an operation yet (ERRORR, COVR, PLOTR,
-  VIEWR, ACER) run with the functions of {mod}`rustjoy.njoy`. So does
+  VIEWR, ACER, MATXSR) run with the functions of {mod}`rustjoy.njoy`. So does
   DTFR in the `photon-gaminr` deck, which writes two materials in one
   table.
 

@@ -9,7 +9,7 @@ rustjoy < input
 ```
 
 The modules are MODER, RECONR, BROADR, HEATR, THERMR, UNRESR, GASPR, PURR,
-LEAPR, MIXR, RESXSR, DTFR, GAMINR, GROUPR, POWR, ERRORR, COVR, PLOTR,
+LEAPR, MIXR, RESXSR, MATXSR, DTFR, GAMINR, GROUPR, POWR, ERRORR, COVR, PLOTR,
 VIEWR and ACER. Another module name
 stops the run with `illegal module name`; run those modules with the
 Fortran `njoy` on the same tapes.
@@ -27,4 +27,4 @@ The output is the same for each number.
 NJOY2016 it ports.
 
 The [`examples/`](https://github.com/nuclidahq/rustjoy/tree/main/examples)
-folder has 12 input decks with their ENDF files.
+folder has 17 input decks with their ENDF files.
