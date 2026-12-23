@@ -22,8 +22,9 @@ The errors have:
 * `detail`: the message without the operation.
 
 An exception of your own Python code (a hook, a `Tap` or an `Operation(function)`)
-comes back as it was, also with `position` and `operation`. An attribute that the
-exception already has does not change.
+keeps its type and its message. It gets `position` and `operation`, and a note such
+as `in operation 2 (Tap(check)) of the pipeline`. An attribute that the exception
+already has does not change.
 
 {class}`~rustjoy.NjoyError` also has `module`, `message`, `exit_code`,
 `listing` and `terminal`: the same as NJOY gives.
