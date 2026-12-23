@@ -105,8 +105,11 @@ pub(crate) fn rowsi(v: &[i32], per: usize, w: usize) -> Vec<String> {
     out
 }
 
-/// gfortran's messages for allocate/deallocate errors.
-pub(crate) fn alloc_iv(flag: &mut bool, v: &mut IV, n: i32, name: &str) {
+/// Extra words of the arrays with one value for each material: less than
+/// `SLACK`, because `init` makes many of them and each is cleared.
+const SLACK_MATERIALS: usize = 512;
+
+fn not_allocated(flag: &mut bool, name: &str) {
     if *flag {
         fatal_runtime(&format!(
             "Fortran runtime error: Attempting to allocate already allocated variable '{}'",
@@ -114,18 +117,23 @@ pub(crate) fn alloc_iv(flag: &mut bool, v: &mut IV, n: i32, name: &str) {
         ));
     }
     *flag = true;
+}
+
+/// gfortran's messages for allocate/deallocate errors.
+pub(crate) fn alloc_iv(flag: &mut bool, v: &mut IV, n: i32, name: &str) {
+    not_allocated(flag, name);
     *v = IV::new(n.max(0) as usize + SLACK);
 }
 
 pub(crate) fn alloc_rv(flag: &mut bool, v: &mut RV, n: i32, name: &str) {
-    if *flag {
-        fatal_runtime(&format!(
-            "Fortran runtime error: Attempting to allocate already allocated variable '{}'",
-            name
-        ));
-    }
-    *flag = true;
+    not_allocated(flag, name);
     *v = RV::new(n.max(0) as usize + SLACK);
+}
+
+/// `alloc_iv` for one value for each of the `n` materials.
+pub(crate) fn alloc_materials(flag: &mut bool, v: &mut IV, n: i32, name: &str) {
+    not_allocated(flag, name);
+    *v = IV::new(n.max(0) as usize + SLACK_MATERIALS);
 }
 
 pub(crate) fn dealloc(flag: &mut bool, name: &str) {

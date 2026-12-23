@@ -5,33 +5,36 @@ versions of the port. See the [README](../README.md#speed) for the summary.
 
 ## All modules against optimised NJOY2016 (fifth round)
 
-This is the current state. `tools/speed.py` runs all the cases of the
-byte-for-byte comparison, one at a time, with NJOY2016 `-O3`, with rustjoy on
-one thread and with rustjoy on 4 threads. Wall-clock seconds, the sum of the
-best runs, on one Linux machine with 4 virtual CPUs (Intel Xeon, 2.1 GHz):
+This is the current state. The benchmark is rustjoy on **one thread** against
+NJOY2016 built with `-O3`. The times with 4 threads are there for information.
 
-| Module | Cases | NJOY2016 `-O3` | rustjoy, 1 thread | rustjoy, 4 threads | 1 thread | 4 threads |
+`tools/speed.py` runs all the cases of the byte-for-byte comparison, one at a
+time. Wall-clock seconds, the sum of the best runs, on one Linux machine with 4
+virtual CPUs (Intel Xeon, 2.1 GHz):
+
+| Module | Cases | NJOY2016 `-O3` | rustjoy, 1 thread | Speed-up, 1 thread | (4 threads) | (speed-up, 4 threads) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| MODER | 428 | 104 | 14.5 | 14.2 | 7.1x | 7.3x |
-| RECONR | 177 | 297 | 73.8 | 38.1 | 4.0x | 7.8x |
-| BROADR | 166 | 210 | 111 | 49.7 | 1.9x | 4.2x |
-| HEATR | 119 | 132 | 46.8 | 46.8 | 2.8x | 2.8x |
-| THERMR | 63 | 341 | 100 | 32.1 | 3.4x | 10.6x |
-| UNRESR | 40 | 5.90 | 2.61 | 2.51 | 2.3x | 2.3x |
-| GASPR | 69 | 41.3 | 11.8 | 11.8 | 3.5x | 3.5x |
-| PURR | 120 | 69.2 | 43.0 | 21.8 | 1.6x | 3.2x |
-| LEAPR | 73 | 148 | 66.5 | 35.4 | 2.2x | 4.2x |
-| MIXR | 28 | 33.0 | 4.94 | 5.13 | 6.7x | 6.4x |
-| RESXSR | 18 | 18.7 | 6.19 | 6.06 | 3.0x | 3.1x |
-| DTFR | 33 | 1.36 | 0.61 | 0.59 | 2.2x | 2.3x |
-| GAMINR | 36 | 8.36 | 5.10 | 5.16 | 1.6x | 1.6x |
-| GROUPR | 163 | 64.1 | 26.9 | 26.1 | 2.4x | 2.5x |
-| POWR | 44 | 0.62 | 0.10 | 0.10 | 6.1x | 6.3x |
-| ERRORR | 121 | 461 | 232 | 128 | 2.0x | 3.6x |
-| COVR | 73 | 9.09 | 2.50 | 2.42 | 3.6x | 3.8x |
-| PLOTR | 46 | 3.37 | 1.21 | 1.25 | 2.8x | 2.7x |
-| VIEWR | 195 | 9.60 | 5.69 | 5.69 | 1.7x | 1.7x |
-| ACER | 380 | 280 | 55.1 | 55.8 | 5.1x | 5.0x |
+| MODER | 428 | 104 | 14.5 | **7.1x** | 14.2 | 7.3x |
+| RECONR | 177 | 297 | 73.8 | **4.0x** | 38.1 | 7.8x |
+| BROADR | 166 | 210 | 111 | **1.9x** | 49.7 | 4.2x |
+| HEATR | 119 | 132 | 46.8 | **2.8x** | 46.8 | 2.8x |
+| THERMR | 63 | 341 | 100 | **3.4x** | 32.1 | 10.6x |
+| UNRESR | 40 | 5.90 | 2.61 | **2.3x** | 2.51 | 2.3x |
+| GASPR | 69 | 41.3 | 11.8 | **3.5x** | 11.8 | 3.5x |
+| PURR | 120 | 69.2 | 43.0 | **1.6x** | 21.8 | 3.2x |
+| LEAPR | 73 | 148 | 66.5 | **2.2x** | 35.4 | 4.2x |
+| MIXR | 28 | 33.0 | 4.94 | **6.7x** | 5.13 | 6.4x |
+| RESXSR | 18 | 18.7 | 6.19 | **3.0x** | 6.06 | 3.1x |
+| DTFR | 33 | 1.36 | 0.61 | **2.2x** | 0.59 | 2.3x |
+| GAMINR | 36 | 8.36 | 5.10 | **1.6x** | 5.16 | 1.6x |
+| GROUPR | 163 | 64.1 | 26.9 | **2.4x** | 26.1 | 2.5x |
+| POWR | 44 | 0.62 | 0.10 | **6.1x** | 0.10 | 6.3x |
+| ERRORR | 121 | 461 | 232 | **2.0x** | 128 | 3.6x |
+| COVR | 73 | 9.09 | 2.50 | **3.6x** | 2.42 | 3.8x |
+| PLOTR | 46 | 3.37 | 1.21 | **2.8x** | 1.25 | 2.7x |
+| VIEWR | 195 | 9.60 | 5.69 | **1.7x** | 5.69 | 1.7x |
+| ACER | 380 | 280 | 55.1 | **5.1x** | 55.8 | 5.0x |
+| **All** | 2,392 | 2,238 | 811 | **2.8x** | 489 | 4.6x |
 
 Two cases are not in the table: MODER `10_2_a`, whose input NJOY2016 cannot
 make, and VIEWR `v2_text2`, where the `-O3` build of NJOY2016 stopped with a
@@ -67,27 +70,28 @@ What changed (no floating-point operation of a result or its order changes):
 * **Start.** The Linux programs are linked at a fixed address (`build.rs`). The
   loader does not correct 14,000 addresses at each start (0.15 ms).
 
-The shortest runs only start and stop (about 2 ms). For the 54 short cases with
-the smallest gain, the two programs ran in turns, 200 times each: the median of
-rustjoy was lower in 53, and equal within 1% in the last (POWR `err_c_grp`,
-1,000 runs each).
+The shortest runs only start and stop (about 2 ms). A single measurement of
+them scatters by more than the gain. So the two programs ran in turns, 300 to
+1,200 times each, on one thread, for the 43 short cases with the smallest gain:
+the median of rustjoy is lower in all of them (by 1% to 25%).
 
-Against the `-O0` build, one run or the best of two (seconds):
+Against the `-O0` build, on one thread, one run or the best of two (seconds):
 
-| Case | NJOY2016 `-O0` | rustjoy, 4 threads | Speed-up |
+| Case | NJOY2016 `-O0` | rustjoy, 1 thread | Speed-up |
 | --- | ---: | ---: | ---: |
-| RECONR U-235, JENDL-3.3 (test 17) | 115 | 3.04 | 38x |
-| RECONR U-235, ENDF/B-VIII.0 (test 65) | 101 | 3.19 | 32x |
-| RECONR Pu-239 (test 27) | 19.3 | 1.15 | 17x |
-| BROADR U-235, ENDF/B-VIII.0 (test 65) | 34.7 | 3.72 | 9.3x |
-| LEAPR, test 80 | 199 | 24.4 | 8.2x |
+| RECONR U-235, JENDL-3.3 (test 17) | 115 | 10.4 | 11.1x |
+| RECONR U-235, ENDF/B-VIII.0 (test 65) | 101 | 9.91 | 10.2x |
+| RECONR Pu-239 (test 27) | 19.3 | 2.32 | 8.3x |
+| BROADR U-235, ENDF/B-VIII.0 (test 65) | 34.7 | 7.84 | 4.4x |
+| LEAPR, test 80 | 199 | 60.8 | 3.3x |
 
 To run this again: `tools/speed.py <njoy -O3> <rustjoy> <out.jsonl> <corpus>...`
 on a machine where nothing else runs.
 
 ## Against three builds of NJOY2016 (first measurement)
 
-This table and the rounds below are older than the table above.
+This table and the rounds below are older than the table above. Many of their
+speed-ups are for 4 threads.
 
 NJOY2016's CMake file sets no compiler flags of its own. With no build
 type, gfortran compiles with no optimisation (`-O0`); with

@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>The NJOY2016 nuclear data processing code, rewritten in Rust.</b><br>
-  Same input decks. Same output, byte for byte. Up to 12× faster.
+  Same input decks. Same output, byte for byte. 2.8× faster on one thread.
 </p>
 
 <p align="center">
@@ -43,9 +43,9 @@ NJOY2016 is trusted and well tested, and we wanted to keep exactly that. But
 it is a large Fortran program that is hard to build, embed and speed up.
 rustjoy keeps the results and changes the rest:
 
-* ⚡ **Faster.** 3× to 12× faster than an optimised NJOY2016 build on the
-  large cases [below](#speed), and not slower on any of 2,392 cases, with safe
-  multithreading that never changes a single output byte.
+* ⚡ **Faster.** On one thread, 2.8× faster than an optimised NJOY2016 build
+  in total over [2,392 cases](#speed), and not slower on any of them. More
+  threads make it faster still, and never change a single output byte.
 * 📦 **Easy to install.** `pip install rustjoy` gives ready-made wheels for
   Linux, macOS and Windows. You do not need a Fortran compiler.
 * 🐍 **A library, not only a program.** Join operations with `|` in Python or
@@ -272,40 +272,37 @@ checked](#how-equivalence-is-checked) describes the method.
 ## Speed
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/nuclidahq/rustjoy/main/docs/assets/speedup.svg" alt="rustjoy is 3.1 to 12.3 times faster than an optimised NJOY2016 build" width="720">
+  <img src="https://raw.githubusercontent.com/nuclidahq/rustjoy/main/docs/assets/speedup.svg" alt="On one thread, each rustjoy module is 1.6 to 7.1 times faster than an optimised NJOY2016 build" width="720">
 </p>
 
-| Case | NJOY2016 `-O3` | rustjoy, 1 thread | rustjoy, 4 threads | Speed-up |
+The benchmark is rustjoy on **one thread** against NJOY2016 built with `-O3`:
+
+| Case | NJOY2016 `-O3` | rustjoy, 1 thread | Speed-up | (rustjoy, 4 threads) |
 | --- | ---: | ---: | ---: | ---: |
-| RECONR U-235, JENDL-3.3 (test 17) | 37.0 s | 7.9 s | **3.0 s** | **12.3×** |
-| THERMR, all 63 cases | 341 s | 100 s | **32.1 s** | **10.6×** |
-| RECONR U-235, ENDF/B-VIII.0 (test 65) | 29.8 s | 7.4 s | **3.0 s** | **9.9×** |
-| RECONR Pu-239 (test 27) | 8.3 s | 2.3 s | **1.0 s** | **8.6×** |
-| RECONR, all 177 cases | 297 s | 73.8 s | **38.1 s** | **7.8×** |
-| LEAPR, test 80 | 109 s | 46.8 s | **20.4 s** | **5.3×** |
-| ACER, all 380 cases | 280 s | 55.1 s | **55.8 s** | **5.0×** |
-| BROADR, all 166 cases | 210 s | 111 s | **49.7 s** | **4.2×** |
-| ERRORR, all 121 cases | 461 s | 232 s | **128 s** | **3.6×** |
-| BROADR U-235, ENDF/B-VIII.0 (test 65) | 9.0 s | 6.7 s | **3.0 s** | **3.1×** |
-| **All 20 modules, 2,392 cases** | 2238 s | 811 s | **489 s** | **4.6×** |
+| RECONR U-235, JENDL-3.3 (test 17) | 37.0 s | **7.9 s** | **4.7×** | 3.0 s |
+| RECONR U-235, ENDF/B-VIII.0 (test 65) | 29.8 s | **7.4 s** | **4.0×** | 3.0 s |
+| RECONR Pu-239 (test 27) | 8.3 s | **2.3 s** | **3.7×** | 1.0 s |
+| LEAPR, test 80 | 109 s | **46.8 s** | **2.3×** | 20.4 s |
+| BROADR U-235, ENDF/B-VIII.0 (test 65) | 9.0 s | **6.7 s** | **1.4×** | 3.0 s |
+| **All 20 modules, 2,392 cases** | 2,238 s | **811 s** | **2.8×** | 489 s |
 
-Wall-clock time on one Linux machine with 4 virtual CPUs (the best run of
-each program; a machine with more cores gains more). NJOY2016 is the Release
-build (`cmake -DCMAKE_BUILD_TYPE=Release`, gfortran 13 `-O3`). "All cases" are
-the cases of the byte-for-byte comparison, the small ones too.
+Wall-clock time on one Linux machine (the best run of each program). NJOY2016
+is the Release build (`cmake -DCMAKE_BUILD_TYPE=Release`, gfortran 13 `-O3`).
+The cases are those of the byte-for-byte comparison, the small ones too. With
+4 threads on 4 virtual CPUs, the total is 4.6× faster than NJOY2016.
 
-**No case is slower than NJOY2016**, on one thread or on four:
+**No case is slower than NJOY2016** on one thread:
 
-* 327 cases of 1 s or more: at least 1.27× faster, also on one thread.
+* 327 cases of 1 s or more: at least 1.27× faster.
 * 1,825 cases of 10 ms or more: all are faster.
 * 567 shorter cases, of which many only start and stop with an error message
-  (about 2 ms): faster, or level within the scatter of the measurement.
+  (about 2 ms): faster, by a few per cent for the shortest.
 
 NJOY2016's own CMake default build has no optimisation (`-O0`). That build
 is the reference for the byte-for-byte checks, because rustjoy copies its
-arithmetic exactly. Against it, rustjoy is 8× to 38× faster on the
-five single cases of the table. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md)
-for each module.
+arithmetic exactly. Against it, rustjoy on one thread is 3× to 11× faster on
+the five single cases of the table. See
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md) for each module.
 
 The speed comes from work that does not change a floating-point operation of
 a result or its order: better data structures, fewer memory allocations,
