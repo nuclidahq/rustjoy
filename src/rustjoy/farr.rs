@@ -8,13 +8,54 @@
 
 use std::ops::{Index, IndexMut};
 
+/// Arrays from this number of values on (1 MB) are cleared by the system.
+const LARGE: usize = 1 << 17;
+
+/// `vec![0.0; n]` for a large n, without a write to each value: memory that
+/// was in use before goes back to the system, which gives zeros at the first
+/// use of a page.
+fn large_zeros(n: usize) -> Vec<f64> {
+    #[cfg(target_os = "linux")]
+    {
+        extern "C" {
+            fn madvise(addr: *mut std::ffi::c_void, length: usize, advice: i32) -> i32;
+        }
+        const MADV_DONTNEED: i32 = 4;
+        // (a multiple of each page size)
+        const PAGE: usize = 1 << 16;
+        let mut v: Vec<f64> = Vec::with_capacity(n);
+        let start = v.as_mut_ptr().cast::<u8>();
+        let bytes = n * 8;
+        let from = start.align_offset(PAGE).min(bytes);
+        let to = from + (bytes - from) / PAGE * PAGE;
+        // SAFETY: the whole pages from..to are in this allocation, which
+        // nothing else uses, and it is private memory of the process without
+        // a file, so that they are zero after the advice; if it fails they
+        // are cleared here. The other bytes are cleared too, and zero bytes
+        // are the value 0.0.
+        unsafe {
+            if madvise(start.add(from).cast(), to - from, MADV_DONTNEED) != 0 {
+                std::ptr::write_bytes(start.add(from), 0, to - from);
+            }
+            std::ptr::write_bytes(start, 0, from);
+            std::ptr::write_bytes(start.add(to), 0, bytes - to);
+            v.set_len(n);
+        }
+        v
+    }
+    #[cfg(not(target_os = "linux"))]
+    vec![0.0; n]
+}
+
 /// Owning 1-based real array (`real(kr),dimension(:),allocatable`).
 #[derive(Clone, Default, Debug)]
 pub struct RV(pub Vec<f64>);
 
 impl RV {
     pub fn new(n: usize) -> Self {
-        RV(vec![0.0; n])
+        // (work arrays as large as in the Fortran, of which a run uses only
+        // the first part)
+        RV(if n < LARGE { vec![0.0; n] } else { large_zeros(n) })
     }
     pub fn len(&self) -> i32 {
         self.0.len() as i32
@@ -102,6 +143,12 @@ impl RM {
     pub fn new(n1: usize, n2: usize) -> Self {
         RM { n1, v: vec![0.0; n1 * n2] }
     }
+    /// The column `a(1:n1,j)`.
+    #[inline]
+    pub fn col_mut(&mut self, j: i32) -> &mut [f64] {
+        let o = (j - 1) as usize * self.n1;
+        &mut self.v[o..o + self.n1]
+    }
 }
 impl Index<(i32, i32)> for RM {
     type Output = f64;
@@ -171,4 +218,21 @@ pub fn unpack_text(r: &[f64]) -> Vec<u8> {
     }
     bytes.truncate(68);
     bytes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_large_array_is_zero_after_memory_was_used() {
+        for n in [LARGE - 1, LARGE, LARGE + 1, 3 * LARGE + 777, 2_004_096] {
+            for _ in 0..4 {
+                let mut a = RV::new(n);
+                assert_eq!(a.0.len(), n);
+                assert!(a.0.iter().all(|x| x.to_bits() == 0));
+                a.0.fill(1.0);
+            }
+        }
+    }
 }

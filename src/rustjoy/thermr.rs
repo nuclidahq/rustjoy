@@ -3234,7 +3234,7 @@ impl Thermr {
 
             //--loop over given incident energy grid.
             let inp = std::sync::Arc::new(CeIn { sp: sp.clone(), nl, nnl, nbeta, jmax, tev, tol, temp });
-            let mut ra = ce_workers(&inp, nne, emu_energy, c.threads);
+            let mut ra = ce_workers(&inp, nne, emu_energy, c.threads());
             let mut jnz = 0i32;
             for ie in 1..=nne {
                 let iu = ie as usize;
@@ -3371,7 +3371,7 @@ impl Thermr {
                 c.error("sig", "illegal option.", " ");
             }
             let inp = std::sync::Arc::new(CeIn { sp: sp.clone(), nl, nnl, nbeta, jmax, tev, tol, temp });
-            let mut ra = ce_workers(&inp, nne, epm_energy, c.threads);
+            let mut ra = ce_workers(&inp, nne, epm_energy, c.threads());
             for ie in 1..=nne {
                 let iu = ie as usize;
                 let o = match ra.as_mut().and_then(|r| r.take(ie as usize)) {

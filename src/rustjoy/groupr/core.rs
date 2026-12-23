@@ -345,6 +345,78 @@ impl Groupr {
                 }
                 let ffv = V2::new(ff, nlg as usize);
                 let ig1 = self.p_ig1;
+                // The usual case: no group below the first one. Each element
+                // of ans gets one term here, so the order of the loops is
+                // free. (A term with ff=0 is 0 or -0 for a finite rr, and it
+                // changes nothing, because the sums start at 0.)
+                let (nl1, nz1) = ((*nl).max(0) as usize, nz.max(0) as usize);
+                let mut finite = true;
+                self.p_rr.clear();
+                for iz in 1..=nz {
+                    for il in 1..=*nl {
+                        let a = self.stmp[(iz, il)] * self.ftmp[(iz, il)];
+                        let b = self.slst[(iz, il)] * self.flst[(iz, il)];
+                        let rr = (b + (a - b) * t1) * wq;
+                        finite &= rr.is_finite();
+                        self.p_rr.push(rr);
+                    }
+                }
+                if finite && ig1 >= *iglo && nl1 > 0 && nz1 > 0 {
+                    let mut last = self.p_ng1.max(0) as usize;
+                    let rows = |ig: usize| &ffv.v[(ig - 1) * ffv.ld..][..nl1];
+                    while last > 0 && rows(last).iter().all(|f| *f == zero) {
+                        last -= 1;
+                    }
+                    let first = (ig1 - *iglo + 1) as usize;
+                    let ans_n1 = ans.n1;
+                    if let ([rr], true) = (&self.p_rr[..], last > 0) {
+                        // (one order and one sigma zero)
+                        let (step, ld) = (ans.n1 * ans.n2, ffv.ld);
+                        let ans = &mut ans.v[step * first..];
+                        if step == 1 && ld == 1 {
+                            for (ans, ff) in ans[..last].iter_mut().zip(&ffv.v[..last]) {
+                                *ans = *ans + rr * ff;
+                            }
+                        } else {
+                            for (ans, ff) in ans.iter_mut().step_by(step).zip(ffv.v.iter().step_by(ld)).take(last) {
+                                *ans = *ans + rr * ff;
+                            }
+                        }
+                        *ng = (*ng).max((first + last) as i32);
+                        continue;
+                    }
+                    let rr = &self.p_rr[..nl1 * nz1];
+                    let step = ans.n1 * ans.n2;
+                    let mut at = step * first;
+                    if last > 0 {
+                        *ng = (*ng).max((first + last) as i32);
+                        // (one sigma zero, and the usual numbers of orders)
+                        let add = match (nz1, nl1) {
+                            (1, 2) => add_groups::<2>,
+                            (1, 3) => add_groups::<3>,
+                            (1, 4) => add_groups::<4>,
+                            _ => |_: &mut [f64], _, _: &[f64], _, _: &[f64], _| false,
+                        };
+                        // (without the first groups that have only zeros)
+                        let skip = self.sv.di_zeros.min(last);
+                        if add(&mut ans.v[at + step * skip..], step, &ffv.v[ffv.ld * skip..], ffv.ld, rr, last - skip) {
+                            continue;
+                        }
+                    }
+                    for ig in 1..=last {
+                        let ff = rows(ig);
+                        let ans = &mut ans.v[at..at + step];
+                        at += step;
+                        for iz in 0..nz1 {
+                            let ans = &mut ans[ans_n1 * iz..][..nl1];
+                            let rr = &rr[nl1 * iz..][..nl1];
+                            for il in 0..nl1 {
+                                ans[il] = ans[il] + rr[il] * ff[il];
+                            }
+                        }
+                    }
+                    continue;
+                }
                 for iz in 1..=nz {
                     for il in 1..=*nl {
                         let a = self.stmp[(iz, il)] * self.ftmp[(iz, il)];
@@ -1586,6 +1658,7 @@ impl Groupr {
         let iverf = c.iverf;
         let mut en: f64;
         let mut idis = 0i32;
+        self.sv.di_zeros = 0;
 
         //--select option according to reaction type requested
         let opt: i32 = if mtd == 251 || mtd == 252 || mtd == 253 {
@@ -2064,34 +2137,43 @@ impl Groupr {
         *iglo = self.ff_igmin;
         let mut ighi = 1;
         let gld = self.gfle_ld;
-        for ig in 1..=self.ngg {
-            let epl = self.egg[ig];
-            let eph = self.egg[ig + 1];
+        // (the loop over the photons is outside here: each element of ff gets
+        // its terms in the same order)
+        let (nlu, ngg) = ((*nl).max(0) as usize, self.ngg);
+        for ig in 1..=ngg {
             for il in 1..=*nl {
                 ff[(il, ig)] = 0.0;
             }
-            for ik in 1..=nyl {
-                if self.gyle[ik] == zero {
+        }
+        let bounds: Vec<f64> = (1..=ngg + 1).map(|ig| self.egg[ig] * (1.0 - small)).collect();
+        let sorted = bounds.is_sorted();
+        for ik in 1..=nyl {
+            let (gy, ey) = (self.gyle[ik], self.eyle[ik]);
+            if gy == zero {
+                continue;
+            }
+            let gfle = &self.gfle.0[(ik - 1) as usize * gld..][..nlu];
+            // (a line is in one group only when the bounds are in order)
+            let groups = if ey != zero && sorted {
+                let ig = bounds.partition_point(|b| *b <= ey) as i32;
+                ig.max(1)..=ig.min(ngg)
+            } else {
+                1..=ngg
+            };
+            for ig in groups {
+                if ey != zero && (ey < bounds[ig as usize - 1] || ey >= bounds[ig as usize]) {
                     continue;
                 }
-                if self.eyle[ik] != zero {
-                    if self.eyle[ik] < epl * (1.0 - small) {
-                        continue;
-                    }
-                    if self.eyle[ik] >= eph * (1.0 - small) {
-                        continue;
-                    }
-                }
                 // 340
-                let mut tempo = self.gyle[ik];
-                if self.eyle[ik] == zero {
+                let mut tempo = gy;
+                if ey == zero {
                     tempo = tempo * self.sede[ig];
                 }
-                for il in 1..=*nl {
-                    ff[(il, ig)] = ff[(il, ig)] + tempo * self.gfle[il + (ik - 1) * gld as i32];
-                    if ig > ighi {
-                        ighi = ig;
-                    }
+                for (il, g) in (1..).zip(gfle) {
+                    ff[(il, ig)] = ff[(il, ig)] + tempo * g;
+                }
+                if nlu > 0 && ig > ighi {
+                    ighi = ig;
                 }
             }
         }
@@ -2201,11 +2283,49 @@ impl Groupr {
 /// Interpolate for the cross section at a desired sigma zero value for
 /// unresolved data. xs and sigs are 0-based slices of the Fortran
 /// arrays xs(ns) and sigs(ns).
+/// Add rr*ff to the integrals of `n` groups, for N orders. The orders of a
+/// group start at every `step` in `ans`, and at every `ld` in `ff`.
+fn add_groups<const N: usize>(ans: &mut [f64], step: usize, ff: &[f64], ld: usize, rr: &[f64], n: usize) -> bool {
+    let rr: &[f64; N] = rr.try_into().unwrap();
+    for (ans, ff) in ans.chunks_mut(step).zip(ff.chunks(ld)).take(n) {
+        let (ans, ff) = (&mut ans[..N], &ff[..N]);
+        for il in 0..N {
+            ans[il] = ans[il] + rr[il] * ff[il];
+        }
+    }
+    true
+}
+
 pub(super) fn terpu(sig: &mut f64, sigz: f64, xs: &[f64], sigs: &[f64], ns: i32) {
+    // The factors of the cross sections depend only on the sigma zero values,
+    // which are the same at many energies: the last ones are kept.
+    type Known = (u64, Vec<u64>, Vec<Option<f64>>);
+    thread_local!(static KNOWN: std::cell::RefCell<Vec<Known>> = const { std::cell::RefCell::new(Vec::new()) });
+    let sigs = &sigs[..ns.max(0) as usize];
+    KNOWN.with_borrow_mut(|known| {
+        let same = |k: &Known| k.0 == sigz.to_bits() && k.1.len() == sigs.len() && k.1.iter().zip(sigs).all(|(a, b)| *a == b.to_bits());
+        let i = known.iter().position(same).unwrap_or_else(|| {
+            if known.len() == 32 {
+                known.clear();
+            }
+            known.push((sigz.to_bits(), sigs.iter().map(|s| s.to_bits()).collect(), terpu_weights(sigz, sigs, ns)));
+            known.len() - 1
+        });
+        *sig = 0.0;
+        for (terp, x) in known[i].2.iter().zip(xs) {
+            if let Some(terp) = terp {
+                *sig = *sig + terp * x;
+            }
+        }
+    });
+}
+
+/// The factor of each cross section in `terpu`; None: the point is not used.
+fn terpu_weights(sigz: f64, sigs: &[f64], ns: i32) -> Vec<Option<f64>> {
     let rlo = 0.99e0f64;
     let rhi = 10.1e0f64;
     let sg = |i: i32| sigs[(i - 1) as usize];
-    *sig = 0.0;
+    let mut weights = vec![None; ns.max(0) as usize];
     for is in 1..=ns {
         let mut terp = 1.0;
         let sm = sg(is);
@@ -2244,6 +2364,7 @@ pub(super) fn terpu(sig: &mut f64, sigz: f64, xs: &[f64], sigs: &[f64], ns: i32)
             }
             terp = terp * (powc(sigz, 2) - powc(st, 2)) / (powc(sm, 2) - powc(st, 2));
         }
-        *sig = *sig + terp * xs[(is - 1) as usize];
+        weights[(is - 1) as usize] = Some(terp);
     }
+    weights
 }

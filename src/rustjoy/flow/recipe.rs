@@ -34,6 +34,8 @@
 //!
 //! With 2 or more threads, the branches of a fork run at the same time in
 //! threads of their own, and each branch gets an equal part of the threads.
+//! When a branch fails, the other branches stop at once, also in the middle
+//! of a module.
 //! With 1 thread, the branches run one after the other: the peak memory is
 //! then lower (the data of only one branch at a time), but the run takes
 //! longer.
@@ -41,10 +43,10 @@
 use std::collections::HashMap;
 use std::error::Error;
 use std::fmt;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use crate::cancel::{self, CancelToken, Watch};
 use crate::deck::Options;
 use crate::prepro::{self, LinearOpts, MergerOpts, SixpakOpts};
 use crate::tape::Tape;
@@ -136,6 +138,22 @@ impl Value {
     pub fn last_listing(&self) -> &str {
         match self {
             Value::Data(d) => d.last_listing(),
+            _ => "",
+        }
+    }
+
+    /// The listing of the operation that made this value from `input`: empty
+    /// if the operation gave its input on and ran no module.
+    pub fn listing_after(&self, input: &Value) -> &str {
+        fn gave(input: &Value, out: &AnyData) -> bool {
+            match input {
+                Value::Data(d) => out.listing_after(d).is_empty(),
+                Value::Tuple(v) => v.iter().any(|x| gave(x, out)),
+                _ => false,
+            }
+        }
+        match self {
+            Value::Data(d) if !gave(input, d) => d.last_listing(),
             _ => "",
         }
     }
@@ -893,6 +911,14 @@ pub struct RecipeEvent<'a> {
     pub seconds: f64,
 }
 
+impl<'a> RecipeEvent<'a> {
+    /// The listing of this operation. Empty before the end, and for an
+    /// operation that gives its input on (such as [`Keep`]).
+    pub fn log(&self) -> &'a str {
+        self.output.map_or("", |o| o.listing_after(self.input))
+    }
+}
+
 /// A function that a recipe run calls for each event. With branches in
 /// parallel, the hooks are called from more than one thread, but never at
 /// the same time. An error stops the run.
@@ -912,6 +938,7 @@ impl<F: FnMut(&RecipeEvent<'_>) + Send> RecipeHook for F {
 pub struct RecipeRunner<'h> {
     options: Options,
     hooks: Mutex<Vec<&'h mut dyn RecipeHook>>,
+    cancel: CancelToken,
 }
 
 impl Default for RecipeRunner<'_> {
@@ -923,7 +950,23 @@ impl Default for RecipeRunner<'_> {
 struct Run<'a, 'h> {
     hooks: &'a Mutex<Vec<&'h mut dyn RecipeHook>>,
     total: usize,
-    stop: AtomicBool,
+    /// set when a branch fails: it stops the modules of the other branches
+    stop: CancelToken,
+}
+
+/// The start of the message of a run that was stopped.
+const STOPPED: &str = "stopped: ";
+
+/// True for the error of a module that a `CancelToken` stopped, also if a
+/// Python function or a hook gives it on.
+pub(crate) fn is_stop(f: &Failure) -> bool {
+    match f {
+        Failure::Njoy(e) => e.exit_code == cancel::STOPPED,
+        Failure::Prepro(e) => e.exit_code == cancel::STOPPED,
+        Failure::Data(m) => m.starts_with(STOPPED),
+        // the text of the error of an inner run
+        Failure::Hook(e) => e.to_string().contains(STOPPED),
+    }
 }
 
 fn failure(position: usize, path: &str, f: Failure) -> FlowError {
@@ -947,8 +990,12 @@ impl Run<'_, '_> {
     fn exec(&self, c: &Compiled, input: Value, threads: usize) -> Result<Value> {
         match c {
             Compiled::Leaf { leaf, path, position } => {
-                if self.stop.load(Ordering::Relaxed) {
-                    return Err(FlowError::Data("stopped: another branch failed".into()));
+                let stopped = || {
+                    let why = if self.stop.is_cancelled() { "another branch failed" } else { "the run was cancelled" };
+                    FlowError::Data(format!("{}{}", STOPPED, why))
+                };
+                if Watch::here().is_cancelled() {
+                    return Err(stopped());
                 }
                 let ev = |phase, output, seconds| RecipeEvent {
                     position: *position,
@@ -963,7 +1010,10 @@ impl Run<'_, '_> {
                 self.emit(&ev(Phase::Start, None, 0.0))?;
                 let t0 = Instant::now();
                 let opts = Options { threads };
-                let out = leaf.apply(&input, &opts).map_err(|f| failure(*position, path, f))?;
+                let out = leaf.apply(&input, &opts).map_err(|f| match f {
+                    f if is_stop(&f) && Watch::here().is_cancelled() => stopped(),
+                    f => failure(*position, path, f),
+                })?;
                 self.emit(&ev(Phase::End, Some(&out), t0.elapsed().as_secs_f64()))?;
                 // The input is freed here (if nothing else holds it).
                 drop(input);
@@ -986,10 +1036,12 @@ impl Run<'_, '_> {
                         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.exec(c, x, each)))
                             .unwrap_or_else(|_| Err(FlowError::Data("a branch panicked".into())));
                         if r.is_err() {
-                            self.stop.store(true, Ordering::Relaxed);
+                            self.stop.cancel();
                         }
                         r
                     };
+                    // the branches stop with the tokens of this thread
+                    let (run, watch) = (&run, &Watch::here());
                     let results: Vec<Result<Value>> = std::thread::scope(|s| {
                         // The last branch runs on this thread (with the
                         // input moved in): one thread less, and so fewer
@@ -999,7 +1051,7 @@ impl Run<'_, '_> {
                             .iter()
                             .map(|c| {
                                 let x = input.clone();
-                                s.spawn(move || run(c, x))
+                                s.spawn(move || watch.scope(|| run(c, x)))
                             })
                             .collect();
                         let last = run(last, input);
@@ -1016,7 +1068,7 @@ impl Run<'_, '_> {
                     for r in results {
                         match r {
                             Ok(v) => out.push(v),
-                            Err(FlowError::Data(m)) if m.starts_with("stopped: ") => stopped = Some(m),
+                            Err(FlowError::Data(m)) if m.starts_with(STOPPED) => stopped = Some(m),
                             Err(e) => return Err(e),
                         }
                     }
@@ -1041,7 +1093,7 @@ impl Run<'_, '_> {
 impl<'h> RecipeRunner<'h> {
     /// A runner with as many threads as CPUs and no hooks.
     pub fn new() -> RecipeRunner<'h> {
-        RecipeRunner { options: Options::default(), hooks: Mutex::new(Vec::new()) }
+        RecipeRunner { options: Options::default(), hooks: Mutex::new(Vec::new()), cancel: CancelToken::new() }
     }
 
     /// The number of threads (1 or more). With 1, the branches run one
@@ -1057,11 +1109,18 @@ impl<'h> RecipeRunner<'h> {
         self
     }
 
+    /// Stop the run when `token` is set, also in the middle of a module. The
+    /// run then gives a [`FlowError::Data`] that starts with `stopped: `.
+    pub fn cancel(mut self, token: &CancelToken) -> RecipeRunner<'h> {
+        self.cancel = token.clone();
+        self
+    }
+
     /// Check, then run the recipe on `input`. The hooks first get the
     /// warnings of the checks, then an event before and after each operation.
     pub fn run(&self, recipe: &Recipe, input: Value) -> Result<Value> {
         let warnings = recipe.check(&input)?;
-        let run = Run { hooks: &self.hooks, total: recipe.len(), stop: AtomicBool::new(false) };
+        let run = Run { hooks: &self.hooks, total: recipe.len(), stop: CancelToken::new() };
         for (position, path, w) in &warnings {
             let leaf = find(&recipe.root, *position).expect("a warning has an operation");
             run.emit(&RecipeEvent {
@@ -1075,7 +1134,7 @@ impl<'h> RecipeRunner<'h> {
                 seconds: 0.0,
             })?;
         }
-        run.exec(&recipe.root, input, self.options.threads)
+        self.cancel.scope(|| run.stop.scope(|| run.exec(&recipe.root, input, self.options.threads)))
     }
 }
 

@@ -11,6 +11,7 @@ use crate::farr::F;
 use crate::ffmt;
 use crate::fio::{Io, RecW};
 use crate::fmath::{exp, log, log10, nint, int, powi, pow, sqrt};
+use crate::util::{int_log10, ten_to};
 
 pub struct Ctx {
     pub io: Box<Io>,
@@ -43,8 +44,8 @@ pub struct Ctx {
     g1: GetySave,
     g2: GetySave,
     pub t0: std::time::Instant,
-    /// number of threads for the work that runs ahead in parallel (1: none);
-    /// the results do not depend on it
+    /// number of threads for the work that runs ahead in parallel (1: none,
+    /// 0: one for each CPU); the results do not depend on it
     pub threads: usize,
 }
 
@@ -136,14 +137,14 @@ pub fn a11(x: f64, hx: &mut [u8; 11]) {
         // label 130
         let mut f: f64;
         let s: char;
-        let mut n = int(log10(x.abs()));
+        let mut n = int_log10(x.abs());
         if x.abs() < onem {
             // label 140
             f = x;
             s = '-';
             n = -1;
         } else {
-            f = x / powi(ten, n);
+            f = x / ten_to(n);
             s = '+';
             if n.abs() < 10 && f.abs() < top9 {
             } else if n.abs() >= 10 && f.abs() < bot9 {
@@ -186,12 +187,12 @@ pub fn a11(x: f64, hx: &mut [u8; 11]) {
         return;
     } else {
         let xx = x;
-        n = int(log10(xx.abs()));
+        n = int_log10(xx.abs());
         let ff;
         if xx.abs() < one {
             // label 110
             n = 1 - n;
-            let mut f2 = xx * powi(ten, n);
+            let mut f2 = xx * ten_to(n);
             let mut s2 = '-';
             if n.abs() < 10 && f2.abs() < top7 {
             } else if n.abs() < 100 && n.abs() >= 10 && f2.abs() < top6 {
@@ -207,7 +208,7 @@ pub fn a11(x: f64, hx: &mut [u8; 11]) {
             ff = f2;
             s = s2;
         } else {
-            let mut f2 = xx / powi(ten, n);
+            let mut f2 = xx / ten_to(n);
             if n.abs() < 10 && f2.abs() < top7 {
             } else if n.abs() < 100 && n.abs() >= 10 && f2.abs() < top6 {
             } else if n.abs() >= 100 && f2.abs() < top5 {
@@ -367,6 +368,15 @@ pub fn a11s(x: f64) -> String {
 }
 
 impl Ctx {
+    /// [`Ctx::threads`] as a number of threads. (To count the CPUs, Linux
+    /// reads some files, so only a module that needs the number does it.)
+    pub fn threads(&self) -> usize {
+        match self.threads {
+            0 => crate::util::default_threads(),
+            n => n,
+        }
+    }
+
     pub fn new(io: Box<Io>) -> Self {
         Ctx {
             io,
@@ -409,35 +419,26 @@ impl Ctx {
 
     // ------------------------------------------------------------ helpers
     fn wbin(&mut self, unit: i32, nb: i32, nw: i32, a: &F, n: i32) {
-        let mut r = RecW::new();
-        r.i(self.math).i(self.mfh).i(self.mth).i(nb).i(nw);
-        for i in 1..=n {
-            r.r(a[i]);
-        }
+        let v = &a.0[..n.max(0) as usize];
+        let mut r = RecW::with_len(20 + 8 * v.len());
+        r.i(self.math).i(self.mfh).i(self.mth).i(nb).i(nw).rs(v);
         self.io.write_rec(unit, r);
     }
 
     /// Binary read of `math,mfh,mth,nb,nw,(a(i),i=1,cnt(nw))`.
     fn rbin(&mut self, unit: i32, a: &mut F, cnt: impl Fn(i32) -> i32) -> (i32, i32) {
-        let (math, mfh, mth, nb, nw, vals) = self.io.read_rec_with(unit, |r| {
+        let (math, mfh, mth, nb, nw) = self.io.read_rec_with(unit, |r| {
             let math = r.i();
             let mfh = r.i();
             let mth = r.i();
             let nb = r.i();
             let nw = r.i();
-            let n = cnt(nw);
-            let mut v = Vec::with_capacity(n.max(0) as usize);
-            for _ in 0..n {
-                v.push(r.r());
-            }
-            (math, mfh, mth, nb, nw, v)
+            r.rs(&mut a.0[..cnt(nw).max(0) as usize]);
+            (math, mfh, mth, nb, nw)
         });
         self.math = math;
         self.mfh = mfh;
         self.mth = mth;
-        for (i, x) in vals.iter().enumerate() {
-            a[i as i32 + 1] = *x;
-        }
         (nb, nw)
     }
 
@@ -1275,6 +1276,10 @@ impl Ctx {
         if nin < 0 && (nout > 0 || nscr > 0) {
             self.error(name, "mode conversion not allowed.", " ");
         }
+        // The binary records whose reals are in `a` at the end (the place in
+        // the tape and the number of reals): each is longer than the ones
+        // after it, which cover the rest. Only these are put in `a`.
+        let mut read: Vec<(usize, usize)> = Vec::new();
         loop {
             let (mat, mf, mt);
             if nin > 0 {
@@ -1301,35 +1306,26 @@ impl Ctx {
                     }
                 }
             } else {
+                // the five integers and the nw reals, as they were read
                 let inin = nin.abs();
-                let rec = self.io.read_rec(inin);
-                let mut rr = crate::fio::RecR { b: &rec, off: 0 };
-                mat = rr.i();
-                mf = rr.i();
-                mt = rr.i();
-                let nb = rr.i();
-                let nw = rr.i();
-                let mut v = Vec::with_capacity(nw.max(0) as usize);
-                for _ in 0..nw {
-                    v.push(rr.r());
-                }
-                for (i, x) in v.iter().enumerate() {
-                    a[i as i32 + 1] = *x;
-                }
-                let mk = || {
-                    let mut r = RecW::new();
-                    r.i(mat).i(mf).i(mt).i(nb).i(nw);
-                    for x in &v {
-                        r.r(*x);
+                let p = self.io.position(inin);
+                let mut head = [0; 5];
+                self.io.copy_rec(inin, [nscr.abs(), nout.abs()], |rec| {
+                    let mut rr = crate::fio::RecR { b: rec, off: 0 };
+                    head = std::array::from_fn(|_| rr.i());
+                    let end = 20 + 8 * head[4].max(0) as usize;
+                    if end > rec.len() || a.0.len() < head[4].max(0) as usize {
+                        // stops with the error of the read
+                        rr.rs(&mut a.0[..head[4].max(0) as usize]);
                     }
-                    r
-                };
-                if nscr != 0 {
-                    self.io.write_rec(nscr.abs(), mk());
+                    end
+                });
+                [mat, mf, mt] = [head[0], head[1], head[2]];
+                let nw = head[4].max(0) as usize;
+                while read.last().is_some_and(|&(_, n)| n <= nw) {
+                    read.pop();
                 }
-                if nout != 0 {
-                    self.io.write_rec(nout.abs(), mk());
-                }
+                read.push((p, nw));
             }
             let cont = match which {
                 b's' => mt > 0,
@@ -1340,6 +1336,10 @@ impl Ctx {
             if !cont {
                 break;
             }
+        }
+        for (p, nw) in read {
+            let mut rr = crate::fio::RecR { b: self.io.record(nin.abs(), p), off: 20 };
+            rr.rs(&mut a.0[..nw]);
         }
     }
 
@@ -1780,24 +1780,18 @@ impl Ctx {
         loop {
             match lbl {
                 110 => {
-                    if x < a[jp] {
-                        lbl = 120;
-                        continue;
+                    // step forward to the panel of x
+                    let mut it = nint(a[jr]);
+                    while !(x < a[jp]) && *ip != np {
+                        jp += 2;
+                        *ip += 1;
+                        if *ip > it {
+                            jr += 2;
+                            *ir += 1;
+                            it = nint(a[jr]);
+                        }
                     }
-                    if *ip == np {
-                        lbl = 150;
-                        continue;
-                    }
-                    jp += 2;
-                    *ip += 1;
-                    let it = nint(a[jr]);
-                    if *ip <= it {
-                        lbl = 110;
-                        continue;
-                    }
-                    jr += 2;
-                    *ir += 1;
-                    lbl = 110;
+                    lbl = if x < a[jp] { 120 } else { 150 };
                 }
                 120 => {
                     if x > a[jp - 2] {
@@ -1900,21 +1894,21 @@ impl Ctx {
         loop {
             match lbl {
                 110 => {
-                    if x1 < a[jp] {
-                        lbl = 120;
-                        continue;
+                    // step forward to the panel of x1
+                    let mut it = nint(a[jr]);
+                    while !(x1 < a[jp]) {
+                        if *ip == np {
+                            return;
+                        }
+                        jp += 2;
+                        *ip += 1;
+                        if *ip > it {
+                            jr += 2;
+                            *ir += 1;
+                            it = nint(a[jr]);
+                        }
                     }
-                    if *ip == np {
-                        return;
-                    }
-                    jp += 2;
-                    *ip += 1;
-                    let it = nint(a[jr]);
-                    if *ip <= it {
-                        continue;
-                    }
-                    jr += 2;
-                    *ir += 1;
+                    lbl = 120;
                 }
                 120 => {
                     if x1 >= a[jp - 2] {

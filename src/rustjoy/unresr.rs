@@ -18,6 +18,7 @@ use crate::ffmt;
 use crate::fio::{geti, getr, Kind};
 use crate::fmath::{atan, cos, exp, int, log, nint, pow, powc, sin, sqrt};
 use crate::util::physics::{AMASSN, AMU, BK, EV, HBAR, PI};
+use crate::simd2::F2;
 use crate::util::sigfig;
 
 const NMTX: usize = 5;
@@ -71,9 +72,8 @@ pub struct Unresr {
     abnt: [f64; NSECT + 1],
     elt: [f64; NSECT + 1],
     eht: [f64; NSECT + 1],
-    /// tr(62,62), ti(62,62), column-major.
+    /// tr(62,62), column-major (the Fortran also fills ti, but never uses it).
     tr: Vec<f64>,
-    ti: Vec<f64>,
     /// `noissue` in unresl (initialized, so saved).
     noissue: bool,
     // locals of unresr kept between materials (the Fortran keeps them
@@ -112,7 +112,6 @@ impl Unresr {
             elt: [0.0; NSECT + 1],
             eht: [0.0; NSECT + 1],
             tr: vec![0.0; 62 * 62],
-            ti: vec![0.0; 62 * 62],
             noissue: true,
             iprint: 0,
             ntemp: 0,
@@ -122,10 +121,6 @@ impl Unresr {
     #[inline]
     fn tr(&self, i: i32, j: i32) -> f64 {
         self.tr[((i - 1) + (j - 1) * 62) as usize]
-    }
-    #[inline]
-    fn ti(&self, i: i32, j: i32) -> f64 {
-        self.ti[((i - 1) + (j - 1) * 62) as usize]
     }
 
     // ============================================================== unresr
@@ -1266,6 +1261,7 @@ impl Unresr {
                                         let s0u = ab * gj * gg[3] / gg[5];
                                         for itp in 1..=ntempu as usize {
                                             let sti = gg[5] / del[itp];
+                                            let mut shape = LineShape::new(sti);
                                             for is0 in 1..=nsig0 {
                                                 let beta = sigm[is0] / s0u;
                                                 if beta < ZERO && beta.abs() < ONE && self.noissue {
@@ -1276,7 +1272,7 @@ impl Unresr {
                                                     );
                                                     self.noissue = false;
                                                 }
-                                                self.ajku(beta, sti, &mut xj, &mut xk);
+                                                self.ajku(beta, &mut shape, &mut xj, &mut xk);
                                                 if mu > 0 {
                                                     xj *= qw(kf, mu);
                                                 }
@@ -1387,24 +1383,10 @@ impl Unresr {
     }
 
     // ================================================================ quikw
-    /// Used to calculate chi and xi line shape functions.
-    fn quikw(&self, ax: f64, y: f64, rew: &mut f64, aimw: &mut f64, ki: i32) {
-        const BREAK1: f64 = 36.0e0;
-        const BREAK2: f64 = 144.0e0;
-        const BREAK3: f64 = 10000.0e0;
-        const C1: f64 = 0.2752551e0;
-        const C2: f64 = 2.724745e0;
-        const C3: f64 = 0.5124242e0;
-        const C4: f64 = 0.05176536e0;
-        const C5: f64 = 1.1283792e0;
-        const ZERO: f64 = 0.0;
-
-        let rpi = sqrt(PI);
-        let mut aki = 1.0f64;
-        if ax < ZERO {
-            aki = -1.0;
-        }
-        let x = ax.abs();
+    /// `quikw` of NJOY for x >= 0 and the real part only (`ki` is 0 in every
+    /// call there).
+    #[inline]
+    fn quikw(&self, x: f64, y: f64) -> f64 {
         let test = x * x + y * y;
         if test < BREAK1 {
             let ii = int(x * 10.0);
@@ -1426,56 +1408,47 @@ impl Unresr {
             let a3 = 1.0 + pq - p2 - q2;
             let a4 = hp2 - pq + hp;
             let a5 = hq2 - pq + hq;
-            *rew = a1 * self.tr(i, n)
+            a1 * self.tr(i, n)
                 + a2 * self.tr(i - 1, j)
                 + a3 * self.tr(i, j)
                 + a4 * self.tr(i + 1, j)
                 + a5 * self.tr(i, j + 1)
-                + pq * self.tr(i + 1, j + 1);
-            if ki > 0 {
-                *aimw = a1 * self.ti(i, n)
-                    + a2 * self.ti(i - 1, j)
-                    + a3 * self.ti(i, j)
-                    + a4 * self.ti(i + 1, j)
-                    + a5 * self.ti(i, j + 1)
-                    + pq * self.ti(i + 1, j + 1);
-                *aimw *= aki;
-            }
-        } else if test < BREAK2 {
-            let a1 = powc(x, 2) - powc(y, 2);
-            let a2 = 2.0 * x * y;
-            let a3 = powc(a2, 2);
-            let a4 = a1 - C1;
-            let a5 = a1 - C2;
-            let d1 = C3 / (powc(a4, 2) + a3);
-            let d2 = C4 / (powc(a5, 2) + a3);
-            *rew = d1 * (a2 * x - a4 * y) + d2 * (a2 * x - a5 * y);
-            if ki > 0 {
-                *aimw = d1 * (a4 * x + a2 * y) + d2 * (a5 * x + a2 * y);
-                *aimw *= aki;
-            }
-        } else if test < BREAK3 {
-            let a1 = (powc(x, 2) - powc(y, 2)) * 2.0;
-            let a2 = 4.0 * x * y;
-            let a4 = a1 - 1.0;
-            let d1 = C5 / (powc(a4, 2) + powc(a2, 2));
-            *rew = d1 * (a2 * x - a4 * y);
-            if ki > 0 {
-                *aimw = d1 * (a4 * x + a2 * y);
-                *aimw *= aki;
-            }
+                + pq * self.tr(i + 1, j + 1)
         } else {
-            let a1 = 1.0 / (rpi * test);
-            *rew = y * a1;
-            if ki > 0 {
-                *aimw = x * a1 * aki;
-            }
+            let s = F2::splat;
+            let kind = if test < BREAK2 {
+                1
+            } else if test < BREAK3 {
+                2
+            } else {
+                3
+            };
+            far_w(kind, s(x), s(y), s(test)).get()[0]
+        }
+    }
+
+    /// `quikw` at two points x >= 0 with one y.
+    #[inline(always)]
+    fn quikw2(&self, x: [f64; 2], y: f64) -> F2 {
+        let t = [x[0] * x[0] + y * y, x[1] * x[1] + y * y];
+        let both = |lo: f64, hi: f64| t[0] >= lo && t[1] >= lo && t[0] < hi && t[1] < hi;
+        let far = |k| far_w(k, F2::new(x[0], x[1]), F2::splat(y), F2::new(t[0], t[1]));
+        if both(BREAK2, BREAK3) {
+            far(2)
+        } else if both(BREAK1, BREAK2) {
+            far(1)
+        } else if both(BREAK3, f64::INFINITY) {
+            far(3)
+        } else {
+            F2::new(self.quikw(x[0], y), self.quikw(x[1], y))
         }
     }
 
     // ================================================================= ajku
-    /// Calculates j and k integrals.
-    fn ajku(&self, b: f64, st: f64, aj: &mut f64, ak: &mut f64) {
+    /// Re w at the points 5x+5, -5x+5, 45x+55 and -45x+55, for two values of
+    /// the abscissa x at a time. They do not depend on the argument b of
+    /// `ajku`: NJOY computes them again for each background cross section.
+    fn line_shape(&self, st: f64) -> [[F2; 4]; 4] {
         const XG: [f64; 8] = [
             0.095012510e0,
             0.28160355e0,
@@ -1486,6 +1459,22 @@ impl Unresr {
             0.94457502e0,
             0.98940093e0,
         ];
+        let y1 = st / 2.0;
+        // two values of n at a time: their points are mostly in the range of
+        // the same formula
+        let mut w = [[F2::splat(0.0); 4]; 4];
+        for (k, w) in w.iter_mut().enumerate() {
+            let (a, b) = (XG[2 * k], XG[2 * k + 1]);
+            w[0] = self.quikw2([5.0 * a + 5.0, 5.0 * b + 5.0], y1);
+            w[1] = self.quikw2([-5.0 * a + 5.0, -5.0 * b + 5.0], y1);
+            w[2] = self.quikw2([45.0 * a + 55.0, 45.0 * b + 55.0], y1);
+            w[3] = self.quikw2([-45.0 * a + 55.0, -45.0 * b + 55.0], y1);
+        }
+        w
+    }
+
+    /// Calculates j and k integrals.
+    fn ajku(&self, b: f64, shape: &mut LineShape, aj: &mut f64, ak: &mut f64) {
         const WG: [f64; 8] = [
             0.18945061e0,
             0.18260342e0,
@@ -1501,8 +1490,8 @@ impl Unresr {
 
         let pi2 = PI / 2.0;
         let sqpi = sqrt(PI);
-        let term = if (-st / 2.0) < log(f64::MIN_POSITIVE) { 0.0 } else { exp(-st / 2.0) };
-        let ep = (1.0 - term) / EPS - b;
+        let st = shape.st;
+        let ep = (1.0 - shape.term) / EPS - b;
         if ep <= ZERO {
             *aj = pi2 / b;
             *ak = 2.0 * *aj;
@@ -1512,35 +1501,39 @@ impl Unresr {
             let mut yk = 0.0f64;
             let mut zk = 0.0f64;
             let y1 = st / 2.0;
-            let ki = 0;
             let b1 = b / (sqpi * y1);
             let a = sqrt((1.0 + b) / b);
             let a2 = a * a;
             let c = 200.0 / (a * st);
             let remj = (pi2 - atan(c)) / (b * a);
             let remk = ((1.0 + a2) * remj - (1.0 - a2) * c / ((c * c + 1.0) * b * a)) / (2.0 * a2);
-            let (mut rew, mut aimw) = (0.0f64, 0.0f64);
-            for n in 0..8 {
-                let ax = 5.0 * XG[n] + 5.0;
-                self.quikw(ax, y1, &mut rew, &mut aimw, ki);
-                let x1 = 1.0 / (1.0 + b1 / rew);
-                let z1 = x1 * x1 / rew;
-                let ax = -5.0 * XG[n] + 5.0;
-                self.quikw(ax, y1, &mut rew, &mut aimw, ki);
-                let x2 = 1.0 / (1.0 + b1 / rew);
-                let z2 = x2 * x2 / rew;
-                let ax = 45.0 * XG[n] + 55.0;
-                self.quikw(ax, y1, &mut rew, &mut aimw, ki);
-                let x3 = 1.0 / (1.0 + b1 / rew);
-                let z3 = x3 * x3 / rew;
-                let ax = -45.0 * XG[n] + 55.0;
-                self.quikw(ax, y1, &mut rew, &mut aimw, ki);
-                let x4 = 1.0 / (1.0 + b1 / rew);
-                let z4 = x4 * x4 / rew;
-                y += WG[n] * (x3 + x4);
-                yk += WG[n] * (z3 + z4);
-                z += WG[n] * (x1 + x2);
-                zk += WG[n] * (z1 + z2);
+            let (one, bb) = (F2::splat(1.0), F2::splat(b1));
+            // x = 1/(1+b1/w) and x*x/w at two points, w = Re w there
+            let terms = |rew: F2| {
+                let x = one / (one + bb / rew);
+                (x, x * x / rew)
+            };
+            if shape.w.is_none() {
+                shape.w = Some(self.line_shape(st));
+            }
+            for (k, w) in shape.w.iter().flatten().enumerate() {
+                let n = 2 * k;
+                let ((x1, z1), (x2, z2)) = (terms(w[0]), terms(w[1]));
+                let ((x3, z3), (x4, z4)) = (terms(w[2]), terms(w[3]));
+                let wg = F2::new(WG[n], WG[n + 1]);
+                // the sums stay in the order of n
+                for v in (wg * (x3 + x4)).get() {
+                    y += v;
+                }
+                for v in (wg * (z3 + z4)).get() {
+                    yk += v;
+                }
+                for v in (wg * (x1 + x2)).get() {
+                    z += v;
+                }
+                for v in (wg * (z1 + z2)).get() {
+                    zk += v;
+                }
             }
             *aj = 5.0 * (z + 9.0 * y) / y1 + remj;
             *ak = *aj + 5.0 * b1 * (zk + 9.0 * yk) / y1 + remk;
@@ -1571,11 +1564,61 @@ impl Unresr {
         }
         for i in 1..=nx {
             for j in 1..=ny {
-                let (rwt, aimt) = uw(x[i], y[j]);
+                // only the real part is used (see quikw_re8)
+                let (rwt, _) = uw(x[i], y[j]);
                 self.tr[(i - 1) + (j - 1) * 62] = rwt;
-                self.ti[(i - 1) + (j - 1) * 62] = aimt;
             }
         }
+    }
+}
+
+/// What the J and K integrals of one width need for any b.
+struct LineShape {
+    /// the argument `st` of `ajku`
+    st: f64,
+    /// exp(-st/2), or 0 if that is too small
+    term: f64,
+    /// see `line_shape`; made when a b first needs it
+    w: Option<[[F2; 4]; 4]>,
+}
+
+impl LineShape {
+    fn new(st: f64) -> LineShape {
+        let term = if (-st / 2.0) < log(f64::MIN_POSITIVE) { 0.0 } else { exp(-st / 2.0) };
+        LineShape { st, term, w: None }
+    }
+}
+
+/// The ranges of x*x+y*y for the formulas of `quikw`: the table below the
+/// first, then the formulas 1 to 3 of [`far_w`].
+const BREAK1: f64 = 36.0e0;
+const BREAK2: f64 = 144.0e0;
+const BREAK3: f64 = 10000.0e0;
+
+/// The formulas of `quikw` for the real part away from the origin, at two
+/// points; test is x*x+y*y.
+#[inline(always)]
+fn far_w(kind: u8, x: F2, y: F2, test: F2) -> F2 {
+    let s = F2::splat;
+    match kind {
+        1 => {
+            let a1 = x * x - y * y;
+            let a2 = s(2.0) * x * y;
+            let a3 = a2 * a2;
+            let a4 = a1 - s(0.2752551e0);
+            let a5 = a1 - s(2.724745e0);
+            let d1 = s(0.5124242e0) / (a4 * a4 + a3);
+            let d2 = s(0.05176536e0) / (a5 * a5 + a3);
+            d1 * (a2 * x - a4 * y) + d2 * (a2 * x - a5 * y)
+        }
+        2 => {
+            let a1 = (x * x - y * y) * s(2.0);
+            let a2 = s(4.0) * x * y;
+            let a4 = a1 - s(1.0);
+            let d1 = s(1.1283792e0) / (a4 * a4 + a2 * a2);
+            d1 * (a2 * x - a4 * y)
+        }
+        _ => y * (s(1.0) / (s(sqrt(PI)) * test)),
     }
 }
 

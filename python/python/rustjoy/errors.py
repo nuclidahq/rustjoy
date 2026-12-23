@@ -17,6 +17,7 @@ __all__ = [
     "HookError",
     "NjoyError",
     "PreproError",
+    "Cancelled",
 ]
 
 
@@ -93,3 +94,7 @@ class PreproError(FlowError):
     listing: str = ""
     terminal: str = ""
     files: dict[str, bytes] = {}
+
+
+class Cancelled(FlowError):
+    """The run was stopped with its ``CancelToken``."""

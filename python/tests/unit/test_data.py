@@ -56,6 +56,14 @@ def test_pointwise_has_each_temperature() -> None:
     assert p.history == []
 
 
+def test_has_section() -> None:
+    e = H2.evaluation()
+    assert e.has_section(mf=3, mt=2) and not e.has_section(mf=10, mt=5)
+    p = H2.but(temperatures=(300.0, 600.0)).pointwise()
+    assert p.sections == [(1, 451), (3, 1), (3, 2)]
+    assert p.has_section(3, 2) and not p.has_section(10, 5)
+
+
 def test_pointwise_with_its_evaluation() -> None:
     p = H2.pointwise()
     assert p.with_evaluation(H2.evaluation()).evaluation is not None

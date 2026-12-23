@@ -1,5 +1,46 @@
 # Changelog
 
+## Unreleased
+
+The output of all the modules is the same as before.
+
+### Added
+
+* `CancelToken` (`run(..., cancel=token)`; Rust: `rustjoy::cancel`, and
+  `cancel` of `Runner` and `RecipeRunner`) stops a run from another thread,
+  also in the middle of a module. The run raises `Cancelled`.
+* `has_section(mf, mt)` and `sections` of `Evaluation`, `Pointwise` and
+  `Groupwise`: they do not convert the tape to text.
+* An exception of a Python hook, `Tap` or `Operation(function)` has the
+  attributes `position` and `operation`, as the errors of rustjoy have.
+* Rust: `log()` of `OperationEvent` and `RecipeEvent`.
+
+### Changed
+
+* Faster: SIGMA1, RECENT, RECONR and BROADR, and the PREPRO operations that
+  get binary NJOY data (for example `Select`). See `docs/PERFORMANCE.md`.
+* Faster, for the cases where an optimised NJOY2016 was faster than rustjoy:
+  small runs and binary tapes in all the modules, UNRESR and PURR on one
+  thread, GAMINR, the Bragg edges of LEAPR, the MF=6 data of GROUPR, the
+  resonance covariances of ERRORR, and the multilevel Breit-Wigner and
+  R-matrix limited resonances of RECONR.
+* The Linux programs `rustjoy` and `prustpro` are linked at a fixed address
+  (`build.rs`), so that they start faster. The library and the Python package
+  are linked as before.
+* `tools/speed.py` measures all the cases against an NJOY2016 build.
+* When a branch of a recipe fails, the other branches stop at once, also in
+  the middle of a module. Before, they stopped at the end of the module.
+* `describe()` of `Linear`, `Recent`, `Sigma1` and `Spectra` shows the
+  `tolerance_table` when there is one, not the tolerance that is not used.
+
+### Fixed
+
+* `threads` less than 1 gives a `ValueError` with a clear message. A negative
+  number gave an `OverflowError`.
+* The `log` of a hook event is empty for an operation that gives its input on
+  (`Keep`, `Tap`). It was the listing of the operation before it.
+* Docs: `Recent` uses `tolerance_table` also without `ranges` (since 0.7.0).
+
 ## 0.7.0
 
 ### Added
@@ -36,7 +77,7 @@
     `Node`, `Value`).
 * `ranges` and `by_za` for the `Linear`, `Recent` and `Sigma1` operations, with
   the same meaning as in the functions. `ranges=ALL` selects all the
-  materials (PREPRO RECENT uses `tolerance_table` only with ranges).
+  materials.
 * Docs: `docs/guide/decks.md` shows five NJOY decks of `examples/` next to
   the same work in Python. A test (`python/tests/examples/test_docs_decks.py`)
   runs the code on the page and compares the files with the NJOY2016

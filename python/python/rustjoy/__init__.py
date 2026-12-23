@@ -19,12 +19,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Optional, Sequence
 
 from . import _deprecated, hooks, njoy, prustpro
-from ._core import Evaluation, Groupwise, Library, OperationEvent, Pointwise, Product, Record
+from ._core import CancelToken, Evaluation, Groupwise, Library, OperationEvent, Pointwise, Product, Record
 from ._core import __version__ as __version__
 from ._core import PURE_LIBM as PURE_LIBM
 from ._core import formats as formats
 from .errors import (
     DataError,
+    Cancelled,
     FlowError,
     FormatError,
     HookError,
@@ -89,11 +90,13 @@ __all__ = [
     "Product",
     "Record",
     "OperationEvent",
+    "CancelToken",
     "Operation",
     "Pipeline",
     "Tap",
     "Hook",
     "FlowError",
+    "Cancelled",
     "SettingError",
     "PipelineError",
     "FormatError",

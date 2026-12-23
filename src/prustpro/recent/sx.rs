@@ -5,6 +5,7 @@
 
 use super::MAXNREACT;
 use crate::fmath::{atan, cos, exp, log, sin, sqrt};
+use crate::simd2::F2;
 
 const ZERO: f64 = 0.0;
 const HALF: f64 = 0.5;
@@ -49,6 +50,109 @@ pub(crate) struct RmPack {
     er: Vec<f64>,
     r3: Vec<f64>,
     r4: Vec<f64>,
+}
+
+/// The resonances of one Reich-Moore section with fission widths, in the
+/// groups of equal J that SIGRM1 sums (as `RmPack`). The products of two
+/// fission widths do not depend on the energy: they are made once.
+#[derive(Default)]
+pub(crate) struct RmFisPack {
+    /// (GJ, first, end) of each group
+    groups: Vec<(f64, usize, usize)>,
+    er: Vec<f64>,
+    r3: Vec<f64>,
+    r4: Vec<f64>,
+    /// the fission widths of channels A and B
+    fa: Vec<f64>,
+    fb: Vec<f64>,
+    /// GAMFA = fa*fa
+    faa: Vec<f64>,
+    /// (GAMFAB, GAMFB) = (fa*fb, fb*fb)
+    fab: Vec<[f64; 2]>,
+}
+
+impl RmFisPack {
+    pub(crate) fn build(res: &[Res], low: i32, lhi: i32) -> RmFisPack {
+        let mut p = RmFisPack::default();
+        let mut l = low;
+        while l <= lhi {
+            let gj = res[l as usize].t[2];
+            let ajnow = res[l as usize].resj;
+            let first = p.er.len();
+            let mut jr = l;
+            while jr <= lhi {
+                let r = &res[jr as usize];
+                if (ajnow - r.resj).abs() > 0.01 {
+                    break;
+                }
+                if !(r.enres.abs() <= 0.0) {
+                    let (fa, fb) = (r.t[5], r.t[6]);
+                    p.er.push(r.enres);
+                    p.r3.push(r.t[3]);
+                    p.r4.push(r.t[4]);
+                    p.fa.push(fa);
+                    p.fb.push(fb);
+                    p.faa.push(fa * fa);
+                    p.fab.push([fa * fb, fb * fb]);
+                }
+                jr += 1;
+            }
+            p.groups.push((gj, first, p.er.len()));
+            l = jr;
+        }
+        p
+    }
+
+    /// The R and S matrix sums (the upper triangles) of the resonances
+    /// a..b at energy e. The terms are the ones of the Fortran loop, added
+    /// in the same order; two resonances at a time.
+    #[inline]
+    fn sums(&self, a: usize, b: usize, pf: f64, e: f64) -> ([[f64; 4]; 4], [[f64; 4]; 4]) {
+        let n = b - a;
+        let (er, r3, r4) = (&self.er[a..b], &self.r3[a..b], &self.r4[a..b]);
+        let (fa, fb, faa, fab) = (&self.fa[a..b], &self.fb[a..b], &self.faa[a..b], &self.fab[a..b]);
+        let zero = F2::splat(ZERO);
+        // (11, 12), (13, 22), (23, 33)
+        let mut r = [zero; 3];
+        let mut s = [zero; 3];
+        let (vpf, ve) = (F2::splat(pf), F2::splat(e));
+        let mut k = 0;
+        while k < n {
+            // an odd last resonance is in both lanes, and added once
+            let two = k + 1 < n;
+            let get = |v: &[f64]| if two { F2::at(v, k) } else { F2::splat(v[k]) };
+            let gamn = vpf * get(r3);
+            let gamn2 = gamn.sqrt();
+            let gamng2 = get(r4);
+            let de = get(er) - ve;
+            let den = de * de + gamng2 * gamng2;
+            let de2 = de / den;
+            let gamng4 = gamng2 / den;
+            let gamnfa = gamn2 * get(fa);
+            let gamnfb = gamn2 * get(fb);
+            let gamfa = get(faa);
+            let t = [gamn.lo(gamnfa), gamnfb.lo(gamfa), F2::load(&fab[k])];
+            let (g, d) = (gamng4.lo(gamng4), de2.lo(de2));
+            for i in 0..3 {
+                r[i] = r[i] + g * t[i];
+                s[i] = s[i] + d * t[i];
+            }
+            if two {
+                let t = [gamn.hi(gamnfa), gamnfb.hi(gamfa), F2::load(&fab[k + 1])];
+                let (g, d) = (gamng4.hi(gamng4), de2.hi(de2));
+                for i in 0..3 {
+                    r[i] = r[i] + g * t[i];
+                    s[i] = s[i] + d * t[i];
+                }
+            }
+            k += 2;
+        }
+        let full = |v: [F2; 3]| {
+            let ([a11, a12], [a13, a22], [a23, a33]) = (v[0].get(), v[1].get(), v[2].get());
+            [[ZERO; 4], [ZERO, a11, a12, a13], [ZERO, a12, a22, a23], [ZERO, a13, a23, a33]]
+        };
+        (full(r), full(s))
+    }
 }
 
 impl RmPack {
@@ -111,6 +215,8 @@ pub(crate) struct Sx {
     pub(crate) res: Vec<Res>,
     /// per section: the (L, J) groups of the Reich-Moore loop, packed
     pub(crate) rmpack: Vec<Option<std::sync::Arc<RmPack>>>,
+    /// the same for the sections with fission widths
+    pub(crate) rmfis: Vec<Option<std::sync::Arc<RmFisPack>>>,
     // the state SIGMA leaves (COMMON/RANGER/, ISECT, COMMON/PARAMS/)
     pub(crate) low: i32,
     pub(crate) lhi: i32,
@@ -445,57 +551,12 @@ impl Sx {
             return;
         }
         // 40: with fission
-        loop {
-            let low = self.low;
-            let gj = self.rt(2, low);
-            let ajnow = self.res[low as usize].resj;
-            let mut r = [[0.0f64; 4]; 4];
-            let mut s = [[0.0f64; 4]; 4];
-            let mut jr = low;
-            while jr <= lhi {
-                let p = &self.res[jr as usize];
-                if (ajnow - p.resj).abs() > 0.01 {
-                    break;
-                }
-                let er = p.enres;
-                if er.abs() <= 0.0 {
-                    jr += 1;
-                    continue;
-                }
-                let gamn = pf * p.t[3];
-                let gamn2 = sqrt(gamn);
-                let gamng2 = p.t[4];
-                let gamfa2 = p.t[5];
-                let gamfa = gamfa2 * gamfa2;
-                let gamfb2 = p.t[6];
-                let gamfb = gamfb2 * gamfb2;
-                let de = er - e;
-                let den = de * de + gamng2 * gamng2;
-                let de2 = de / den;
-                let gamng4 = gamng2 / den;
-                let gamnfa = gamn2 * gamfa2;
-                let gamnfb = gamn2 * gamfb2;
-                let gamfab = gamfa2 * gamfb2;
-                r[1][1] = r[1][1] + gamng4 * gamn;
-                r[1][2] = r[1][2] + gamng4 * gamnfa;
-                r[1][3] = r[1][3] + gamng4 * gamnfb;
-                r[2][2] = r[2][2] + gamng4 * gamfa;
-                r[2][3] = r[2][3] + gamng4 * gamfab;
-                r[3][3] = r[3][3] + gamng4 * gamfb;
-                s[1][1] = s[1][1] + de2 * gamn;
-                s[1][2] = s[1][2] + de2 * gamnfa;
-                s[1][3] = s[1][3] + de2 * gamnfb;
-                s[2][2] = s[2][2] + de2 * gamfa;
-                s[2][3] = s[2][3] + de2 * gamfab;
-                s[3][3] = s[3][3] + de2 * gamfb;
-                jr += 1;
-            }
-            r[2][1] = r[1][2];
-            s[2][1] = s[1][2];
-            r[3][1] = r[1][3];
-            s[3][1] = s[1][3];
-            r[3][2] = r[2][3];
-            s[3][2] = s[2][3];
+        let pk = match self.rmfis.get(is).and_then(|p| p.clone()) {
+            Some(p) => p,
+            None => std::sync::Arc::new(RmFisPack::build(&self.res, self.low, lhi)),
+        };
+        for &(gj, a, b) in &pk.groups {
+            let (r, s) = pk.sums(a, b, pf, e);
             let (ri, si) = frobns3(&r, &s);
             let gj4 = FOUR * gj;
             let (ri11, si11, ri12, si12, ri13, si13) = (ri[1][1], si[1][1], ri[1][2], si[1][2], ri[1][3], si[1][3]);
@@ -506,11 +567,8 @@ impl Sx {
             let signf1 = gj4 * (ri12 * ri12 + ri13 * ri13 + si12 * si12 + si13 * si13);
             self.signgi = self.signgi + (signg1 - signf1);
             self.signfi = self.signfi + signf1;
-            self.low = jr;
-            if self.low > lhi {
-                break;
-            }
         }
+        self.low = lhi + 1;
         self.signni = self.signni + self.addl[is] * sinps2;
     }
 

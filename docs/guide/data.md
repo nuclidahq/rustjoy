@@ -19,6 +19,15 @@ Each type with a material has `name` (for example `"U235"`), `za`, `awr`
 or `"thermal-scattering"`) and `mat` (the ENDF MAT number; the operations find
 it themselves, so you do not need it).
 
+`Evaluation`, `Pointwise` and `Groupwise` can tell which sections they have.
+This is fast, because rustjoy reads the section numbers one time, when it makes
+the data:
+
+```python
+pendf.has_section(mf=10, mt=5)   # False
+pendf.sections                   # [(1, 451), (2, 151), (3, 1), ...]
+```
+
 ## Processed data
 
 `Pointwise`, `Groupwise` and `Product` keep a record of how they were made:

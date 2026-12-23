@@ -18,6 +18,7 @@ use crate::farr::{R3, RM, RV};
 use crate::ffmt;
 use crate::fio::{fatal_runtime, geti, getr, Kind, RecW};
 use crate::fmath::{atan, cos, exp, int, log, nint, pow, powc, sin, sqrt};
+use crate::simd2::{Lanes, F2};
 use crate::util::physics::{AMASSN, AMU, EV, HBAR, PI};
 use crate::util::sigfig;
 
@@ -424,7 +425,7 @@ impl Purr {
             let mut ie = 1 - nstep;
             self.mflg1 = 0;
             self.mflg2 = 0;
-            let mut w = Work::new(self.nermax, nsamp, ntemp);
+            let mut w = Work::new(self.nermax, nsamp);
             while ie < nunr {
                 ie += nstep;
                 if ie > nunr {
@@ -1607,8 +1608,8 @@ impl Purr {
 
     // =============================================================== ladr2
     /// Generate ladders of statistically chosen resonances from average
-    /// resonance data from ENDF data.
-    fn ladr2(&mut self, c: &mut Ctx, nseqz: usize, elow: f64, ehigh: f64, w: &mut Work) -> i32 {
+    /// resonance data from ENDF data. None: too many resonances.
+    fn ladr2(&mut self, nseqz: usize, elow: f64, ehigh: f64, w: &mut Work) -> Option<i32> {
         const CHISQ: [f64; 80] = [
             1.31003e-3, 9.19501e-3, 0.0250905e0, 0.049254e0, 0.0820892e0, 0.124169e0, 0.176268e0, 0.239417e0,
             0.314977e0, 0.404749e0, 0.511145e0, 0.637461e0, 0.788315e0, 0.970419e0, 1.194e0, 1.47573e0,
@@ -1633,7 +1634,7 @@ impl Purr {
         loop {
             ir += 1;
             if ir > self.nermax {
-                c.error("ladr2", "too many resonances in ladder", " ");
+                return None;
             }
             let iru = ir as usize;
             if ir != nr0 + 1 {
@@ -1691,7 +1692,7 @@ impl Purr {
                 break;
             }
         }
-        ir - 1
+        Some(ir - 1)
     }
 
     // ================================================================ rann
@@ -1814,130 +1815,109 @@ impl Purr {
 
         //--loop over ladders
         //--use first pass to set prob table limits
-        for iladr in 1..=self.nladr {
-            let ne = nsamp;
-
-            //--choose random energy grid
-            for ie in 1..=ne {
-                self.rr = self.rann();
-                w.es[ie as usize] = emin + espan * self.rr;
-                for itemp in 1..=ntemp {
-                    w.cap[(itemp, ie)] = 0.0;
-                    w.fis[(itemp, ie)] = 0.0;
-                    w.els[(itemp, ie)] = spot;
+        // The Fortran does one ladder after the other. Here some ladders are
+        // drawn (in the same order, so the random numbers are the same), and
+        // then the cross sections of each ladder, and the tables of each
+        // temperature, are calculated on separate threads. Each number gets
+        // the same additions in the same order as in the Fortran, so the
+        // result does not depend on the number of threads.
+        let ne = nsamp;
+        let (nt, neu) = (ntemp.max(0) as usize, ne.max(0) as usize);
+        let nladr = self.nladr.max(0) as usize;
+        let ctx: Vec<Vec<f64>> = (1..=self.nseq0.max(0) as usize)
+            .map(|k| (1..=nt).map(|it| self.cth[k] * sqrt(TREF / temp[it])).collect())
+            .collect();
+        // (the ladders that are kept take 32 MB at most, but there is one)
+        let max = if c.threads() == 1 { 1 } else { ((1 << 22) / (3 * nt * neu).max(1)).clamp(1, 64) };
+        let mut sums: Vec<Sums> = vec![Sums::new(nbin, &sig0[1..=nsig0.max(0) as usize]); nt];
+        let mut iladr = 0;
+        while iladr < nladr {
+            let some = max.min(nladr - iladr);
+            let mut points = std::mem::take(&mut w.points);
+            points.resize_with(some, Points::default);
+            let mut too_many = false;
+            let mut drawn = 0;
+            for p in &mut points {
+                crate::cancel::check();
+                //--choose random energy grid
+                p.es.clear();
+                p.es.push(0.0);
+                for _ in 0..neu {
+                    self.rr = self.rann();
+                    p.es.push(emin + espan * self.rr);
                 }
-            }
-            fsort(&mut w.es, ne);
-
-            //--loop over sequences
-            // The ladders of all sequences are drawn first (in the same order,
-            // so the random numbers are the same). The contributions are then
-            // added with the energy points split between threads: each point
-            // gets the same additions in the same order (sequence, then
-            // temperature, then resonance) as in the Fortran, so the result
-            // does not depend on the number of threads.
-            let mut ladders: Vec<Ladder> = Vec::with_capacity(self.nseq0.max(0) as usize);
-            for k in 1..=self.nseq0 as usize {
-                let nr = self.ladr2(c, k, elow, ehigh, w);
-                let n = nr.max(0) as usize + 1;
-                let ctx = (1..=ntemp).map(|itemp| self.cth[k] * sqrt(TREF / temp[itemp as usize])).collect();
-                ladders.push(Ladder {
-                    k,
-                    nr,
-                    ctx,
-                    er: w.er[..n].to_vec(),
-                    gt: w.gt[..n].to_vec(),
-                    gnr: w.gnr[..n].to_vec(),
-                    ggr: w.ggr[..n].to_vec(),
-                    gfr: w.gfr[..n].to_vec(),
-                });
-            }
-            self.accum_all(w, &ladders, ntemp, ne, rpi, c.threads);
-
-            //--eliminate negative elastic cross sections; reset to 1 microbarn
-            for itemp in 1..=ntemp {
-                for ie in 1..=ne {
-                    if w.els[(itemp, ie)] < -bkg[2] {
-                        w.els[(itemp, ie)] = -bkg[2] + 1.0 / BIG;
-                    }
+                //--loop over sequences
+                p.ladders.clear();
+                for k in 1..=self.nseq0.max(0) as usize {
+                    let Some(nr) = self.ladr2(k, elow, ehigh, w) else {
+                        too_many = true;
+                        break;
+                    };
+                    let n = nr.max(0) as usize + 1;
+                    p.ladders.push(Ladder {
+                        k,
+                        nr,
+                        er: w.er[..n].to_vec(),
+                        gt: w.gt[..n].to_vec(),
+                        gnr: w.gnr[..n].to_vec(),
+                        ggr: w.ggr[..n].to_vec(),
+                        gfr: w.gfr[..n].to_vec(),
+                    });
                 }
-            }
-
-            //--compute infinitely-dilute cross sections
-            if iladr == 1 {
-                tav = 0.0;
-                tvar = 0.0;
-                eav = 0.0;
-                evar = 0.0;
-                fav = 0.0;
-                fvar = 0.0;
-                cav = 0.0;
-                cvar = 0.0;
-            }
-            let mut totf = 0.0f64;
-            let mut elsf = 0.0f64;
-            let mut capf = 0.0f64;
-            let mut fisf = 0.0f64;
-            for ie in 1..=ne {
-                totf = totf + w.els[(1, ie)] + w.fis[(1, ie)] + w.cap[(1, ie)] + bkg[1];
-                elsf = elsf + w.els[(1, ie)] + bkg[2];
-                capf = capf + w.cap[(1, ie)] + bkg[4];
-                fisf = fisf + w.fis[(1, ie)] + bkg[3];
-            }
-            totf /= ne as f64;
-            elsf /= ne as f64;
-            capf /= ne as f64;
-            fisf /= ne as f64;
-            tav += totf;
-            tvar += totf * totf;
-            eav += elsf;
-            evar += elsf * elsf;
-            fav += fisf;
-            fvar += fisf * fisf;
-            cav += capf;
-            cvar += capf * capf;
-            if self.iprint > 0 {
-                c.io.so(&format!(
-                    "{}{}{}{}{}",
-                    ffmt::i(iladr, 6),
-                    ffmt::e1p(totf, 12, 4),
-                    ffmt::e1p(elsf, 12, 4),
-                    ffmt::e1p(fisf, 12, 4),
-                    ffmt::e1p(capf, 12, 4)
-                ));
-            }
-
-            //--renormalize reaction cross sections
-            //--compute total cross section
-            if self.nmode == 1 {
-                let efact = (self.sigi[2] + bkg[2]) / (elsf - spot);
-                let cfact = (self.sigi[4] + bkg[4]) / capf;
-                let mut ffact = 1.0;
-                if fisf != ZERO {
-                    ffact = (self.sigi[3] + bkg[3]) / fisf;
+                if too_many {
+                    break;
                 }
-                for ie in 1..=ne {
-                    for itemp in 1..=ntemp {
-                        w.els[(itemp, ie)] = spot + (w.els[(itemp, ie)] - spot) * efact;
-                        w.cap[(itemp, ie)] *= cfact;
-                        w.fis[(itemp, ie)] *= ffact;
-                    }
-                }
+                drawn += 1;
             }
+            let some = &mut points[..drawn];
 
-            //--loop over temperatures
-            //--using a different total cross section bin structure for each
-            for itemp in 1..=ntemp {
-                let it = itemp as usize;
+            // threads only for work that is much longer than their start
+            // (about 0.3 us for a resonance at a temperature, and 0.1 us for
+            // an energy point at a temperature)
+            let nres = some.first().map_or(0, |p| p.ladders.iter().map(|l| l.nr as usize).sum::<usize>());
+            let work = drawn * nt * (3 * nres + neu);
+            let threads = if work < 4000 { 1 } else { c.threads().min(work / 2000) };
+            let me = &*self;
+            let wide = wide();
+            each(threads.min(drawn), some.iter_mut(), |p| {
+                me.cross_sections(p, &ctx, nt, neu, spot, bkg, rpi, wide);
+            });
+
+            for p in &*some {
+                iladr += 1;
+                let [totf, elsf, capf, fisf] = p.mean;
+                tav += totf;
+                tvar += totf * totf;
+                eav += elsf;
+                evar += elsf * elsf;
+                fav += fisf;
+                fvar += fisf * fisf;
+                cav += capf;
+                cvar += capf * capf;
+                if self.iprint > 0 {
+                    c.io.so(&format!(
+                        "{}{}{}{}{}",
+                        ffmt::i(iladr as i32, 6),
+                        ffmt::e1p(totf, 12, 4),
+                        ffmt::e1p(elsf, 12, 4),
+                        ffmt::e1p(fisf, 12, 4),
+                        ffmt::e1p(capf, 12, 4)
+                    ));
+                }
+                if iladr > 1 {
+                    continue;
+                }
+
                 //--choose probability table bounds
-                //--and zero accumulators
-                if iladr == 1 {
-                    for ie in 1..=ne {
-                        w.es[ie as usize] = w.els[(itemp, ie)] + w.fis[(itemp, ie)] + w.cap[(itemp, ie)] + bkg[1];
-                    }
+                //--using a different total cross section bin structure for
+                //--each temperature
+                for (itemp, sums) in (1..=ntemp).zip(&mut sums) {
+                    let at = |x: &[f64], i: usize| x[(itemp - 1) as usize * neu + i];
+                    w.es.resize(1, 0.0);
+                    w.es.extend((0..neu).map(|i| at(&p.els, i) + at(&p.fis, i) + at(&p.cap, i) + bkg[1]));
                     fsort(&mut w.es, ne);
-                    self.tmin[it] = w.es[1];
-                    self.tmax[it] = w.es[ne as usize];
+                    sums.tmin = w.es[1];
+                    sums.tmax = w.es[neu];
                     let nebin = int(nsamp as f64 / ((nbin - 10) as f64 + 1.76));
                     let mut ibin = nebin / 200;
                     if ibin <= 0 {
@@ -1993,48 +1973,38 @@ impl Purr {
                         }
                     }
                     tval[(nbin, itemp)] = BIG;
-                    for i in 1..=nbin {
-                        for j in 1..=5 {
-                            tabl[(i, j, itemp)] = 0.0;
-                        }
-                    }
-                    self.tsum[it] = 0.0;
+                    sums.tval = (1..=nbin).map(|i| tval[(i, itemp)]).collect();
+                    sums.ordered = nbin > 1 && sums.tval.windows(2).all(|t| t[0] < t[1]);
                 }
+            }
 
-                //--accumulate cross sections into tables
-                let nb = nbin as usize;
-                for ie in 1..=ne {
-                    let tot = w.els[(itemp, ie)] + w.fis[(itemp, ie)] + w.cap[(itemp, ie)] + bkg[1];
-                    if tot < self.tmin[it] {
-                        self.tmin[it] = tot;
+            //--loop over temperatures
+            //--accumulate cross sections into tables
+            let some = &*some;
+            each(threads.min(nt), sums.iter_mut().enumerate(), |(it, sums)| {
+                for p in some {
+                    let at = it * neu..(it + 1) * neu;
+                    sums.add(&p.els[at.clone()], &p.fis[at.clone()], &p.cap[at], bkg, wide);
+                }
+            });
+            w.points = points;
+            if too_many {
+                c.error("ladr2", "too many resonances in ladder", " ");
+            }
+        }
+        if nladr > 0 {
+            for (itemp, s) in (1..=ntemp).zip(&sums) {
+                let it = itemp as usize;
+                (self.tmin[it], self.tmax[it], self.tsum[it]) = (s.tmin, s.tmax, s.tsum);
+                for i in 1..=nbin {
+                    for j in 1..=5 {
+                        tabl[(i, j, itemp)] = s.tabl[(i - 1) as usize][(j - 1) as usize];
                     }
-                    if tot > self.tmax[it] {
-                        self.tmax[it] = tot;
-                    }
-                    let (mut ii, mfl) = fsrch(tot, &tval.v[(it - 1) * nb..], nbin);
-                    if mfl != 2 && ii < nbin {
-                        ii += 1;
-                    }
-                    if ii < 1 {
-                        ii = 1;
-                    }
-                    self.tsum[it] += 1.0;
-                    tabl[(ii, 1, itemp)] += 1.0;
-                    tabl[(ii, 2, itemp)] += tot;
-                    tabl[(ii, 3, itemp)] = tabl[(ii, 3, itemp)] + w.els[(itemp, ie)] + bkg[2];
-                    tabl[(ii, 4, itemp)] = tabl[(ii, 4, itemp)] + w.fis[(itemp, ie)] + bkg[3];
-                    tabl[(ii, 5, itemp)] = tabl[(ii, 5, itemp)] + w.cap[(itemp, ie)] + bkg[4];
-                    for i in 1..=nsig0 {
-                        let s0 = sig0[i as usize];
-                        let tem = s0 / (s0 + tot);
-                        let bv = &mut self.bval;
-                        bv[(1, i, itemp)] += tot * tem;
-                        bv[(2, i, itemp)] += (w.els[(itemp, ie)] + bkg[2]) * tem;
-                        bv[(3, i, itemp)] += (w.fis[(itemp, ie)] + bkg[3]) * tem;
-                        bv[(4, i, itemp)] += (w.cap[(itemp, ie)] + bkg[4]) * tem;
-                        bv[(5, i, itemp)] += tot * tem * tem;
-                        bv[(6, i, itemp)] += tem;
-                        bv[(7, i, itemp)] += tem * tem;
+                }
+                for i in 1..=nsig0 {
+                    for j in 1..=7 {
+                        let k = (i - 1) as usize;
+                        self.bval[(j, i, itemp)] = s.bval[k / 4][(j - 1) as usize][k % 4];
                     }
                 }
             }
@@ -2256,11 +2226,14 @@ impl Purr {
         }
     }
 
-    /// Add the contributions of the resonance ladders of one ladder pass
-    /// (loop 210 of unrest for all sequences, temperatures and resonances).
-    /// The energy points are split into blocks, one for each thread; see
-    /// `accum_block`.
-    fn accum_all(&self, w: &mut Work, lads: &[Ladder], ntemp: i32, ne: i32, rpi: f64, nthreads: usize) {
+    /// The cross sections of one ladder pass at all the energy points and
+    /// temperatures, and their mean values.
+    fn cross_sections(
+        &self, p: &mut Points, ctx: &[Vec<f64>], nt: usize, ne: usize, spot: f64, bkg: &[f64; 5], rpi: f64,
+        wide: bool,
+    ) {
+        const BIG: f64 = 1.0e6;
+        const ZERO: f64 = 0.0;
         let tabs = Tabs {
             tr: &self.tr,
             ti: &self.ti,
@@ -2270,38 +2243,66 @@ impl Purr {
             cc2p: &self.cc2p,
             cs2p: &self.cs2p,
         };
-        let nt = w.cap.n1;
-        let neu = ne.max(0) as usize;
-        let es = &w.es;
-        let cap = &mut w.cap.v[..neu * nt];
-        let fis = &mut w.fis.v[..neu * nt];
-        let els = &mut w.els.v[..neu * nt];
-        let nth = nthreads.min(neu / 500).max(1);
-        if nth == 1 {
-            accum_block(&tabs, lads, es, ne, ntemp, nt, rpi, 1, ne, cap, fis, els);
-            return;
+        fsort(&mut p.es, ne as i32);
+        for x in [&mut p.cap, &mut p.fis, &mut p.els] {
+            x.clear();
         }
-        // block ib holds the points lo(ib)..lo(ib+1)-1
-        let lo = |ib: usize| 1 + (ib * neu / nth) as i32;
-        std::thread::scope(|s| {
-            let (mut cap, mut fis, mut els) = (cap, fis, els);
-            for ib in 0..nth {
-                let (a, b) = (lo(ib), lo(ib + 1) - 1);
-                let m = (b - a + 1) as usize * nt;
-                let (c1, c2) = std::mem::take(&mut cap).split_at_mut(m);
-                let (f1, f2) = std::mem::take(&mut fis).split_at_mut(m);
-                let (e1, e2) = std::mem::take(&mut els).split_at_mut(m);
-                cap = c2;
-                fis = f2;
-                els = e2;
-                let tabs = &tabs;
-                if ib + 1 < nth {
-                    s.spawn(move || accum_block(tabs, lads, es, ne, ntemp, nt, rpi, a, b, c1, f1, e1));
-                } else {
-                    accum_block(tabs, lads, es, ne, ntemp, nt, rpi, a, b, c1, f1, e1);
-                }
+        p.cap.resize(nt * ne, 0.0);
+        p.fis.resize(nt * ne, 0.0);
+        p.els.resize(nt * ne, spot);
+        #[cfg(target_arch = "x86_64")]
+        if wide {
+            // SAFETY: the processor has AVX2.
+            unsafe { accum_wide(&tabs, p, ctx, ne, rpi) };
+        } else {
+            accum::<F2>(&tabs, p, ctx, ne, rpi);
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            let _ = wide;
+            accum::<F2>(&tabs, p, ctx, ne, rpi);
+        }
+
+        //--eliminate negative elastic cross sections; reset to 1 microbarn
+        for x in &mut p.els {
+            if *x < -bkg[2] {
+                *x = -bkg[2] + 1.0 / BIG;
             }
-        });
+        }
+
+        //--compute infinitely-dilute cross sections
+        let (mut totf, mut elsf, mut capf, mut fisf) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+        for ((&els, &fis), &cap) in p.els[..ne].iter().zip(&p.fis[..ne]).zip(&p.cap[..ne]) {
+            totf = totf + els + fis + cap + bkg[1];
+            elsf = elsf + els + bkg[2];
+            capf = capf + cap + bkg[4];
+            fisf = fisf + fis + bkg[3];
+        }
+        totf /= ne as f64;
+        elsf /= ne as f64;
+        capf /= ne as f64;
+        fisf /= ne as f64;
+        p.mean = [totf, elsf, capf, fisf];
+
+        //--renormalize reaction cross sections
+        //--compute total cross section
+        if self.nmode == 1 {
+            let efact = (self.sigi[2] + bkg[2]) / (elsf - spot);
+            let cfact = (self.sigi[4] + bkg[4]) / capf;
+            let mut ffact = 1.0;
+            if fisf != ZERO {
+                ffact = (self.sigi[3] + bkg[3]) / fisf;
+            }
+            for x in &mut p.els {
+                *x = spot + (*x - spot) * efact;
+            }
+            for x in &mut p.cap {
+                *x *= cfact;
+            }
+            for x in &mut p.fis {
+                *x *= ffact;
+            }
+        }
     }
 
     // ============================================================== uwtab2
@@ -2370,16 +2371,149 @@ struct Work {
     gxr: Vec<f64>,
     gt: Vec<f64>,
     es: Vec<f64>,
-    cap: RM,
-    fis: RM,
-    els: RM,
+    points: Vec<Points>,
+}
+
+/// One ladder pass of unrest: its energy points and resonances, and the
+/// cross sections (the points of one temperature after the points of the
+/// temperature before).
+#[derive(Default)]
+struct Points {
+    /// from 1
+    es: Vec<f64>,
+    ladders: Vec<Ladder>,
+    cap: Vec<f64>,
+    fis: Vec<f64>,
+    els: Vec<f64>,
+    /// totf, elsf, capf, fisf
+    mean: [f64; 4],
+}
+
+/// The sums of unrest over the ladders for one temperature.
+#[derive(Clone)]
+struct Sums {
+    /// the bins, and true if each bound is more than the one before
+    tval: Vec<f64>,
+    ordered: bool,
+    tmin: f64,
+    tmax: f64,
+    tsum: f64,
+    tabl: Vec<[f64; 5]>,
+    /// sigma zero, and bval(1..7) for them, four values at a time
+    sig0: Vec<[f64; 4]>,
+    bval: Vec<[[f64; 4]; 7]>,
+}
+
+impl Sums {
+    fn new(nbin: i32, sig0: &[f64]) -> Self {
+        let sig0: Vec<[f64; 4]> =
+            sig0.chunks(4).map(|s| std::array::from_fn(|m| s.get(m).copied().unwrap_or(1.0))).collect();
+        Sums {
+            tval: Vec::new(),
+            ordered: false,
+            tmin: 0.0,
+            tmax: 0.0,
+            tsum: 0.0,
+            tabl: vec![[0.0; 5]; nbin.max(0) as usize],
+            bval: vec![[[0.0; 4]; 7]; sig0.len()],
+            sig0,
+        }
+    }
+
+    /// Add the energy points of a ladder.
+    fn add(&mut self, els: &[f64], fis: &[f64], cap: &[f64], bkg: &[f64; 5], wide: bool) {
+        #[cfg(target_arch = "x86_64")]
+        if wide {
+            // SAFETY: the processor has AVX2.
+            return unsafe { self.add_wide(els, fis, cap, bkg) };
+        }
+        let _ = wide;
+        self.add_all(els, fis, cap, bkg);
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2")]
+    unsafe fn add_wide(&mut self, els: &[f64], fis: &[f64], cap: &[f64], bkg: &[f64; 5]) {
+        self.add_all(els, fis, cap, bkg);
+    }
+
+    #[inline(always)]
+    fn add_all(&mut self, els: &[f64], fis: &[f64], cap: &[f64], bkg: &[f64; 5]) {
+        let nbin = self.tval.len() as i32;
+        for ((&els, &fis), &cap) in els.iter().zip(fis).zip(cap) {
+            let tot = els + fis + cap + bkg[1];
+            if tot < self.tmin {
+                self.tmin = tot;
+            }
+            if tot > self.tmax {
+                self.tmax = tot;
+            }
+            let ii = if self.ordered && !tot.is_nan() {
+                // the result of the search: the bins with a bound that is
+                // not more than tot, and one more (but not after the last)
+                let below: i64 = self.tval.iter().map(|&t| (t <= tot) as i64).sum();
+                below.min(nbin as i64 - 1) as usize
+            } else {
+                let (mut ii, mfl) = fsrch(tot, &self.tval, nbin);
+                if mfl != 2 && ii < nbin {
+                    ii += 1;
+                }
+                ii.max(1) as usize - 1
+            };
+            self.tsum += 1.0;
+            let t = &mut self.tabl[ii];
+            t[0] += 1.0;
+            t[1] += tot;
+            t[2] = t[2] + els + bkg[2];
+            t[3] = t[3] + fis + bkg[3];
+            t[4] = t[4] + cap + bkg[4];
+            let (els, fis, cap) = (els + bkg[2], fis + bkg[3], cap + bkg[4]);
+            for (s0, bv) in self.sig0.iter().zip(&mut self.bval) {
+                let tem: [f64; 4] = std::array::from_fn(|m| s0[m] / (s0[m] + tot));
+                for m in 0..4 {
+                    bv[0][m] += tot * tem[m];
+                    bv[1][m] += els * tem[m];
+                    bv[2][m] += fis * tem[m];
+                    bv[3][m] += cap * tem[m];
+                    bv[4][m] += tot * tem[m] * tem[m];
+                    bv[5][m] += tem[m];
+                    bv[6][m] += tem[m] * tem[m];
+                }
+            }
+        }
+    }
+}
+
+/// True if the loops for four values at a time can be used.
+fn wide() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    return crate::simd2::has_f4();
+    #[cfg(not(target_arch = "x86_64"))]
+    false
+}
+
+/// Do `f` for each item, on some threads.
+fn each<I: Iterator + Send>(threads: usize, items: I, f: impl Fn(I::Item) + Sync) {
+    if threads <= 1 {
+        return items.for_each(f);
+    }
+    let items = std::sync::Mutex::new(items);
+    let some = || loop {
+        let Some(item) = items.lock().unwrap().next() else { break };
+        f(item);
+    };
+    std::thread::scope(|scope| {
+        for _ in 1..threads {
+            scope.spawn(some);
+        }
+        some();
+    });
 }
 
 impl Work {
-    fn new(nermax: i32, nsamp: i32, ntemp: i32) -> Self {
+    fn new(nermax: i32, nsamp: i32) -> Self {
         let nr = nermax as usize + 2;
         let ns = nsamp as usize + 1;
-        let nt = ntemp.max(1) as usize;
         Work {
             er: vec![0.0; nr],
             gnr: vec![0.0; nr],
@@ -2388,19 +2522,16 @@ impl Work {
             gxr: vec![0.0; nr],
             gt: vec![0.0; nr],
             es: vec![0.0; ns],
-            cap: RM::new(nt, nsamp as usize),
-            fis: RM::new(nt, nsamp as usize),
-            els: RM::new(nt, nsamp as usize),
+            points: Vec::new(),
         }
     }
 }
 
 /// The resonances of one sequence of a ladder pass (copied from `Work`
-/// after `ladr2`), with ctx for each temperature.
+/// after `ladr2`).
 struct Ladder {
     k: usize,
     nr: i32,
-    ctx: Vec<f64>,
     er: Vec<f64>,
     gt: Vec<f64>,
     gnr: Vec<f64>,
@@ -2419,52 +2550,38 @@ struct Tabs<'a> {
     cs2p: &'a [f64],
 }
 
-/// Loop 210 of unrest for the energy points a..b only: for each sequence,
-/// temperature and resonance in the Fortran order, add the contribution of
-/// the resonance to the points of a..b that it touches. The ranges of the
-/// approximations are found from all the points, as in the Fortran, so
-/// each point gets exactly the same additions as in a run with one block.
-/// cap, fis and els hold the elements (itemp, a..b) of the full arrays.
-#[allow(clippy::too_many_arguments)]
-fn accum_block(
-    t: &Tabs, lads: &[Ladder], es: &[f64], ne: i32, ntemp: i32, nt: usize, rpi: f64, a: i32, b: i32,
-    cap: &mut [f64], fis: &mut [f64], els: &mut [f64],
-) {
-    // cap holds the temperatures of a point side by side. The sums are
-    // done with the points of a temperature side by side instead, so that
-    // the loops over points are stride 1: copied out of cap here and back at
-    // the end. Each sum starts from its value in cap and gets its terms in
-    // the same order.
-    let np = (b - a + 1) as usize;
-    assert_eq!(cap.len(), np * nt);
-    let by_temp = |x: &[f64]| -> Vec<f64> { (0..nt * np).map(|i| x[(i % np) * nt + i / np]).collect() };
-    let (mut c, mut f, mut l) = (by_temp(cap), by_temp(fis), by_temp(els));
+/// Loop 210 of unrest: for each sequence, temperature and resonance, add
+/// the contribution of the resonance to the points that it touches.
+#[inline(always)]
+fn accum<V: Lanes>(t: &Tabs, p: &mut Points, ctx: &[Vec<f64>], ne: usize, rpi: f64) {
+    let Points { es, ladders, cap, fis, els, .. } = p;
     // A resonance at all the temperatures, then the next: its points are
     // the same at each temperature. Each sum is over one temperature, so it
     // gets its terms in the same order as with the temperatures outside.
-    for lad in lads {
+    for (lad, ctx) in ladders.iter().zip(ctx) {
         for jr in 1..=lad.nr as usize {
-            for itemp in 1..=ntemp {
-                let ctx = lad.ctx[(itemp - 1) as usize];
-                accum_one(t, lad, jr, es, ne, itemp, ctx, np, rpi, a, b, &mut c, &mut f, &mut l);
+            for (it, &ctx) in ctx.iter().enumerate() {
+                let at = it * ne..(it + 1) * ne;
+                accum_one::<V>(t, lad, jr, es, ne as i32, ctx, rpi, &mut cap[at.clone()], &mut fis[at.clone()], &mut els[at]);
             }
         }
     }
-    for i in 0..nt * np {
-        let j = (i % np) * nt + i / np;
-        (cap[j], fis[j], els[j]) = (c[i], f[i], l[i]);
-    }
 }
 
-/// What a resonance adds at each point: the points of the block, the
-/// resonance, and its coefficients.
+/// `accum` for a processor that has AVX2 (the same operations; without
+/// the ones that join a multiplication and an addition).
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn accum_wide(t: &Tabs, p: &mut Points, ctx: &[Vec<f64>], ne: usize, rpi: f64) {
+    accum::<crate::simd2::F4>(t, p, ctx, ne, rpi)
+}
+
+/// What a resonance adds at each point: the points, the resonance, and its
+/// coefficients.
 struct Span<'a> {
     es: &'a [f64],
     er: f64,
     ctx: f64,
-    a: i32,
-    b: i32,
-    base: usize,
     ccg: f64,
     ccf: f64,
     cc2: f64,
@@ -2472,39 +2589,57 @@ struct Span<'a> {
 }
 
 impl Span<'_> {
-    /// Add the resonance's contribution at the points lo..=hi that are in
-    /// the block a..=b, with w(x) for x = ctx*(es(ie)-er). The sums are the
-    /// same, in the same order, as one point at a time with indices.
+    /// Add the resonance's contribution at the points lo..=hi, with w(x)
+    /// for x = ctx*(es(ie)-er).
     #[inline(always)]
-    #[allow(clippy::too_many_arguments)]
-    fn run(&self, lo: i32, hi: i32, cap: &mut [f64], fis: &mut [f64], els: &mut [f64], w: impl Fn(f64) -> (f64, f64)) {
-        let (lo, hi) = (lo.max(self.a), hi.min(self.b));
+    fn run<V: Lanes>(&self, lo: i32, hi: i32, cap: &mut [f64], fis: &mut [f64], els: &mut [f64], w: impl Shape) {
         if lo > hi {
             return;
         }
-        let n = (hi - lo + 1) as usize;
-        let es = &self.es[lo as usize..lo as usize + n];
-        // this temperature's sums for the points lo..=hi
-        let at = self.base + (lo - self.a) as usize;
-        let (c, f, l) = (&mut cap[at..at + n], &mut fis[at..at + n], &mut els[at..at + n]);
-        for (((&e, c), f), l) in es.iter().zip(c).zip(f).zip(l) {
-            let (r, i) = w(self.ctx * (e - self.er));
-            *c += self.ccg * r;
-            *f += self.ccf * r;
-            *l = *l + self.cc2 * r + self.cs2 * i;
+        let (lo, n) = (lo as usize, (hi - lo + 1) as usize);
+        let es = &self.es[lo..lo + n];
+        let (c, f, l) = (&mut cap[lo - 1..][..n], &mut fis[lo - 1..][..n], &mut els[lo - 1..][..n]);
+        let mut k = 0;
+        while k + V::N <= n {
+            self.add::<V>(es, c, f, l, k, &w);
+            k += V::N;
         }
+        if k < n {
+            // the last points, with copies of the first of them after them
+            let m = n - k;
+            let (mut e4, mut c4, mut f4, mut l4) = ([es[k]; 4], [0.0; 4], [0.0; 4], [0.0; 4]);
+            for i in 0..m {
+                (e4[i], c4[i], f4[i], l4[i]) = (es[k + i], c[k + i], f[k + i], l[k + i]);
+            }
+            self.add::<V>(&e4, &mut c4, &mut f4, &mut l4, 0, &w);
+            for i in 0..m {
+                (c[k + i], f[k + i], l[k + i]) = (c4[i], f4[i], l4[i]);
+            }
+        }
+    }
+
+    /// The points k.. of one V.
+    #[inline(always)]
+    fn add<V: Lanes>(&self, es: &[f64], c: &mut [f64], f: &mut [f64], l: &mut [f64], k: usize, w: &impl Shape) {
+        let x = V::all(self.ctx) * (V::up(es, k) - V::all(self.er));
+        let (r, i) = w.w(x);
+        (V::up(c, k) + V::all(self.ccg) * r).put(c, k);
+        // (r is finite, and the sums are not -0: a term 0*r changes nothing)
+        if self.ccf != 0.0 {
+            (V::up(f, k) + V::all(self.ccf) * r).put(f, k);
+        }
+        (V::up(l, k) + V::all(self.cc2) * r + V::all(self.cs2) * i).put(l, k);
     }
 }
 
 /// The body of loop 210 of unrest: add the contribution of resonance jr
-/// of a ladder to the cross sections at temperature itemp, for the energy
-/// points a..b only. xs(ie) = ctx*(es(ie)-er(jr)) is computed when it is
+/// of a ladder to the cross sections at one temperature. xs(ie) = ctx*(es(ie)-er(jr)) is computed when it is
 /// needed (the same expression as the Fortran's stored xs).
 #[allow(clippy::too_many_arguments)]
-#[inline]
-fn accum_one(
-    t: &Tabs, lad: &Ladder, jr: usize, es: &[f64], ne: i32, itemp: i32, ctx: f64, np: usize, rpi: f64, a: i32,
-    b: i32, cap: &mut [f64], fis: &mut [f64], els: &mut [f64],
+#[inline(always)]
+fn accum_one<V: Lanes>(
+    t: &Tabs, lad: &Ladder, jr: usize, es: &[f64], ne: i32, ctx: f64, rpi: f64, cap: &mut [f64],
+    fis: &mut [f64], els: &mut [f64],
 ) {
     const CON1: f64 = 31.83e0;
     const CON2: f64 = 20.0e0;
@@ -2521,12 +2656,11 @@ fn accum_one(
     let delr = chek1 + chekn;
     let elo = er - delr;
     let ehi = er + delr;
-    let (i7, _) = fsrch(ehi, &es[1..], ne);
-    let (i0, _) = fsrch(elo, &es[1..], i7);
-    if i0 == i7 || i7 < a || i0 > b {
+    let (i7, _) = fsrch_up(ehi, &es[1..=ne as usize], |e| e);
+    let (i0, _) = fsrch_up(elo, &es[1..=i7 as usize], |e| e);
+    if i0 == i7 {
         return;
     }
-    let it = i7 - i0 + 1;
     let y = ctx * lad.gt[jr] / 2.0;
     let yy = y * y;
     let szy = t.csz[k] * lad.gnr[jr] * rpi * y;
@@ -2534,11 +2668,11 @@ fn accum_one(
     let cs2 = szy * t.cs2p[k];
     let ccg = szy * lad.ggr[jr];
     let ccf = szy * lad.gfr[jr];
-    let xs = |ie: i32| ctx * (es[ie as usize] - er);
-    let sp = Span { es, er, ctx, a, b, base: (itemp - 1) as usize * np, ccg, ccf, cc2, cs2 };
-    // search xs(i0:i0+it-1) and shift the result as the Fortran does
+    let xs = |e: f64| ctx * (e - er);
+    let sp = Span { es, er, ctx, ccg, ccf, cc2, cs2 };
+    // search xs(i0:i7) and shift the result as the Fortran does
     let srch = |test: f64| -> i32 {
-        let (mut i, mfl) = fsrch_by(test, |i| xs(i0 + i - 1), it);
+        let (mut i, mfl) = fsrch_up(test, &es[i0 as usize..=i7 as usize], xs);
         if i == 1 && mfl == 2 {
             i = 0;
         }
@@ -2562,7 +2696,7 @@ fn accum_one(
                 if i1 <= i0 {
                     continue;
                 }
-                sp.run(i0, i1, cap, fis, els, |x| wasym(x, y, yy));
+                sp.run::<V>(i0, i1, cap, fis, els, Asym { y, yy });
                 if i1 >= i7 {
                     return;
                 }
@@ -2582,7 +2716,7 @@ fn accum_one(
                 if i2 <= i1 {
                     continue;
                 }
-                sp.run(i1 + 1, i2, cap, fis, els, |x| wrat2(x, y, yy));
+                sp.run::<V>(i1 + 1, i2, cap, fis, els, Rat2 { y, yy });
                 if i2 >= i7 {
                     return;
                 }
@@ -2602,7 +2736,7 @@ fn accum_one(
                 if i3 <= i2 {
                     continue;
                 }
-                sp.run(i2 + 1, i3, cap, fis, els, |x| wrat3(x, y, yy));
+                sp.run::<V>(i2 + 1, i3, cap, fis, els, Rat3 { y, yy });
                 if i3 >= i7 {
                     return;
                 }
@@ -2633,35 +2767,9 @@ fn accum_one(
                 let hq = 0.5 * q;
                 let hq2 = 0.5 * q2;
                 let a1 = hq2 - hq;
-                sp.run(is, i4, cap, fis, els, |x| {
-                    let ax = x.abs();
-                    let mut aki = 1.0;
-                    if x < 0.0 {
-                        aki = -1.0;
-                    }
-                    let tempor = 10.0 * ax;
-                    let ii = int(tempor);
-                    let i = ii + 2;
-                    let p = tempor - ii as f64;
-                    let p2 = p * p;
-                    let hp = 0.5 * p;
-                    let hp2 = 0.5 * p2;
-                    let a2 = hp2 - hp;
-                    let pq = p * q;
-                    let a3 = 1.0 + pq - p2 - q2;
-                    let a4 = hp2 - pq + hp;
-                    let a5 = hq2 - pq + hq;
-                    // the six table entries, (i,n), (i-1,j), (i,j), (i+1,j),
-                    // (i,j+1) and (i+1,j+1), as offsets from (i,n) in the
-                    // 41-row tables
-                    let s0 = ((i - 1) + (n - 1) * 41) as usize;
-                    let r: &[f64; 84] = tr[s0..s0 + 84].try_into().unwrap();
-                    let m: &[f64; 84] = ti[s0..s0 + 84].try_into().unwrap();
-                    let rew = a1 * r[0] + a2 * r[40] + a3 * r[41] + a4 * r[42] + a5 * r[82] + pq * r[83];
-                    let mut aimw = a1 * m[0] + a2 * m[40] + a3 * m[41] + a4 * m[42] + a5 * m[82] + pq * m[83];
-                    aimw *= aki;
-                    (rew, aimw)
-                });
+                let at = (n - 1) as usize * 41;
+                let table = Table { tr: &tr[at..], ti: &ti[at..], q, a1, hq, hq2, q2 };
+                sp.run::<V>(is, i4, cap, fis, els, table);
                 if i4 >= i7 {
                     return;
                 }
@@ -2676,7 +2784,7 @@ fn accum_one(
                 if i5 <= i4 {
                     continue;
                 }
-                sp.run(i4 + 1, i5, cap, fis, els, |x| wrat3(x, y, yy));
+                sp.run::<V>(i4 + 1, i5, cap, fis, els, Rat3 { y, yy });
                 if i5 >= i7 {
                     return;
                 }
@@ -2691,73 +2799,169 @@ fn accum_one(
                 if i6 <= i5 {
                     continue;
                 }
-                sp.run(i5 + 1, i6, cap, fis, els, |x| wrat2(x, y, yy));
+                sp.run::<V>(i5 + 1, i6, cap, fis, els, Rat2 { y, yy });
                 if i6 >= i7 {
                     return;
                 }
             }
             _ => {
                 // asymptotic term for x.gt.100 or y.gt.100
-                sp.run(i6 + 1, i7, cap, fis, els, |x| wasym(x, y, yy));
+                sp.run::<V>(i6 + 1, i7, cap, fis, els, Asym { y, yy });
                 return;
             }
         }
     }
 }
 
+/// An approximation of w(x + i*y) for one y.
+trait Shape {
+    fn w<V: Lanes>(&self, x: V) -> (V, V);
+}
+
 /// Asymptotic form of w for x.gt.100 or y.gt.100.
-#[inline]
-fn wasym(x: f64, y: f64, yy: f64) -> (f64, f64) {
-    const C1: f64 = 0.5641895835e0;
-    let test = x * x + yy;
-    let a1 = C1 / test;
-    (y * a1, x * a1)
+struct Asym {
+    y: f64,
+    yy: f64,
+}
+
+impl Shape for Asym {
+    #[inline(always)]
+    fn w<V: Lanes>(&self, x: V) -> (V, V) {
+        const C1: f64 = 0.5641895835e0;
+        let (y, yy) = (V::all(self.y), V::all(self.yy));
+        let test = x * x + yy;
+        let a1 = V::all(C1) / test;
+        (y * a1, x * a1)
+    }
 }
 
 /// Rational approximation of w for x.gt.6 or y.gt.6.
-#[inline]
-fn wrat2(x: f64, y: f64, yy: f64) -> (f64, f64) {
-    const C2: f64 = 0.2752551e0;
-    const C3: f64 = 2.724745e0;
-    const C4: f64 = 0.5124242e0;
-    const C5: f64 = 0.05176536e0;
-    let a1 = x * x - yy;
-    let a2 = 2.0 * x * y;
-    let a3 = a2 * a2;
-    let temp1 = a2 * x;
-    let temp2 = a2 * y;
-    let a4 = a1 - C2;
-    let a5 = a1 - C3;
-    let f1 = C4 / (a4 * a4 + a3);
-    let f2 = C5 / (a5 * a5 + a3);
-    let rew = f1 * (temp1 - a4 * y) + f2 * (temp1 - a5 * y);
-    let aimw = f1 * (a4 * x + temp2) + f2 * (a5 * x + temp2);
-    (rew, aimw)
+struct Rat2 {
+    y: f64,
+    yy: f64,
+}
+
+impl Shape for Rat2 {
+    #[inline(always)]
+    fn w<V: Lanes>(&self, x: V) -> (V, V) {
+        const C2: f64 = 0.2752551e0;
+        const C3: f64 = 2.724745e0;
+        const C4: f64 = 0.5124242e0;
+        const C5: f64 = 0.05176536e0;
+        let (y, yy) = (V::all(self.y), V::all(self.yy));
+        let a1 = x * x - yy;
+        let a2 = V::all(2.0) * x * y;
+        let a3 = a2 * a2;
+        let temp1 = a2 * x;
+        let temp2 = a2 * y;
+        let a4 = a1 - V::all(C2);
+        let a5 = a1 - V::all(C3);
+        let f1 = V::all(C4) / (a4 * a4 + a3);
+        let f2 = V::all(C5) / (a5 * a5 + a3);
+        let rew = f1 * (temp1 - a4 * y) + f2 * (temp1 - a5 * y);
+        let aimw = f1 * (a4 * x + temp2) + f2 * (a5 * x + temp2);
+        (rew, aimw)
+    }
 }
 
 /// Rational approximation of w for x.gt.3.9 or y.gt.3.
-#[inline]
-fn wrat3(x: f64, y: f64, yy: f64) -> (f64, f64) {
-    const D1: f64 = 0.4613135e0;
-    const D2: f64 = 0.1901635e0;
-    const D3: f64 = 0.09999216e0;
-    const D4: f64 = 1.7844927e0;
-    const D5: f64 = 0.002883894e0;
-    const D6: f64 = 5.5253437e0;
-    let a1 = x * x - yy;
-    let a2 = 2.0 * x * y;
-    let a3 = a2 * a2;
-    let temp1 = a2 * x;
-    let temp2 = a2 * y;
-    let a4 = a1 - D2;
-    let a5 = a1 - D4;
-    let a6 = a1 - D6;
-    let e1 = D1 / (a4 * a4 + a3);
-    let e2 = D3 / (a5 * a5 + a3);
-    let e3 = D5 / (a6 * a6 + a3);
-    let rew = e1 * (temp1 - a4 * y) + e2 * (temp1 - a5 * y) + e3 * (temp1 - a6 * y);
-    let aimw = e1 * (a4 * x + temp2) + e2 * (a5 * x + temp2) + e3 * (a6 * x + temp2);
-    (rew, aimw)
+struct Rat3 {
+    y: f64,
+    yy: f64,
+}
+
+impl Shape for Rat3 {
+    #[inline(always)]
+    fn w<V: Lanes>(&self, x: V) -> (V, V) {
+        const D1: f64 = 0.4613135e0;
+        const D2: f64 = 0.1901635e0;
+        const D3: f64 = 0.09999216e0;
+        const D4: f64 = 1.7844927e0;
+        const D5: f64 = 0.002883894e0;
+        const D6: f64 = 5.5253437e0;
+        let (y, yy) = (V::all(self.y), V::all(self.yy));
+        let a1 = x * x - yy;
+        let a2 = V::all(2.0) * x * y;
+        let a3 = a2 * a2;
+        let temp1 = a2 * x;
+        let temp2 = a2 * y;
+        let a4 = a1 - V::all(D2);
+        let a5 = a1 - V::all(D4);
+        let a6 = a1 - V::all(D6);
+        let e1 = V::all(D1) / (a4 * a4 + a3);
+        let e2 = V::all(D3) / (a5 * a5 + a3);
+        let e3 = V::all(D5) / (a6 * a6 + a3);
+        let rew = e1 * (temp1 - a4 * y) + e2 * (temp1 - a5 * y) + e3 * (temp1 - a6 * y);
+        let aimw = e1 * (a4 * x + temp2) + e2 * (a5 * x + temp2) + e3 * (a6 * x + temp2);
+        (rew, aimw)
+    }
+}
+
+/// Six point table interpolation of w for abs(x).le.3.9.
+struct Table<'a> {
+    /// the tables from the column n on (41 rows)
+    tr: &'a [f64],
+    ti: &'a [f64],
+    q: f64,
+    a1: f64,
+    hq: f64,
+    hq2: f64,
+    q2: f64,
+}
+
+impl Shape for Table<'_> {
+    #[inline(always)]
+    fn w<V: Lanes>(&self, x: V) -> (V, V) {
+        let (mut xs, mut ps, mut of) = ([0.0f64; 4], [0.0f64; 4], [0usize; 4]);
+        x.put(&mut xs, 0);
+        for m in 0..V::N {
+            let tempor = 10.0 * xs[m].abs();
+            let ii = int(tempor);
+            ps[m] = tempor - ii as f64;
+            // i-1, with i = ii+2
+            of[m] = (ii + 1) as usize;
+        }
+        // the six table entries, (i,n), (i-1,j), (i,j), (i+1,j), (i,j+1)
+        // and (i+1,j+1), as offsets from (i,n) in the 41-row tables
+        let (mut r, mut t) = ([[0.0f64; 4]; 6], [[0.0f64; 4]; 6]);
+        for m in 0..V::N {
+            let a: &[f64; 84] = self.tr[of[m]..of[m] + 84].try_into().unwrap();
+            let b: &[f64; 84] = self.ti[of[m]..of[m] + 84].try_into().unwrap();
+            for (n, k) in [0, 40, 41, 42, 82, 83].into_iter().enumerate() {
+                r[n][m] = a[k];
+                t[n][m] = b[k];
+            }
+        }
+        for v in &mut ps[V::N..] {
+            *v = 0.0;
+        }
+        let p = V::up(&ps, 0);
+        let (one, half, q) = (V::all(1.0), V::all(0.5), V::all(self.q));
+        let (hq, hq2, q2) = (V::all(self.hq), V::all(self.hq2), V::all(self.q2));
+        let p2 = p * p;
+        let hp = half * p;
+        let hp2 = half * p2;
+        let a1 = V::all(self.a1);
+        let a2 = hp2 - hp;
+        let pq = p * q;
+        let a3 = one + pq - p2 - q2;
+        let a4 = hp2 - pq + hp;
+        let a5 = hq2 - pq + hq;
+        let rew = a1 * V::up(&r[0], 0)
+            + a2 * V::up(&r[1], 0)
+            + a3 * V::up(&r[2], 0)
+            + a4 * V::up(&r[3], 0)
+            + a5 * V::up(&r[4], 0)
+            + pq * V::up(&r[5], 0);
+        let aimw = a1 * V::up(&t[0], 0)
+            + a2 * V::up(&t[1], 0)
+            + a3 * V::up(&t[2], 0)
+            + a4 * V::up(&t[3], 0)
+            + a5 * V::up(&t[4], 0)
+            + pq * V::up(&t[5], 0);
+        let aki = xs.map(|x| if x < 0.0 { -1.0 } else { 1.0 });
+        (rew, aimw * V::up(&aki, 0))
+    }
 }
 
 /// Insert a new energy into a list of energies in ascending order. Omit
@@ -2972,6 +3176,17 @@ fn fsort(x: &mut [f64], n: i32) {
     if n <= 1 {
         return;
     }
+    let y = &mut x[1..=n as usize];
+    if y.iter().all(|v| *v > 0.0 && *v < f64::INFINITY) {
+        // positive values have the order of their bits, and equal values
+        // are the same bits: each sort has this result
+        let mut bits: Vec<u64> = y.iter().map(|v| v.to_bits()).collect();
+        bits.sort_unstable();
+        for (v, b) in y.iter_mut().zip(bits) {
+            *v = f64::from_bits(b);
+        }
+        return;
+    }
     quicksort(x, 1, n);
 }
 
@@ -3007,12 +3222,7 @@ fn quicksort(a: &mut [f64], l: i32, r: i32) {
 /// `xarray[0]` is xarray(1). Returns (i, k): k=2 if x is below the lower
 /// limit (i=1), k=3 if above the upper limit (i=n), else k=1.
 fn fsrch(x: f64, xarray: &[f64], n: i32) -> (i32, i32) {
-    fsrch_by(x, |i| xarray[(i - 1) as usize], n)
-}
-
-/// `fsrch` with xarray(i) given by the function xa.
-#[inline]
-fn fsrch_by(x: f64, xa: impl Fn(i32) -> f64, n: i32) -> (i32, i32) {
+    let xa = |i: i32| xarray[(i - 1) as usize];
     if x < xa(1) {
         return (1, 2);
     }
@@ -3032,6 +3242,22 @@ fn fsrch_by(x: f64, xa: impl Fn(i32) -> f64, n: i32) -> (i32, i32) {
         }
     }
     (i1, 1)
+}
+
+/// `fsrch` with xarray(i) = xa(e(i)), which increases with i, without
+/// branches that are hard to predict.
+#[inline(always)]
+fn fsrch_up(x: f64, e: &[f64], xa: impl Fn(f64) -> f64) -> (i32, i32) {
+    let n = e.len();
+    if x < xa(e[0]) {
+        return (1, 2);
+    }
+    if x > xa(e[n - 1]) {
+        return (n as i32, 3);
+    }
+    // (x equal to the last value gives the interval before it)
+    let i = e.partition_point(|&e| x >= xa(e));
+    (i.min(n - 1).max(1) as i32, 1)
 }
 
 /// Compute complex probability integral w.
