@@ -2,7 +2,7 @@
 //! pinit, subfile 2 (resonance data) and subfile 3 (resonance
 //! integrals).
 
-use super::{alloc_iv, alloc_rv, dealloc, pe, rowsj, Powr, SLACK};
+use super::{alloc_iv, alloc_materials, alloc_rv, dealloc, pe, rowsj, Powr, SLACK};
 use crate::endf::Ctx;
 use crate::farr::{IV, RV};
 use crate::ffmt;
@@ -336,19 +336,19 @@ impl Powr {
         c.io.so("\n");
 
         //--allocate storage.
-        alloc_iv(&mut self.al_mat, &mut self.mat, newmat, "mat");
-        alloc_iv(&mut self.al_idnt, &mut self.idnt, newmat, "idnt");
-        alloc_iv(&mut self.al_ninat, &mut self.ninat, newmat, "ninat");
-        alloc_iv(&mut self.al_irest, &mut self.irest, newmat, "irest");
+        alloc_materials(&mut self.al_mat, &mut self.mat, newmat, "mat");
+        alloc_materials(&mut self.al_idnt, &mut self.idnt, newmat, "idnt");
+        alloc_materials(&mut self.al_ninat, &mut self.ninat, newmat, "ninat");
+        alloc_materials(&mut self.al_irest, &mut self.irest, newmat, "irest");
         alloc_rv(&mut self.al_s0rf, &mut self.s0rf, newmat, "s0rf");
-        alloc_iv(&mut self.al_ip1tab, &mut self.ip1tab, newmat, "ip1tab");
-        alloc_iv(&mut self.al_norft, &mut self.norft, newmat, "norft");
-        alloc_iv(&mut self.al_mtit, &mut self.mtit, newmat, "mtit");
-        alloc_iv(&mut self.al_mtct, &mut self.mtct, newmat, "mtct");
+        alloc_materials(&mut self.al_ip1tab, &mut self.ip1tab, newmat, "ip1tab");
+        alloc_materials(&mut self.al_norft, &mut self.norft, newmat, "norft");
+        alloc_materials(&mut self.al_mtit, &mut self.mtit, newmat, "mtit");
+        alloc_materials(&mut self.al_mtct, &mut self.mtct, newmat, "mtct");
         alloc_rv(&mut self.al_awrt, &mut self.awrt, newmat, "awrt");
-        alloc_iv(&mut self.al_indf, &mut self.indf, newmat, "indf");
-        alloc_iv(&mut self.al_ntmp, &mut self.ntmp, newmat, "ntmp");
-        alloc_iv(&mut self.al_nszt, &mut self.nszt, newmat, "nszt");
+        alloc_materials(&mut self.al_indf, &mut self.indf, newmat, "indf");
+        alloc_materials(&mut self.al_ntmp, &mut self.ntmp, newmat, "ntmp");
+        alloc_materials(&mut self.al_nszt, &mut self.nszt, newmat, "nszt");
         let mut nwflx = self.nrg * nt * self.nzmax;
         if nwflx < self.ngnd * 2 {
             nwflx = self.ngnd * 2;

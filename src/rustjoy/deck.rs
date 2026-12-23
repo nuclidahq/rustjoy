@@ -25,6 +25,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
+use crate::cancel;
+
 use crate::endf::Ctx;
 use crate::fio::{Exit, Io, Kind};
 use crate::samm::Samm;
@@ -155,35 +157,55 @@ fn run_in_memory(
 
 /// Run `f`; an [`Exit`] unwind becomes `Err`. Another panic goes on.
 fn catch_exit<T>(f: impl FnOnce() -> T) -> Result<T, Exit> {
-    catch_unwind(AssertUnwindSafe(f)).map_err(|p| match p.downcast::<Exit>() {
+    catch_unwind(AssertUnwindSafe(|| cancel::armed(f))).map_err(|p| match p.downcast::<Exit>() {
         Ok(e) => *e,
+        Err(p) if p.is::<cancel::Stopped>() => {
+            Exit { code: cancel::STOPPED, message: cancel::MESSAGE.into(), reason: cancel::MESSAGE.into() }
+        }
         Err(p) => resume_unwind(p),
     })
+}
+
+/// The state of a module, made when the deck first runs the module: most
+/// decks use few modules, and a short run must not pay for all of them.
+struct Lazy<T> {
+    new: fn() -> T,
+    state: Option<Box<T>>,
+}
+
+impl<T> Lazy<T> {
+    fn new(new: fn() -> T) -> Self {
+        Lazy { new, state: None }
+    }
+    fn get(&mut self) -> &mut T {
+        let new = self.new;
+        self.state.get_or_insert_with(|| Box::new(new()))
+    }
 }
 
 /// The state of an NJOY deck: the I/O and `endf` variables (`ctx`) and the
 /// state that each module keeps from one call to the next.
 pub struct DeckState {
     pub ctx: Ctx,
-    reconr: reconr::Reconr,
-    broadr: broadr::Broadr,
-    heatr: heatr::Heatr,
-    moder: moder::Moder,
-    thermr: thermr::Thermr,
-    unresr: unresr::Unresr,
-    purr: purr::Purr,
-    leapr: leapr::Leapr,
-    mixr: mixr::Mixr,
-    resxsr: resxsr::Resxsr,
-    dtfr: dtfr::Dtfr,
-    gaminr: gaminr::Gaminr,
-    groupr: groupr::Groupr,
-    powr: powr::Powr,
-    errorr: errorr::Errorr,
-    covr: covr::Covr,
-    plotr: plotr::Plotr,
-    acer: acer::Acer,
-    viewr: viewr::Viewr,
+    reconr: Lazy<reconr::Reconr>,
+    broadr: Lazy<broadr::Broadr>,
+    heatr: Lazy<heatr::Heatr>,
+    moder: Lazy<moder::Moder>,
+    thermr: Lazy<thermr::Thermr>,
+    unresr: Lazy<unresr::Unresr>,
+    purr: Lazy<purr::Purr>,
+    leapr: Lazy<leapr::Leapr>,
+    mixr: Lazy<mixr::Mixr>,
+    resxsr: Lazy<resxsr::Resxsr>,
+    dtfr: Lazy<dtfr::Dtfr>,
+    gaminr: Lazy<gaminr::Gaminr>,
+    groupr: Lazy<groupr::Groupr>,
+    powr: Lazy<powr::Powr>,
+    errorr: Lazy<errorr::Errorr>,
+    covr: Lazy<covr::Covr>,
+    plotr: Lazy<plotr::Plotr>,
+    acer: Lazy<acer::Acer>,
+    viewr: Lazy<viewr::Viewr>,
     /// The `samm` module of NJOY2016, shared by RECONR and ERRORR: it is
     /// put in the module while the module runs.
     samm: Samm,
@@ -197,25 +219,25 @@ impl DeckState {
         ctx.threads = opts.threads.max(1);
         DeckState {
             ctx,
-            reconr: reconr::Reconr::new(),
-            broadr: broadr::Broadr::new(),
-            heatr: heatr::Heatr::new(),
-            moder: moder::Moder::new(),
-            thermr: thermr::Thermr::new(),
-            unresr: unresr::Unresr::new(),
-            purr: purr::Purr::new(),
-            leapr: leapr::Leapr::new(),
-            mixr: mixr::Mixr::new(),
-            resxsr: resxsr::Resxsr::new(),
-            dtfr: dtfr::Dtfr::new(),
-            gaminr: gaminr::Gaminr::new(),
-            groupr: groupr::Groupr::new(),
-            powr: powr::Powr::new(),
-            errorr: errorr::Errorr::new(),
-            covr: covr::Covr::new(),
-            plotr: plotr::Plotr::new(),
-            acer: acer::Acer::new(),
-            viewr: viewr::Viewr::new(),
+            reconr: Lazy::new(reconr::Reconr::new),
+            broadr: Lazy::new(broadr::Broadr::new),
+            heatr: Lazy::new(heatr::Heatr::new),
+            moder: Lazy::new(moder::Moder::new),
+            thermr: Lazy::new(thermr::Thermr::new),
+            unresr: Lazy::new(unresr::Unresr::new),
+            purr: Lazy::new(purr::Purr::new),
+            leapr: Lazy::new(leapr::Leapr::new),
+            mixr: Lazy::new(mixr::Mixr::new),
+            resxsr: Lazy::new(resxsr::Resxsr::new),
+            dtfr: Lazy::new(dtfr::Dtfr::new),
+            gaminr: Lazy::new(gaminr::Gaminr::new),
+            groupr: Lazy::new(groupr::Groupr::new),
+            powr: Lazy::new(powr::Powr::new),
+            errorr: Lazy::new(errorr::Errorr::new),
+            covr: Lazy::new(covr::Covr::new),
+            plotr: Lazy::new(plotr::Plotr::new),
+            acer: Lazy::new(acer::Acer::new),
+            viewr: Lazy::new(viewr::Viewr::new),
             samm: Samm::default(),
         }
     }
@@ -249,33 +271,33 @@ impl DeckState {
         let c = &mut self.ctx;
         match name {
             "reconr" => {
-                std::mem::swap(&mut self.reconr.samm, &mut self.samm);
-                self.reconr.reconr(c);
-                std::mem::swap(&mut self.reconr.samm, &mut self.samm);
+                std::mem::swap(&mut self.reconr.get().samm, &mut self.samm);
+                self.reconr.get().reconr(c);
+                std::mem::swap(&mut self.reconr.get().samm, &mut self.samm);
             }
-            "broadr" => self.broadr.broadr(c),
-            "heatr" => self.heatr.heatr(c),
-            "moder" => self.moder.moder(c),
-            "thermr" => self.thermr.thermr(c),
-            "unresr" => self.unresr.unresr(c),
+            "broadr" => self.broadr.get().broadr(c),
+            "heatr" => self.heatr.get().heatr(c),
+            "moder" => self.moder.get().moder(c),
+            "thermr" => self.thermr.get().thermr(c),
+            "unresr" => self.unresr.get().unresr(c),
             "gaspr" => gaspr::gaspr(c),
-            "purr" => self.purr.purr(c),
-            "leapr" => self.leapr.leapr(c),
-            "mixr" => self.mixr.mixr(c),
-            "resxsr" => self.resxsr.resxsr(c),
-            "dtfr" => self.dtfr.dtfr(c),
-            "groupr" => self.groupr.groupr(c),
-            "powr" => self.powr.powr(c),
-            "gaminr" => self.gaminr.gaminr(c),
+            "purr" => self.purr.get().purr(c),
+            "leapr" => self.leapr.get().leapr(c),
+            "mixr" => self.mixr.get().mixr(c),
+            "resxsr" => self.resxsr.get().resxsr(c),
+            "dtfr" => self.dtfr.get().dtfr(c),
+            "groupr" => self.groupr.get().groupr(c),
+            "powr" => self.powr.get().powr(c),
+            "gaminr" => self.gaminr.get().gaminr(c),
             "errorr" => {
-                std::mem::swap(&mut self.errorr.samm, &mut self.samm);
-                self.errorr.errorr(c);
-                std::mem::swap(&mut self.errorr.samm, &mut self.samm);
+                std::mem::swap(&mut self.errorr.get().samm, &mut self.samm);
+                self.errorr.get().errorr(c);
+                std::mem::swap(&mut self.errorr.get().samm, &mut self.samm);
             }
-            "covr" => self.covr.covr(c),
-            "plotr" => self.plotr.plotr(c),
-            "acer" => self.acer.acer(c),
-            "viewr" => self.viewr.viewr(c),
+            "covr" => self.covr.get().covr(c),
+            "plotr" => self.plotr.get().plotr(c),
+            "acer" => self.acer.get().acer(c),
+            "viewr" => self.viewr.get().viewr(c),
             "--" => {}
             _ => {
                 let strng = format!("illegal module name---{}", ffmt::a(name, 6));

@@ -39,6 +39,13 @@ class _Processed(_Material):
     def temperatures(self) -> list[float]:
         """In K."""
     @property
+    def sections(self) -> list[tuple[int, int]]:
+        """The (MF, MT) numbers of the sections, in order. A section that is there
+        at more than one temperature is given once."""
+    def has_section(self, mf: int, mt: int) -> bool:
+        """True if the data has the section (mf, mt), at one or more temperatures.
+        This is fast: it does not read the tape again."""
+    @property
     def log(self) -> str:
         """The listings of the operations that made the data."""
     @property
@@ -68,6 +75,8 @@ class Evaluation(_Material):
     @property
     def sections(self) -> list[tuple[int, int]]:
         """The (MF, MT) numbers of the sections."""
+    def has_section(self, mf: int, mt: int) -> bool:
+        """True if the evaluation has the section (mf, mt)."""
 
 @final
 class Library:
@@ -208,12 +217,25 @@ class OperationEvent:
     def seconds(self) -> Optional[float]: ...
     @property
     def log(self) -> Optional[str]:
-        """The listing that the operation made (only at "end"; empty for an
-        operation that gives its input on, for example ``Keep`` or ``Tap``)."""
+        """The listing of this operation. Empty for an operation that gives its
+        input on, for example ``Keep``."""
 
 def default_settings(name: str) -> dict[str, Any]: ...
 def check_settings(name: str, settings: dict[str, Any]) -> str: ...
 def check_operations(operations: Sequence[tuple[str, dict[str, Any]]], data: Any) -> list[tuple[int, str]]: ...
+@final
+class CancelToken:
+    """Stops the runs that use it, also in the middle of a module: give it to
+    ``run(..., cancel=token)`` and call ``token.cancel()`` from another thread.
+    The run then raises ``Cancelled``."""
+
+    def __init__(self) -> None: ...
+    def cancel(self) -> None:
+        """Stop the runs that use this token. It stays set."""
+    @property
+    def cancelled(self) -> bool:
+        """True after ``cancel()``."""
+
 def run_operations(
     operations: Sequence[tuple[str, dict[str, Any]]],
     data: Any,
@@ -221,6 +243,7 @@ def run_operations(
     hooks: Sequence[Any] = ...,
     threads: Optional[int] = None,
     keep: bool = False,
+    cancel: Optional[CancelToken] = None,
 ) -> tuple[Any, list[Any]]: ...
 def recipe_check(spec: Any, data: Any = None) -> tuple[str, list[tuple[int, str, str]]]:
     """Check a recipe: (the output shape, the warnings as (position, path, text))."""
@@ -232,6 +255,7 @@ def run_recipe(
     *,
     hooks: Sequence[Any] = ...,
     threads: Optional[int] = None,
+    cancel: Optional[CancelToken] = None,
 ) -> Any: ...
 def mix(parts: Sequence[tuple[Pointwise, float]], settings: dict[str, Any], *, threads: Optional[int] = None) -> Pointwise: ...
 def resxs(parts: Sequence[tuple[str, Pointwise]], settings: dict[str, Any], *, threads: Optional[int] = None) -> Product: ...

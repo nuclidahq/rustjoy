@@ -55,6 +55,8 @@ pub(crate) enum PreproExit {
     Ok,
     Error,
     RuntimeError(String),
+    /// Stopped by a `CancelToken`.
+    Stopped,
 }
 
 thread_local! {
@@ -140,12 +142,11 @@ pub(crate) fn run_with_mem_context(
     MEM_CTX.with(|c| {
         *c.borrow_mut() = Some(ctx);
     });
-    let res = std::panic::catch_unwind(|| {
-        f();
-    });
+    let res = std::panic::catch_unwind(|| crate::cancel::armed(|| f()));
     let ctx = MEM_CTX.with(|c| c.borrow_mut().take().expect("MemContext missing"));
     let outcome = match res {
-        Ok(()) => Ok(()),
+        Ok(never) => never,
+        Err(payload) if payload.is::<crate::cancel::Stopped>() => Err(PreproExit::Stopped),
         Err(payload) => match payload.downcast::<PreproExit>() {
             Ok(exit) => match *exit {
                 PreproExit::Ok => Ok(()),
@@ -479,6 +480,7 @@ impl Units {
 
     /// Read one formatted record.
     pub fn read(&mut self, u: i32) -> Rd {
+        crate::cancel::check();
         if let Some(Unit::FScr(s)) = self.units.get_mut(&u) {
             if s.pos >= s.lines.len() {
                 return Rd::Eof;
@@ -583,6 +585,7 @@ impl Units {
 
     /// Write one or more lines (separated by '\n', no final '\n').
     pub fn write<S: AsRef<[u8]>>(&mut self, u: i32, s: S) {
+        crate::cancel::check();
         // preconnected units: 0 = standard error, 6 = standard output
         if u == 0 && !self.units.contains_key(&0) {
             if mem_active() {
@@ -702,6 +705,7 @@ impl Units {
     /// Unformatted WRITE: the record replaces everything after the
     /// current position (sequential files are truncated after a write).
     pub fn uwrite(&mut self, u: i32, rec: Vec<Val>) {
+        crate::cancel::check();
         let s = self.scr(u);
         s.recs.truncate(s.pos);
         s.recs.push(Rec::V(rec));
@@ -710,6 +714,7 @@ impl Units {
 
     /// Unformatted WRITE of whole arrays (`WRITE(u) XA,YA`).
     pub fn uwrite_arrs(&mut self, u: i32, arrs: &[&[f64]]) {
+        crate::cancel::check();
         let rec = arrs
             .iter()
             .map(|a| {
@@ -726,6 +731,7 @@ impl Units {
     /// Unformatted READ of whole arrays (`READ(u) XA,YA`); false at end
     /// of file. A record may hold more arrays than are read.
     pub fn uread_arrs(&mut self, u: i32, dst: &mut [&mut [f64]]) -> bool {
+        crate::cancel::check();
         let s = self.scr(u);
         if s.pos >= s.recs.len() {
             return false;
@@ -752,6 +758,7 @@ impl Units {
 
     /// Unformatted READ; None at end of file.
     pub fn uread(&mut self, u: i32) -> Option<&[Val]> {
+        crate::cancel::check();
         let s = self.scr(u);
         if s.pos >= s.recs.len() {
             return None;

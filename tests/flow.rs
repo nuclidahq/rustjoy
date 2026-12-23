@@ -1085,3 +1085,81 @@ fn the_old_names_of_0_6_0_still_work() {
     let out = Runner::new().run_steps(&s, h2_296().clone().into_any()).unwrap();
     assert_eq!(out.kind(), DataKind::Pointwise);
 }
+
+/// Run `f` with a token that is set after `ms`; the time from then to the end.
+fn cancelled_after<T>(ms: u64, f: impl FnOnce(&rustjoy::cancel::CancelToken) -> T) -> (T, std::time::Duration) {
+    let token = rustjoy::cancel::CancelToken::new();
+    std::thread::scope(|s| {
+        let t = s.spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+            token.cancel();
+            std::time::Instant::now()
+        });
+        let r = f(&token);
+        let end = std::time::Instant::now();
+        (r, end.saturating_duration_since(t.join().unwrap()))
+    })
+}
+
+#[test]
+fn a_token_stops_a_module_in_the_middle() {
+    // a tolerance that makes RECONR and RECENT run for a long time
+    let slow = Reconstruct { tolerance: 1e-7, ..Default::default() };
+    let recent = prustpro::Linear::default() | prustpro::Recent::with_tolerance(1e-8);
+    for threads in [1, 4] {
+        let (r, late) = cancelled_after(100, |t| Runner::new().threads(threads).cancel(t).run(&slow, sn119()));
+        let e = r.unwrap_err();
+        assert!(matches!(&e, FlowError::Data(m) if m.starts_with("stopped: ")), "{}", e);
+        assert!(late.as_secs_f64() < 2.0, "RECONR stopped after {:?}", late);
+        let (r, late) = cancelled_after(100, |t| Runner::new().threads(threads).cancel(t).run(&recent, sn119()));
+        let e = r.unwrap_err();
+        assert!(matches!(&e, FlowError::Data(m) if m.starts_with("stopped: ")), "{}", e);
+        assert!(late.as_secs_f64() < 2.0, "RECENT stopped after {:?}", late);
+    }
+    // the thread runs modules as before after a stop, and a token that is
+    // not set changes nothing
+    let one = Reconstruct::default().run(h2()).unwrap();
+    let token = rustjoy::cancel::CancelToken::new();
+    let two = Runner::new().cancel(&token).run(&Reconstruct::default(), h2()).unwrap();
+    assert_eq!(one.tape().to_bytes(), two.tape().to_bytes());
+}
+
+#[test]
+fn a_branch_that_fails_stops_the_modules_of_the_other_branches() {
+    use rustjoy::flow::recipe::{Node, Recipe, RecipeEvent, RecipeRunner};
+    let slow = Node::operation(Reconstruct { tolerance: 1e-7, ..Default::default() });
+    let recipe = Recipe::new(Node::fork([slow, Node::leaf(rustjoy::flow::recipe::Keep)])).unwrap();
+    let ended = Mutex::new(Vec::new());
+    let failed = Mutex::new(None);
+    struct Fail<'a>(&'a Mutex<Vec<String>>, &'a Mutex<Option<std::time::Instant>>);
+    impl rustjoy::flow::recipe::RecipeHook for Fail<'_> {
+        fn on_event(&mut self, e: &RecipeEvent<'_>) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
+            if e.phase == Phase::End {
+                self.0.lock().unwrap().push(e.path.to_string());
+                *self.1.lock().unwrap() = Some(std::time::Instant::now());
+                return Err("the real error".into());
+            }
+            Ok(())
+        }
+    }
+    let mut hook = Fail(&ended, &failed);
+    let r = RecipeRunner::new().threads(4).hook(&mut hook).run(&recipe, sn119().clone().into());
+    let e = r.unwrap_err();
+    assert!(e.to_string().contains("the real error"), "{}", e);
+    assert!(failed.lock().unwrap().unwrap().elapsed().as_secs_f64() < 2.0);
+    assert_eq!(*ended.lock().unwrap(), ["branch 2 / Keep"]);
+}
+
+#[test]
+fn the_log_of_an_operation_that_gives_its_input_on_is_empty() {
+    use rustjoy::flow::recipe::{Keep, Node, Recipe, RecipeEvent, RecipeRunner};
+    let recipe = Recipe::new(Node::chain([Node::operation(Reconstruct::default()), Node::leaf(Keep)])).unwrap();
+    let mut logs = Vec::new();
+    let mut hook = |e: &RecipeEvent<'_>| {
+        if e.phase == Phase::End {
+            logs.push(e.log().len());
+        }
+    };
+    RecipeRunner::new().hook(&mut hook).run(&recipe, h2().clone().into()).unwrap();
+    assert!(logs[0] > 0 && logs[1] == 0, "{:?}", logs);
+}

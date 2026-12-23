@@ -188,11 +188,13 @@ impl Tape {
 // ---------------------------------------------------------------------------
 // Running
 
-pub(crate) fn options(threads: Option<usize>) -> PyResult<Options> {
+pub(crate) fn options(threads: Option<i64>) -> PyResult<Options> {
     match threads {
         None => Ok(Options::default()),
-        Some(0) => Err(PyValueError::new_err("threads must be 1 or more")),
-        Some(n) => Ok(Options { threads: n }),
+        Some(n) => match usize::try_from(n) {
+            Ok(n) if n > 0 => Ok(Options { threads: n }),
+            _ => Err(PyValueError::new_err(format!("threads must be 1 or more, not {}", n))),
+        },
     }
 }
 
@@ -249,7 +251,7 @@ pub(crate) fn get(t: &Bound<'_, Tape>) -> tape::Tape {
 /// The tape as a binary tape (moder 20 -21).
 #[pyfunction]
 #[pyo3(signature = (tape, *, threads=None))]
-fn to_binary(py: Python<'_>, tape: &Bound<'_, Tape>, threads: Option<usize>) -> PyResult<Tape> {
+fn to_binary(py: Python<'_>, tape: &Bound<'_, Tape>, threads: Option<i64>) -> PyResult<Tape> {
     let (t, o) = (get(tape), options(threads)?);
     run(py, || api::to_binary(&t, &o)).map(Tape::from_output)
 }
@@ -257,7 +259,7 @@ fn to_binary(py: Python<'_>, tape: &Bound<'_, Tape>, threads: Option<usize>) -> 
 /// The tape as a text (ENDF format) tape (moder 20 21).
 #[pyfunction]
 #[pyo3(signature = (tape, *, threads=None))]
-fn to_text(py: Python<'_>, tape: &Bound<'_, Tape>, threads: Option<usize>) -> PyResult<Tape> {
+fn to_text(py: Python<'_>, tape: &Bound<'_, Tape>, threads: Option<i64>) -> PyResult<Tape> {
     let (t, o) = (get(tape), options(threads)?);
     run(py, || api::to_text(&t, &o)).map(Tape::from_output)
 }
@@ -275,7 +277,7 @@ fn select_materials(
     kind: &str,
     label: &str,
     output: &str,
-    threads: Option<usize>,
+    threads: Option<i64>,
 ) -> PyResult<Tape> {
     let kind = match kind {
         "endf" => DataKind::Endf,
@@ -320,7 +322,7 @@ fn reconr(
     cards: Vec<String>,
     grid: Vec<f64>,
     output: &str,
-    threads: Option<usize>,
+    threads: Option<i64>,
 ) -> PyResult<Tape> {
     let r = ReconrOpts {
         mat,
@@ -356,7 +358,7 @@ fn broadr(
     thnmax: Option<f64>,
     errmax: Option<f64>,
     errint: Option<f64>,
-    threads: Option<usize>,
+    threads: Option<i64>,
 ) -> PyResult<Tape> {
     let b = BroadrOpts { mat, temperatures, errthn, restart, bootstrap, temp1, thnmax, errmax, errint };
     let (e, p, o) = (get(endf), get(pendf), options(threads)?);
@@ -376,7 +378,7 @@ fn unresr(
     temperatures: Vec<f64>,
     sigma_zeros: Vec<f64>,
     print: bool,
-    threads: Option<usize>,
+    threads: Option<i64>,
 ) -> PyResult<Tape> {
     let u = UnresrOpts { mat, temperatures, sigma_zeros, print };
     let (e, p, o) = (get(endf), get(pendf), options(threads)?);
@@ -405,7 +407,7 @@ fn heatr<'py>(
     iprint: i32,
     ed: Option<f64>,
     plot: bool,
-    threads: Option<usize>,
+    threads: Option<i64>,
 ) -> PyResult<Bound<'py, PyAny>> {
     if q_values.iter().any(|&(_, q)| !(q < 99e6)) {
         return Err(PyValueError::new_err("heatr: a variable Q value (Q >= 99e6) is not supported"));
@@ -424,7 +426,7 @@ fn heatr<'py>(
 /// the input PENDF tape.
 #[pyfunction]
 #[pyo3(signature = (endf, pendf, *, threads=None))]
-fn gaspr(py: Python<'_>, endf: &Bound<'_, Tape>, pendf: &Bound<'_, Tape>, threads: Option<usize>) -> PyResult<Tape> {
+fn gaspr(py: Python<'_>, endf: &Bound<'_, Tape>, pendf: &Bound<'_, Tape>, threads: Option<i64>) -> PyResult<Tape> {
     let (e, p, o) = (get(endf), get(pendf), options(threads)?);
     run(py, || api::gaspr(&e, &p, &o)).map(Tape::from_output)
 }
@@ -455,7 +457,7 @@ fn thermr(
     iform: Option<i32>,
     natom: Option<i32>,
     iprint: i32,
-    threads: Option<usize>,
+    threads: Option<i64>,
 ) -> PyResult<Tape> {
     let t = ThermrOpts { mat_thermal, mat, nbin, temperatures, iinc, icoh, iform, natom, mtref, iprint, tol, emax };
     let (th, p, o) = (thermal.as_ref().map(get), get(pendf), options(threads)?);
@@ -479,7 +481,7 @@ fn purr(
     nladr: i32,
     iprint: i32,
     nunx: i32,
-    threads: Option<usize>,
+    threads: Option<i64>,
 ) -> PyResult<Tape> {
     let u = PurrOpts { mat, temperatures, sigma_zeros, nbin, nladr, iprint, nunx };
     let (e, p, o) = (get(endf), get(pendf), options(threads)?);
@@ -576,7 +578,7 @@ fn leapr(
     lat: i32,
     comments: Vec<String>,
     output: &str,
-    threads: Option<usize>,
+    threads: Option<i64>,
 ) -> PyResult<Tape> {
     let temperatures = leapr_temps(temperatures)?;
     let secondary = secondary.map(leapr_secondary).transpose()?;
@@ -634,7 +636,7 @@ fn mixr(
     awr: f64,
     description: &str,
     output: &str,
-    threads: Option<usize>,
+    threads: Option<i64>,
 ) -> PyResult<Tape> {
     if tapes.is_empty() || tapes.len() > 10 {
         return Err(PyValueError::new_err("mixr: 1 to 10 tapes"));
@@ -681,7 +683,7 @@ fn resxsr(
     user: &str,
     version: i32,
     text: Vec<String>,
-    threads: Option<usize>,
+    threads: Option<i64>,
 ) -> PyResult<Tape> {
     if let Some((_, _, i)) = materials.iter().find(|m| m.2 >= tapes.len()) {
         return Err(PyValueError::new_err(format!("resxsr: no tape {}", i)));
@@ -722,7 +724,7 @@ fn gaminr(
     reactions: Vec<(i32, i32, String)>,
     auto: bool,
     output: &str,
-    threads: Option<usize>,
+    threads: Option<i64>,
 ) -> PyResult<Tape> {
     if materials.is_empty() || materials.iter().any(|&m| m <= 0) {
         return Err(PyValueError::new_err("gaminr: one or more materials, each positive"));
@@ -800,7 +802,7 @@ fn groupr(
     weight: Vec<f64>,
     flux: Option<Bound<'_, PyAny>>,
     output: &str,
-    threads: Option<usize>,
+    threads: Option<i64>,
 ) -> PyResult<Tape> {
     if mat <= 0 {
         return Err(PyValueError::new_err("groupr: the material must be positive"));
@@ -873,7 +875,7 @@ fn dtfr<'py>(
     nptabl: i32,
     ngp: i32,
     plot: bool,
-    threads: Option<usize>,
+    threads: Option<i64>,
 ) -> PyResult<Bound<'py, PyAny>> {
     if materials.iter().any(|m| m.1 == 0) {
         return Err(PyValueError::new_err("dtfr: a material must not be 0"));
@@ -998,7 +1000,7 @@ fn powr(
     cards: Option<String>,
     iprint: i32,
     iclaps: i32,
-    threads: Option<usize>,
+    threads: Option<i64>,
 ) -> PyResult<Tape> {
     let lib = match lib {
         1 => PowrLib::Fast(powr_list(&materials, &cards, powr_fast)?),
@@ -1059,7 +1061,7 @@ fn errorr(
     neutron_groups: Vec<f64>,
     weight: Vec<f64>,
     output: &str,
-    threads: Option<usize>,
+    threads: Option<i64>,
 ) -> PyResult<Tape> {
     let x = ErrorrOpts {
         mat,
@@ -1122,7 +1124,7 @@ fn covr(
     noleg: i32,
     nstart: i32,
     ndiv: i32,
-    threads: Option<usize>,
+    threads: Option<i64>,
 ) -> PyResult<Option<Tape>> {
     let mut cs = Vec::new();
     for c in &cases {
@@ -1286,7 +1288,7 @@ fn plotr(
     istyle: Option<i32>,
     size: Option<f64>,
     ipcol: Option<i32>,
-    threads: Option<usize>,
+    threads: Option<i64>,
 ) -> PyResult<Tape> {
     let curves: Vec<PlotrCurve> = curves.try_iter()?.map(|d| plotr_curve(&d?)).collect::<PyResult<_>>()?;
     let x = PlotrOpts { page: PlotrPage { lori, istyle, size, ipcol }, curves };
@@ -1308,7 +1310,7 @@ fn plotr(
 /// PostScript tape (text).
 #[pyfunction]
 #[pyo3(signature = (plot, *, threads=None))]
-fn viewr(py: Python<'_>, plot: &Bound<'_, Tape>, threads: Option<usize>) -> PyResult<Tape> {
+fn viewr(py: Python<'_>, plot: &Bound<'_, Tape>, threads: Option<i64>) -> PyResult<Tape> {
     let t = get(plot);
     if t.mode != Mode::Text {
         return Err(PyValueError::new_err("viewr: the plot tape must be text"));
@@ -1372,7 +1374,7 @@ fn acer_fast<'py>(
     izaopt: Option<i32>,
     iz_aw: Vec<(i32, f64)>,
     output: &str,
-    threads: Option<usize>,
+    threads: Option<i64>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let a = acer_opts(hk, suff, iprint, mcnpx, izaopt, iz_aw, output)?;
     let thin = match thin {
@@ -1414,7 +1416,7 @@ fn acer_thermal<'py>(
     mcnpx: bool,
     iz_aw: Vec<(i32, f64)>,
     output: &str,
-    threads: Option<usize>,
+    threads: Option<i64>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let a = acer_opts(hk, suff, iprint, mcnpx, None, iz_aw, output)?;
     if !(1..=16).contains(&iza.len()) {
@@ -1448,7 +1450,7 @@ fn acer_dosimetry<'py>(
     mcnpx: bool,
     iz_aw: Vec<(i32, f64)>,
     output: &str,
-    threads: Option<usize>,
+    threads: Option<i64>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let a = acer_opts(hk, suff, iprint, mcnpx, None, iz_aw, output)?;
     let (e, o) = (get(endf), options(threads)?);
@@ -1473,7 +1475,7 @@ fn acer_photoatomic<'py>(
     mcnpx: bool,
     iz_aw: Vec<(i32, f64)>,
     output: &str,
-    threads: Option<usize>,
+    threads: Option<i64>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let a = acer_opts(hk, suff, iprint, mcnpx, None, iz_aw, output)?;
     let (p, l, o) = (get(photoatomic), relaxation.as_ref().map(get), options(threads)?);
@@ -1499,7 +1501,7 @@ fn acer_photonuclear<'py>(
     izaopt: Option<i32>,
     iz_aw: Vec<(i32, f64)>,
     output: &str,
-    threads: Option<usize>,
+    threads: Option<i64>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let a = acer_opts(hk, suff, iprint, mcnpx, izaopt, iz_aw, output)?;
     let (e, p, o) = (get(endf), get(pendf), options(threads)?);
@@ -1523,7 +1525,7 @@ fn acer_edit<'py>(
     iprint: Option<i32>,
     mcnpx: bool,
     iz_aw: Vec<(i32, f64)>,
-    threads: Option<usize>,
+    threads: Option<i64>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let a = acer_opts(hk, suff, iprint, mcnpx, None, iz_aw, "text")?;
     let t = get(ace);

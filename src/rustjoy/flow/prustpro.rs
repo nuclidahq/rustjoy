@@ -96,6 +96,17 @@ fn tolerance_table_ok(table: &[(f64, f64)]) -> Valid {
     Ok(())
 }
 
+/// The tolerance for the description of an operation. PREPRO uses the table,
+/// if there is one, in place of the tolerance.
+fn tolerance_text(tolerance: f64, table: &[(f64, f64)]) -> String {
+    let (lo, hi) = table.iter().fold((f64::INFINITY, 0.0f64), |(lo, hi), t| (lo.min(t.1), hi.max(t.1)));
+    match table.len() {
+        0 => format!("tolerance {}", tolerance),
+        n if lo == hi => format!("tolerance table: {}, {} point{}", lo, n, if n == 1 { "" } else { "s" }),
+        n => format!("tolerance table: {} to {}, {} points", lo, hi, n),
+    }
+}
+
 fn next_pointwise(from: &Pointwise, tape: Tape, rec: Record) -> Applied<Pointwise> {
     Ok(Pointwise {
         p: Processed::after(&from.p, tape, rec, Vec::new(), "pointwise")?,
@@ -314,8 +325,7 @@ pub struct Recent {
     /// Calculate/edit mode (`0` = minimum listing, `1` = list resonance parameters; default `0`).
     pub edit_mode: i32,
     /// Optional `(mat_min, mat_max)` selection ranges (empty: all the data).
-    /// PREPRO RECENT reads `tolerance_table` only when there are ranges. The
-    /// same as `ranges` of [`crate::prepro::RecentOpts`].
+    /// The same as `ranges` of [`crate::prepro::RecentOpts`].
     pub ranges: Vec<(i32, i32)>,
     /// Select the ranges by ZA instead of MAT (default `false`).
     pub by_za: bool,
@@ -758,16 +768,6 @@ impl Process for Spectra {
 
 /// `Select(1 range)`, `Select(3 ranges)`, `Merger(all)`: the description of
 /// a MERGER operation with `n` request ranges.
-/// The tolerance in a description. PREPRO does not use `tolerance` when there
-/// is a table.
-fn tolerance_text(tolerance: f64, table: &[(f64, f64)]) -> String {
-    match table.len() {
-        0 => format!("tolerance {}", tolerance),
-        1 => "tolerance table of 1 point".into(),
-        n => format!("tolerance table of {} points", n),
-    }
-}
-
 pub(crate) fn ranges_text(name: &str, n: usize) -> String {
     match n {
         0 => format!("{}(all)", name),

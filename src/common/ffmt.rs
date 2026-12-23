@@ -368,8 +368,80 @@ fn rjust_into(s: &[u8], dst: &mut [u8]) {
     }
 }
 
+/// The digits of `kP,Fw.d`: the integer nearest to |x|*10**(d+k), where a
+/// real product is sufficient to know it. The rounding error of the product
+/// is below 2**-9 here; None if the exact value can be that near to a tie,
+/// where the exact conversion must decide.
+#[inline]
+fn quick_digits(ax: f64, dd: i32) -> Option<u64> {
+    const TEN: [f64; 13] = [1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12];
+    let p = ax * *TEN.get(usize::try_from(dd).ok()?)?;
+    if !(p < 8_796_093_022_208.0) {
+        return None; // 2**43
+    }
+    let q = p as u64;
+    let r = p - q as f64;
+    if (r - 0.5).abs() < 0.00390625 {
+        return None;
+    }
+    Some(q + (r > 0.5) as u64)
+}
+
+/// `kP,Fw.d` into dst by `quick_digits`, for 0 < d < w; false (dst is not
+/// changed) if it does not apply or the text does not fit.
+#[inline]
+fn quick_into(x: f64, d: usize, k: i32, dst: &mut [u8]) -> bool {
+    let w = dst.len();
+    if d == 0 || k < 0 || w > 20 {
+        return false;
+    }
+    let Some(mut q) = quick_digits(x.abs(), d as i32 + k) else { return false };
+    let mut t = [b' '; 20];
+    let t = &mut t[..w];
+    let mut j = w;
+    // d decimals, the point, then the integer part (at least "0", which is
+    // left out if there is no room for it)
+    for n in 0.. {
+        if n == d {
+            if j == 0 {
+                return false;
+            }
+            j -= 1;
+            t[j] = b'.';
+        }
+        if n > d && q == 0 {
+            break;
+        }
+        if j == 0 {
+            if n == d && q == 0 && !x.is_sign_negative() {
+                break;
+            }
+            return false;
+        }
+        j -= 1;
+        t[j] = b'0' + (q % 10) as u8;
+        q /= 10;
+    }
+    if x.is_sign_negative() {
+        if j == 0 {
+            // the sign takes the place of a "0" before the point
+            if t[0] != b'0' || t[1] != b'.' {
+                return false;
+            }
+        } else {
+            j -= 1;
+        }
+        t[j] = b'-';
+    }
+    dst.copy_from_slice(t);
+    true
+}
+
 /// `fp` written into dst (w = dst.len()) without a heap string.
 pub fn fp_into(x: f64, d: usize, k: i32, dst: &mut [u8]) {
+    if quick_into(x, d, k, dst) {
+        return;
+    }
     let w = dst.len();
     if !x.is_finite() {
         let r = fp_ref(x, w, d, k);

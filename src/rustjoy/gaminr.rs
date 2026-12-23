@@ -16,7 +16,8 @@ use crate::endf::Ctx;
 use crate::farr::{pack_text, unpack_text, RM, R3, RV};
 use crate::ffmt;
 use crate::fio::{getc, geti, getr, Kind};
-use crate::fmath::{nint, sqrt};
+use crate::fmath::{exp, log, nint, sqrt};
+use crate::simd2::F2;
 use crate::util::a10;
 use crate::util::physics::EPAIR;
 
@@ -142,6 +143,79 @@ impl Default for Gaminr {
             p_ig1: 0,
             zz: 0.0,
             nqp: 0,
+        }
+    }
+}
+
+/// The form factor or scattering function (a TAB1 record) in `gtff`.
+struct Form {
+    ip: i32,
+    ir: i32,
+    near: Option<Near>,
+    /// for `near`: the place of its x2, and the last point of its range
+    jp: i32,
+    end: i32,
+}
+
+/// The panel of the last point: terp1 without the logarithms that are the same
+/// for all points inside the panel.
+struct Near {
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+    law: i32,
+    /// log(y2/y1), log(x2/x1)
+    logs: (f64, f64),
+}
+
+impl Near {
+    fn new(x1: f64, y1: f64, x2: f64, y2: f64, law: i32) -> Near {
+        let logs = if law == 5 && y1 != ZERO { (log(y2 / y1), log(x2 / x1)) } else { (ZERO, ZERO) };
+        Near { x1, y1, x2, y2, law, logs }
+    }
+}
+
+impl Form {
+    /// terpa at x: the value and the next point of the table.
+    #[inline]
+    fn at(&mut self, c: &Ctx, a: &mut RV, x: f64, y: &mut f64, xnext: &mut f64) {
+        if let Some(n) = &self.near {
+            if x > n.x1 && x < n.x2 {
+                *y = if n.law == 1 || n.y2 == n.y1 || n.y1 == ZERO && n.law == 5 {
+                    n.y1
+                } else if n.law == 2 {
+                    n.y1 + (x - n.x1) * (n.y2 - n.y1) / (n.x2 - n.x1)
+                } else {
+                    n.y1 * exp(log(x / n.x1) * n.logs.0 / n.logs.1)
+                };
+                *xnext = n.x2;
+                return;
+            }
+        }
+        // the panel after the last one, in the same interpolation range: no
+        // search
+        if let Some(n) = &self.near {
+            if self.ip < self.end && x > n.x2 {
+                let jp = self.jp + 2;
+                let (x1, y1, x2, y2) = (a[jp - 2], a[jp - 1], a[jp], a[jp + 1]);
+                if x < x2 {
+                    self.ip += 1;
+                    self.jp = jp;
+                    self.near = Some(Near::new(x1, y1, x2, y2, n.law));
+                    return self.at(c, a, x, y, xnext);
+                }
+            }
+        }
+        let mut idis = 0;
+        c.terpa(y, x, xnext, &mut idis, &a.at(1), &mut self.ip, &mut self.ir);
+        let jp = 5 + 2 * nint(a[5]) + 2 * self.ip;
+        let law = nint(a[6 + 2 * self.ir]);
+        let (x1, y1, x2, y2) = (a[jp - 2], a[jp - 1], a[jp], a[jp + 1]);
+        self.near = None;
+        if x > x1 && x < x2 && matches!(law, 1 | 2 | 5) {
+            (self.jp, self.end) = (jp, nint(a[5 + 2 * self.ir]).min(nint(a[6])));
+            self.near = Some(Near::new(x1, y1, x2, y2, law));
         }
     }
 }
@@ -1284,10 +1358,8 @@ impl Gaminr {
         let mtd = self.mtd;
         let (mut nb, mut nw) = (0i32, 0i32);
         let mut arg = [0.0f64; 64];
-        let mut pl = [0.0f64; 64];
-        let mut idis = 0i32;
-        let mut ip = 0i32;
-        let mut ir = 0i32;
+        let mut pl2 = [F2::splat(0.0); 64];
+        let mut form = Form { ip: 2, ir: 1, near: None, jp: 0, end: 0 };
         let mut snow = 0.0f64;
         let mut xnext = 0.0f64;
         let mut test: f64;
@@ -1369,9 +1441,7 @@ impl Gaminr {
                 *iglo = igp;
                 let mut xnow = 0.0f64;
                 let mut unow = 1.0f64;
-                ip = 2;
-                ir = 1;
-                c.terpa(&mut snow, xnow, &mut xnext, &mut idis, &pff.at(1), &mut ip, &mut ir);
+                form.at(c, pff, xnow, &mut snow, &mut xnext);
                 let fact = 2.0 * c2 / (c1 * c1 * e * e);
                 let xlim = sqrt(two) * c1 * e;
                 let c1e = 1.0 / ((c1 * e) * (c1 * e));
@@ -1389,29 +1459,37 @@ impl Gaminr {
                     if nl > 4 {
                         *nq = 10;
                     }
-                    for iq in 1..=*nq {
-                        let q = (iq - 1) as usize;
-                        let (xq, wq) = if *nq == 6 {
-                            (aq + bq * QP6[q], bq * QW6[q])
-                        } else {
-                            (aq + bq * QP10[q], bq * QW10[q])
-                        };
+                    // The points first, then the Legendre polynomials for two
+                    // points at a time, then the sums in the order of the points.
+                    let n = *nq as usize;
+                    let (mut w, mut u, mut sn) = ([0.0f64; 10], [unow; 10], [snow; 10]);
+                    for q in 0..n {
+                        let (xq, wq) =
+                            if n == 6 { (aq + bq * QP6[q], bq * QW6[q]) } else { (aq + bq * QP10[q], bq * QW10[q]) };
                         xnow = xq * rndoff;
-                        if iq > 1 {
+                        w[q] = wq * fact * xnow;
+                        if q > 0 {
                             unow = 1.0 - c1e * xnow * xnow;
                             test = -1.0;
                             if unow < test {
                                 unow = -1.0;
                             }
-                            c.terpa(&mut snow, xnow, &mut xnext, &mut idis, &pff.at(1), &mut ip, &mut ir);
-                            crate::mathm::legndr(unow, &mut pl[1..], nl);
-                            for il in 1..=nl {
-                                let k = il as usize;
-                                arg[k] = (1.0 + unow * unow) * snow * snow * pl[k];
-                            }
+                            form.at(c, pff, xnow, &mut snow, &mut xnext);
+                            u[q] = unow;
+                            sn[q] = snow;
                         }
-                        for il in 1..=nl {
-                            ff[(il, 1)] = ff[(il, 1)] + wq * fact * xnow * arg[il as usize];
+                    }
+                    let col = &mut ff.col_mut(1)[..nl as usize];
+                    for q in (0..n).step_by(2) {
+                        let (u2, s2) = (F2::at(&u, q), F2::at(&sn, q));
+                        crate::mathm::legndr2(u2, &mut pl2, nl);
+                        let f2 = (F2::splat(1.0) + u2 * u2) * s2 * s2;
+                        for (k, ff) in col.iter_mut().enumerate() {
+                            let [a1, a2] = (f2 * pl2[k]).get();
+                            // (the first point uses the values of the last panel)
+                            let a1 = if q == 0 { arg[k + 1] } else { a1 };
+                            *ff = *ff + w[q] * a1 + w[q + 1] * a2;
+                            arg[k + 1] = a2;
                         }
                     }
                     test = -1.0;
@@ -1456,9 +1534,7 @@ impl Gaminr {
                 let q2m = qq * qq;
                 let zz = self.zz;
                 if xzz <= zz {
-                    ip = 2;
-                    ir = 1;
-                    c.terpa(&mut snow, xnow, &mut xnext, &mut idis, &pff.at(1), &mut ip, &mut ir);
+                    form.at(c, pff, xnow, &mut snow, &mut xnext);
                 } else {
                     snow = zz;
                     xnext = EMAX;
@@ -1502,7 +1578,7 @@ impl Gaminr {
                                 idone = 1;
                             } else {
                                 xnow = xnext * rndoff;
-                                c.terpa(&mut snow, xnow, &mut xnext, &mut idis, &pff.at(1), &mut ip, &mut ir);
+                                form.at(c, pff, xnow, &mut snow, &mut xnext);
                             }
                         }
                     }
@@ -1523,44 +1599,67 @@ impl Gaminr {
                     if nl > 6 {
                         *nq = 10;
                     }
-                    for iq in 1..=*nq {
-                        let q = (iq - 1) as usize;
-                        let (uq, wq) = if *nq == 6 {
+                    // (in the same three steps as for coherent scattering)
+                    let n = *nq as usize;
+                    let (mut w, mut p, mut u, mut fact) = ([0.0f64; 10], [0.0f64; 10], [0.0f64; 10], [0.0f64; 10]);
+                    for q in 0..n {
+                        let (uq, wq) = if n == 6 {
                             (aq + bq * QP6[q], -(c2 * bq * QW6[q]))
                         } else {
                             (aq + bq * QP10[q], -(c2 * bq * QW10[q]))
                         };
                         pnow = uq;
-                        if iq != 1 {
-                            let pnowi = 1.0 / pnow;
-                            unow = 1.0 + enowi - pnowi;
-                            test = 1.0;
-                            if unow > test {
-                                unow = 1.0;
-                            }
-                            if xzz <= zz {
-                                let rm2 = (1.0 - unow) / 2.0;
-                                let rm = sqrt(rm2);
-                                let rt = 1.0 + 2.0 * enow * rm2;
-                                xnow = c5 * 2.0 * enow * rm * sqrt(rt + enow2 * rm2) / rt;
-                                xnow = xnow * rndoff;
-                                c.terpa(&mut snow, xnow, &mut xnext, &mut idis, &pff.at(1), &mut ip, &mut ir);
-                            }
-                            crate::mathm::legndr(unow, &mut pl[1..], nl);
-                            let dk = unow - 1.0;
-                            let fact = snow * (enow * pnowi + pnow * enowi + dk * (2.0 + dk)) / enow2;
-                            for il in 1..=nl {
-                                let k = il as usize;
-                                arg[k] = fact * pl[k];
-                            }
+                        (w[q], p[q]) = (wq, pnow);
+                    }
+                    // the angles and the arguments of the form factor, for
+                    // two points at a time (the first point is not used)
+                    let two_of = F2::splat;
+                    let (one, two2) = (two_of(1.0), two_of(2.0));
+                    let mut x = [0.0f64; 10];
+                    for q in (0..n).step_by(2) {
+                        let p2 = F2::at(&p, q);
+                        let pnowi = one / p2;
+                        let u2 = (two_of(1.0 + enowi) - pnowi).get().map(|u| if u > 1.0 { 1.0 } else { u });
+                        u[q..q + 2].copy_from_slice(&u2);
+                        let u2 = F2::load(&u2);
+                        if xzz <= zz {
+                            let rm2 = (one - u2) / two2;
+                            let rm = rm2.sqrt();
+                            let rt = one + two_of(2.0 * enow) * rm2;
+                            let xq = two_of(c5 * 2.0 * enow) * rm * (rt + two_of(enow2) * rm2).sqrt() / rt;
+                            x[q..q + 2].copy_from_slice(&(xq * two_of(rndoff)).get());
                         }
-                        if igp != 0 {
-                            for il in 1..=nl {
-                                ff[(il, igp)] = ff[(il, igp)] + wq * arg[il as usize];
-                            }
+                        let dk = u2 - one;
+                        let f2 = two_of(enow) * pnowi + p2 * two_of(enowi) + dk * (two2 + dk);
+                        fact[q..q + 2].copy_from_slice(&f2.get());
+                    }
+                    for q in 1..n {
+                        if xzz <= zz {
+                            xnow = x[q];
+                            form.at(c, pff, xnow, &mut snow, &mut xnext);
                         }
-                        siginc = siginc + wq * arg[1];
-                        ebar = ebar + wq * arg[1] * pnow / c3;
+                        fact[q] = snow * fact[q] / enow2;
+                    }
+                    unow = u[n - 1];
+                    test = 1.0;
+                    (u[0], fact[0]) = (0.0, 0.0);
+                    let mut none = [0.0f64; 64];
+                    let col = if igp != 0 { &mut ff.col_mut(igp)[..nl as usize] } else { &mut none[1..=nl as usize] };
+                    for q in (0..n).step_by(2) {
+                        crate::mathm::legndr2(F2::at(&u, q), &mut pl2, nl);
+                        let f2 = F2::at(&fact, q);
+                        for (k, ff) in col.iter_mut().enumerate() {
+                            let [a1, a2] = (f2 * pl2[k]).get();
+                            // (the first point uses the values of the last panel)
+                            let a1 = if q == 0 { arg[k + 1] } else { a1 };
+                            *ff = *ff + w[q] * a1 + w[q + 1] * a2;
+                            if k == 0 {
+                                siginc = siginc + w[q] * a1 + w[q + 1] * a2;
+                                ebar = ebar + w[q] * a1 * p[q] / c3;
+                                ebar = ebar + w[q + 1] * a2 * p[q + 1] / c3;
+                            }
+                            arg[k + 1] = a2;
+                        }
                     }
                     if unow < -close {
                         ifini = 1;
@@ -1647,6 +1746,33 @@ impl Gaminr {
         } else {
             c.error("gtff", "illegal file type.", " ");
         }
-        let _ = (ip, ir, idis);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The kept panel gives the bits of terpa, in any order of the points.
+    #[test]
+    fn form_factor_is_the_same_as_terpa() {
+        let c = Ctx::new(crate::fio::Io::detached());
+        // three ranges: log-log, linear, histogram
+        let mut a = RV::new(40);
+        let head = [0.0, 0.0, 0.0, 0.0, 3.0, 9.0, 4.0, 5.0, 6.0, 2.0, 9.0, 1.0];
+        let y = [9.0, 7.5, 7.5, 3.0, 1.0, 0.5, 4.0, 2.0, 1.0];
+        for (i, v) in head.into_iter().chain((0..9).flat_map(|i| [0.5 + i as f64, y[i]])).enumerate() {
+            a[i as i32 + 1] = v;
+        }
+        let mut form = Form { ip: 2, ir: 1, near: None, jp: 0, end: 0 };
+        let (mut ip, mut ir) = (2, 1);
+        for i in 0..400 {
+            // forward in small steps, and some points back
+            let x = 0.2 + 0.024 * (if i % 7 == 6 { i - 20 } else { i }).max(0) as f64;
+            let (mut y1, mut n1, mut y2, mut n2, mut idis) = (0.0, 0.0, 0.0, 0.0, 0);
+            form.at(&c, &mut a, x, &mut y1, &mut n1);
+            c.terpa(&mut y2, x, &mut n2, &mut idis, &a.at(1), &mut ip, &mut ir);
+            assert_eq!((y1.to_bits(), n1.to_bits()), (y2.to_bits(), n2.to_bits()), "{x}");
+        }
     }
 }

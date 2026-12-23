@@ -6,7 +6,7 @@
 //! names. The work arrays keep the Fortran sizes (`maxe`, `mxnpar`,
 //! `ngmax`); Rust gives zero pages without touching them.
 
-use super::resfun::{efacphi, efacts};
+use super::resfun::{efacphi, efacts, ml_lists, rm_sums};
 use super::{Errorr, SLACK};
 use crate::endf::Ctx;
 use crate::farr::{R3, RM, RV};
@@ -1522,9 +1522,7 @@ impl Errorr {
     /// depends on the resonance energy `eres`).
     fn rpendf(&mut self, c: &mut Ctx, ii: &mut i32, npnls: i32, valspi: f64, sig: &mut RM, eres: f64, b: &RV) {
         let zero = 0.0f64;
-        let mut sig1 = [0.0f64; 5];
         let mut e1 = self.elg;
-        *ii = 0;
 
         let elb1 = 0.9e0 * eres;
         let elu1 = 1.1e0 * eres;
@@ -1533,33 +1531,21 @@ impl Errorr {
         let elb3 = 0.7e0 * eres;
         let elu3 = 1.3e0 * eres;
 
+        // The Fortran calculates the cross sections at each energy as it
+        // finds it. The energies do not depend on them, so all the energies
+        // come first here, and threads can share them.
+        let mut grid = Vec::new();
         loop {
             // 520
             e1 = sigfig(e1, 8, 0);
             if e1 > self.ehg {
                 e1 = self.ehg;
             }
-            if e1 >= self.elr && e1 <= self.ehr {
-                if self.lrf == 3 {
-                    self.ggrmat(e1, &mut sig1, b, npnls, valspi);
-                } else if self.lrf == 2 {
-                    self.ggmlbw(e1, &mut sig1, b);
-                }
-            } else {
-                for i in 1..=4 {
-                    sig1[i] = 0.0;
-                }
-            }
 
-            *ii += 1;
-            if *ii as usize > MAXE {
+            grid.push(e1);
+            if grid.len() > MAXE {
                 c.error("rpendf", "number of pointwise xsec of resonance exceeded.", "please increase the maxe parameter.");
             }
-
-            for i in 1..=4 {
-                sig[(*ii, i)] = sig1[i as usize];
-            }
-            sig[(*ii, 5)] = e1;
 
             if e1 < self.ehg {
                 let e2;
@@ -1589,6 +1575,58 @@ impl Errorr {
             } else {
                 break;
             }
+        }
+
+        *ii = grid.len() as i32;
+        let (elr, ehr) = (self.elr, self.ehr);
+        let inside = |e1: f64| e1 >= elr && e1 <= ehr;
+        let mut rows = vec![[0.0f64; 5]; grid.len()];
+        if self.lrf == 3 || self.lrf == 2 {
+            let sums = if self.lrf == 3 { rm_sums(b, npnls, valspi) } else { Vec::new() };
+            let lists = if self.lrf == 2 { ml_lists(b) } else { Vec::new() };
+            // Each thread gets the same number of energies (at most 32 parts,
+            // each with work for much longer than a thread needs to start).
+            // The last part is done here: it leaves the module variables as
+            // the last energy of the grid does.
+            let lens = sums.iter().map(|s| s.len()).chain(lists.iter().map(|s| s.len()));
+            let work = lens.map(|n| n + 20).sum::<usize>() * grid.len();
+            let parts = if work < 100_000 { 1 } else { c.threads().min(work / 50_000).min(32) };
+            let size = grid.len().div_ceil(parts);
+            let (start, lrf) = (self.rm_vars(), self.lrf);
+            let run = |grid: &[f64], rows: &mut [[f64; 5]]| {
+                let mut v = start;
+                for (&e1, sig1) in grid.iter().zip(rows).filter(|x| inside(*x.0)) {
+                    if lrf == 3 {
+                        v.ggrmat(e1, sig1, b, npnls, valspi, &sums);
+                    } else {
+                        v.ggmlbw(e1, sig1, b, &lists);
+                    }
+                }
+                v
+            };
+            let end = std::thread::scope(|scope| {
+                let mut end = start;
+                for (grid, rows) in grid.chunks(size).zip(rows.chunks_mut(size)) {
+                    if grid.last() == Some(&e1) {
+                        end = run(grid, rows);
+                    } else {
+                        scope.spawn(|| run(grid, rows));
+                    }
+                }
+                end
+            });
+            self.set_rm_vars(end);
+            // (the last energy that has cross sections can be in another part)
+            let last = grid.iter().rposition(|&e1| inside(e1));
+            if let Some(k) = last.filter(|&k| k < (grid.len() - 1) / size * size) {
+                self.set_rm_vars(run(&grid[k..=k], &mut [[0.0; 5]]));
+            }
+        }
+        for (k, (e1, sig1)) in (1..).zip(grid.iter().zip(&rows)) {
+            for i in 1..=4 {
+                sig[(k, i)] = sig1[i as usize];
+            }
+            sig[(k, 5)] = *e1;
         }
     }
 

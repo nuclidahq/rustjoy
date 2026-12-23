@@ -24,7 +24,7 @@ from ._core import Pointwise
 from .errors import PipelineError
 
 if TYPE_CHECKING:
-    from ._core import OperationEvent
+    from ._core import CancelToken, OperationEvent
 
 __all__ = ["Operation", "Pipeline", "Tap", "Hook", "Fork", "Keep", "Merger", "Sixpak", "FuncOperation"]
 
@@ -112,9 +112,16 @@ class Operation(Generic[I, O]):
     def __ror__(self, data: I) -> O:
         return self.run(data)
 
-    def run(self, data: I, *, hooks: Sequence[Hook] = (), threads: Optional[int] = None) -> O:
+    def run(
+        self,
+        data: I,
+        *,
+        hooks: Sequence[Hook] = (),
+        threads: Optional[int] = None,
+        cancel: Optional[CancelToken] = None,
+    ) -> O:
         """Run the operation on ``data``."""
-        return self.pipeline().run(data, hooks=hooks, threads=threads)
+        return self.pipeline().run(data, hooks=hooks, threads=threads, cancel=cancel)
 
     __call__ = run
 
@@ -311,7 +318,14 @@ class Pipeline(Generic[I, O]):
             return [(pos, f"{path}: {text}") for pos, path, text in warnings]
         return _core.check_operations(self._specs(), data)
 
-    def run(self, data: I, *, hooks: Sequence[Hook] = (), threads: Optional[int] = None) -> O:
+    def run(
+        self,
+        data: I,
+        *,
+        hooks: Sequence[Hook] = (),
+        threads: Optional[int] = None,
+        cancel: Optional[CancelToken] = None,
+    ) -> O:
         """Run the pipeline on ``data``. The hooks get an event before and
         after each operation, and the warnings of the checks. Only the output
         is kept: the data between the operations is freed.
@@ -321,21 +335,32 @@ class Pipeline(Generic[I, O]):
         ``threads`` is 2 or more, and each branch gets an equal part of the
         threads. With ``threads=1`` the branches run one after the other:
         the run takes longer, but the peak memory is lower (only the data
-        of one branch at a time)."""
+        of one branch at a time).
+
+        When a branch fails, the other branches stop at once, also in the
+        middle of a module. ``cancel`` is a ``CancelToken`` that stops the run
+        in the same way: the run then raises ``Cancelled``."""
         if self._is_recipe():
-            return _core.run_recipe(self._tree(), data, hooks=list(hooks), threads=threads)  # type: ignore[no-any-return]
-        out, _ = _core.run_operations(self._specs(), data, hooks=list(hooks), threads=threads, keep=False)
+            return _core.run_recipe(self._tree(), data, hooks=list(hooks), threads=threads, cancel=cancel)  # type: ignore[no-any-return]
+        out, _ = _core.run_operations(self._specs(), data, hooks=list(hooks), threads=threads, keep=False, cancel=cancel)
         return out  # type: ignore[no-any-return]
 
     __call__ = run
 
-    def run_all(self, data: I, *, hooks: Sequence[Hook] = (), threads: Optional[int] = None) -> list[Any]:
+    def run_all(
+        self,
+        data: I,
+        *,
+        hooks: Sequence[Hook] = (),
+        threads: Optional[int] = None,
+        cancel: Optional[CancelToken] = None,
+    ) -> list[Any]:
         """Run the pipeline on ``data`` and give the output of each operation,
         in order. Not for a recipe (use a hook, for example
         ``hooks.write_each``)."""
         if self._is_recipe():
             raise TypeError("run_all is not for a recipe with branches; use a hook to see the output of each operation")
-        _, kept = _core.run_operations(self._specs(), data, hooks=list(hooks), threads=threads, keep=True)
+        _, kept = _core.run_operations(self._specs(), data, hooks=list(hooks), threads=threads, keep=True, cancel=cancel)
         return kept
 
 

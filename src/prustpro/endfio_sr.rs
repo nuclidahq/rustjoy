@@ -863,6 +863,7 @@ impl InFile {
     /// end of the file was found is a gfortran run-time error (an END=
     /// branch does not catch it).
     pub fn next(&mut self) -> Option<&[u8]> {
+        crate::cancel::check();
         if self.pos >= self.data.len() {
             if self.eof {
                 fatal(&format!(
@@ -963,6 +964,7 @@ impl OutFile {
         }
     }
     pub fn line(&mut self, s: &[u8]) {
+        crate::cancel::check();
         match &mut self.w {
             OutSink::File(w) => {
                 let _ = w.write_all(s);

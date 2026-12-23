@@ -3,7 +3,8 @@
 
 use super::*;
 use crate::fmath::{cos, ipow, powi, sin};
-use crate::mathm::{erfc, legndr};
+use crate::mathm::{erfc, legndr, legndr2};
+use crate::simd2::F2;
 
 /// Module variables that getco reads.
 pub(super) struct CoPar {
@@ -137,7 +138,6 @@ impl Groupr {
         let zero = 0.0f64;
         let ten = 10.0f64;
         let mut fle = [0.0f64; 22];
-        let mut p = [0.0f64; 22];
         let mut flt = [0.0f64; 21];
         let mfd = self.mfd;
         let mtd = self.mtd;
@@ -197,9 +197,16 @@ impl Groupr {
             self.sv.di_ecl = 0.0;
             self.sv.di_ech = 0.0;
             self.sv.di_ecn = 0.0;
+            self.sv.di_sorted = self.egn.0[..ngn1 as usize].is_sorted();
         } else {
             let ld = nld - 1;
-            let mut npo = ld + *nl + (log(300.0 / awr)) as i32;
+            // (the logarithm and the root are kept for the same awr2, awr)
+            if self.sv.di_awr != (awr, awr2) {
+                self.sv.di_awr = (awr, awr2);
+                self.sv.di_kept = (log(300.0 / awr) as i32, sqrt(awr2));
+            }
+            let (log_awr, root) = self.sv.di_kept;
+            let mut npo = ld + *nl + log_awr;
             if mfd == 3 {
                 npo += self.lord;
             }
@@ -218,7 +225,7 @@ impl Groupr {
             }
             let mut ast = 0.0f64;
             if e > self.thresh {
-                ast = sqrt(awr2) * sqrt(1.0 - self.thresh / e);
+                ast = root * sqrt(1.0 - self.thresh / e);
             }
             *ng = 0;
             let mut ig = 0;
@@ -237,7 +244,36 @@ impl Groupr {
                 }
             }
             let mut whi = wmin;
+            let (awr1, ast1) = (powc(1.0 + awr, 2), 1.0 + ast * ast);
+            // group and its upper cosine, calculated with the group before
+            let mut ahead = (0, 0.0f64);
             let mut lbl = 410;
+            let mut zeros = 0;
+            // The groups below the range of the outgoing energy get only
+            // zeros. Their number is found by a search: each operation for the
+            // cosine at a group bound keeps the order of the bounds.
+            if self.sv.di_sorted && ast > 0.0 && awr1 > 0.0 && aprime > 0.0 && mfd != 3 && mtd < 251 && *iglo < ngn1 {
+                let below = |ep: &f64| ((*ep / e) * awr1 / aprime - ast1) / (2.0 * ast) < shade * wmin;
+                let bounds = &self.egn.0[*iglo as usize..ngn1 as usize];
+                // the search compares with the energy at the bound; the test
+                // itself then gives the exact number
+                let about = (2.0 * ast * shade * wmin + ast1) * aprime / awr1 * e;
+                let mut n = bounds.partition_point(|ep| *ep < about);
+                while n > 0 && !below(&bounds[n - 1]) {
+                    n -= 1;
+                }
+                while n < bounds.len() && below(&bounds[n]) {
+                    n += 1;
+                }
+                let n = n as i32;
+                zeros = n as usize;
+                for ii in 0..n as usize {
+                    ff.v[ii * ff.ld..][..(*nl).max(0) as usize].fill(0.0);
+                }
+                (*ng, ig, ignow, ngnow) = (n, n, n, n.max(1));
+            }
+            // (work space)
+            let p = &mut self.sv.di_p;
             loop {
                 match lbl {
                     410 => {
@@ -276,7 +312,18 @@ impl Groupr {
                             lbl = 465;
                             continue;
                         }
-                        whi = ((ep / e) * powc(1.0 + awr, 2) / aprime - (1.0 + ast * ast)) / (2.0 * ast);
+                        // (for this group and the next one at once)
+                        if ahead.0 != *iglo + ig {
+                            let ep2 = if *iglo + ig < ngn1 { self.egn[*iglo + ig + 1] } else { ep };
+                            let x = F2::new(ep, ep2) / F2::splat(e) * F2::splat(awr1);
+                            // (a division by 1 changes nothing)
+                            let x = if aprime == 1.0 { x } else { x / F2::splat(aprime) };
+                            let [now, next] = ((x - F2::splat(ast1)) / F2::splat(2.0 * ast)).get();
+                            whi = now;
+                            ahead = (*iglo + ig + 1, next);
+                        } else {
+                            whi = ahead.1;
+                        }
                         if whi < shade * wmin {
                             whi = wmin;
                         }
@@ -307,7 +354,6 @@ impl Groupr {
                         let aa = (whi + wlo) / 2.0;
                         let b = (whi - wlo) / 2.0;
                         let mut nqp = (npo as f64 * 2.0 * b) as i32;
-                        let mut wqp: f64;
                         if nqp > npo {
                             nqp = npo;
                         }
@@ -326,78 +372,84 @@ impl Groupr {
                         for il in 1..=*nl as usize {
                             flt[il] = 0.0;
                         }
-                        for iqp in 1..=nqp {
-                            let k = (iqp - 1) as usize;
-                            let wqw;
-                            if nqp == 4 {
-                                wqp = aa + b * QP4[k];
-                                wqw = b * QW4[k];
-                            } else if nqp == 8 {
-                                wqp = aa + b * QP8[k];
-                                wqw = b * QW8[k];
-                            } else if nqp == 12 {
-                                wqp = aa + b * QP12[k];
-                                wqw = b * QW12[k];
-                            } else if nqp == 20 {
-                                wqp = aa + b * QP20[k];
-                                wqw = b * QW20[k];
-                            } else {
-                                c.error("getdis", "illegal nqp", " ");
-                            }
+                        let (qp, qw): (&[f64], &[f64]) = match nqp {
+                            4 => (&QP4, &QW4),
+                            8 => (&QP8, &QW8),
+                            12 => (&QP12, &QW12),
+                            20 => (&QP20, &QW20),
+                            _ => c.error("getdis", "illegal nqp", " "),
+                        };
+                        let coulomb = mtd == 2 && self.izap > 1;
+                        let (mut eta, mut wn, mut sign) = (0.0f64, 0.0f64, 0.0f64);
+                        let spi = self.spi;
+                        if coulomb {
+                            let i2s = nint(2.0 * spi);
+                            let ai = self.awrp * AMASSN;
+                            let at = awr * AMASSN;
+                            let zt = (self.izat / 1000) as f64;
+                            let zi = (self.izap / 1000) as f64;
+                            let cc1 = 2.0 * AMU * EV * powc(fm, 2) / powc(HBAR, 2);
+                            let ee = (EV / 10000000.0) * (CLIGHT / 10.0);
+                            let cc2 = powc(ee, 4) * AMU / (2.0 * powc(HBAR, 2) * EV);
+                            wn = at * sqrt(cc1 * e * ai) / (ai + at);
+                            eta = zt * zi * sqrt(cc2 * ai / e);
+                            sign = ipow(-1, i2s) as f64;
+                        }
+                        // two points at a time (their number is even), with the
+                        // same operations for each, and the sums in their order
+                        let (one, two) = (F2::splat(1.0), F2::splat(2.0));
+                        let (a2, b2, ast2) = (F2::splat(aa), F2::splat(b), F2::splat(ast));
+                        for (qp, qw) in qp.chunks_exact(2).zip(qw.chunks_exact(2)) {
+                            let mut wqp = a2 + b2 * F2::at(qp, 0);
+                            let wqw = b2 * F2::at(qw, 0);
                             if self.law == 4 {
-                                wqp = -wqp;
+                                let [x, y] = wqp.get();
+                                wqp = F2::new(-x, -y);
                             }
 
                             //--compute scattering probability at this cm cosine
-                            legndr(wqp, &mut p, ld);
-                            let mut prob = 0.0f64;
-                            for il in 1..=nld {
-                                prob = prob + fle[il as usize] * p[(il - 1) as usize] * (2 * il - 1) as f64 / 2.0;
+                            legndr2(wqp, &mut p[..], ld);
+                            let mut prob = F2::splat(0.0);
+                            for (il, (&f, &p)) in (1..=nld).zip(fle[1..].iter().zip(&*p)) {
+                                prob = prob + F2::splat(f) * p * F2::splat((2 * il - 1) as f64) / two;
                             }
 
                             //--add in coulomb part for charged particles
-                            if mtd == 2 && self.izap > 1 {
-                                let spi = self.spi;
-                                let i2s = nint(2.0 * spi);
-                                let ai = self.awrp * AMASSN;
-                                let at = awr * AMASSN;
-                                let zt = (self.izat / 1000) as f64;
-                                let zi = (self.izap / 1000) as f64;
-                                let cc1 = 2.0 * AMU * EV * powc(fm, 2) / powc(HBAR, 2);
-                                let ee = (EV / 10000000.0) * (CLIGHT / 10.0);
-                                let cc2 = powc(ee, 4) * AMU / (2.0 * powc(HBAR, 2) * EV);
-                                let wn = at * sqrt(cc1 * e * ai) / (ai + at);
-                                let eta = zt * zi * sqrt(cc2 * ai / e);
-                                let mut sigc = 0.0f64;
-                                if lidp == 0 {
-                                    sigc = (powc(eta, 2) / powc(wn, 2)) / powc(1.0 - wqp, 2);
+                            if coulomb {
+                                let mut pr = prob.get();
+                                for (prob, wqp) in pr.iter_mut().zip(wqp.get()) {
+                                    let mut sigc = 0.0f64;
+                                    if lidp == 0 {
+                                        sigc = (powc(eta, 2) / powc(wn, 2)) / powc(1.0 - wqp, 2);
+                                    }
+                                    if lidp == 1 {
+                                        sigc = ((2.0 * powc(eta, 2) / powc(wn, 2)) / (1.0 - powc(wqp, 2)))
+                                            * ((1.0 + powc(wqp, 2)) / (1.0 - powc(wqp, 2))
+                                                + sign * cos(eta * log((1.0 + wqp) / (1.0 - wqp)))
+                                                    / (2.0 * spi + 1.0));
+                                    }
+                                    if lidp == 0 {
+                                        *prob = *prob / (1.0 - wqp);
+                                    }
+                                    if lidp == 1 {
+                                        *prob = *prob / (1.0 - wqp * wqp);
+                                    }
+                                    *prob = *prob + sigc;
                                 }
-                                if lidp == 1 {
-                                    sigc = ((2.0 * powc(eta, 2) / powc(wn, 2)) / (1.0 - powc(wqp, 2)))
-                                        * ((1.0 + powc(wqp, 2)) / (1.0 - powc(wqp, 2))
-                                            + (ipow(-1, i2s) as f64) * cos(eta * log((1.0 + wqp) / (1.0 - wqp)))
-                                                / (2.0 * spi + 1.0));
-                                }
-                                if lidp == 0 {
-                                    prob = prob / (1.0 - wqp);
-                                }
-                                if lidp == 1 {
-                                    prob = prob / (1.0 - wqp * wqp);
-                                }
-                                prob = prob + sigc;
+                                prob = F2::load(&pr);
                             }
 
                             //--multiply scattering probability by legendre polynomials at
                             //--corresponding lab cosine and accumulate integrals
-                            let wlab = (1.0 + ast * wqp) / sqrt(1.0 + ast * ast + 2.0 * ast * wqp);
-                            let l = *nl - 1;
-                            legndr(wlab, &mut p, l);
-                            prob = *yld * wqw * prob;
+                            let wlab = (one + ast2 * wqp) / (one + ast2 * ast2 + two * ast2 * wqp).sqrt();
+                            legndr2(wlab, &mut p[..], *nl - 1);
+                            prob = F2::splat(*yld) * wqw * prob;
                             if mtd == 251 {
                                 prob = wlab * prob;
                             }
-                            for il in 1..=*nl as usize {
-                                flt[il] = flt[il] + prob * p[il - 1];
+                            for (flt, &p) in flt[1..=*nl as usize].iter_mut().zip(&*p) {
+                                let [t1, t2] = (prob * p).get();
+                                *flt = *flt + t1 + t2;
                             }
                         }
                         for il in 1..=*nl {
@@ -427,11 +479,13 @@ impl Groupr {
             // 465
             //--reduce significant figures for small values
             let ndig = 7;
-            let fact = powi(ten, ndig);
-            for il in 1..=*nl {
-                for ii in 1..=*ng {
-                    let iii = nint(fact * ff[(il, ii)] + powi(ten, ndig - 11));
-                    ff[(il, ii)] = iii as f64 / fact;
+            let (fact, more) = (powi(ten, ndig), powi(ten, ndig - 11));
+            self.sv.di_zeros = zeros;
+            for ii in zeros..(*ng).max(0) as usize {
+                for ff in &mut ff.v[ii * ff.ld..][..*nl as usize] {
+                    // (nint gives 0 for ff=0)
+                    let iii = if *ff == 0.0 { 0 } else { nint(fact * *ff + more) };
+                    *ff = if iii == 0 { 0.0 } else { iii as f64 / fact };
                 }
             }
             if mfd == 3 && mtd == 2 {
@@ -758,7 +812,19 @@ impl Groupr {
                 if nlmax < s.fl_nhi {
                     nlmax = s.fl_nhi;
                 }
-                for i in 1..=*nle {
+                let (x1, x2) = (s.fl_elo, s.fl_ehi);
+                let mut done = 0;
+                if s.fl_int == 2 && x2 != x1 && e != x1 {
+                    // terp1 for linear interpolation
+                    done = nlmax.min(*nle).max(0);
+                    let n = done as usize;
+                    let (dx, d21) = (e - x1, x2 - x1);
+                    for ((f, &y1), &y2) in fle.0[..n].iter_mut().zip(&s.fl_flo[1..=n]).zip(&s.fl_fhi[1..=n]) {
+                        let y = y1 + dx * (y2 - y1) / d21;
+                        *f = if y2 == y1 { y1 } else { y };
+                    }
+                }
+                for i in done + 1..=*nle {
                     if i <= nlmax {
                         c.terp1(s.fl_elo, s.fl_flo[i as usize], s.fl_ehi, s.fl_fhi[i as usize], e, &mut fle[i], s.fl_int);
                     } else {
@@ -1032,6 +1098,7 @@ impl Groupr {
             let (mut eg1, mut eg2): (f64, f64);
             let (mut ek1, mut ei1, mut ei2): (f64, f64, f64);
             let mut ek2 = 0.0f64;
+            let [low, high] = [l2, l3].map(|l| EGrid::new(&aes.0[(l - 1) as usize..]));
             // 330
             'groups: loop {
                 i += 1;
@@ -1098,15 +1165,15 @@ impl Groupr {
                         ei = ei2;
                     }
                     if (ei - egp).abs() < egp * small {
-                        aedi(egp1, &mut fl1, nl, &aes.0[(l2 - 1) as usize..]);
-                        aedi(egp2, &mut fl2, nl, &aes.0[(l3 - 1) as usize..]);
+                        aedi(egp1, &mut fl1, nl, &aes.0[(l2 - 1) as usize..], &low);
+                        aedi(egp2, &mut fl2, nl, &aes.0[(l3 - 1) as usize..], &high);
                     } else if (ei - ei1).abs() < ei1 * small {
-                        aedi(ek1, &mut fl1, nl, &aes.0[(l2 - 1) as usize..]);
+                        aedi(ek1, &mut fl1, nl, &aes.0[(l2 - 1) as usize..], &low);
                         let mut ee = ek1 + ehi - elo;
                         if ek1 < eb * (1.0 - small) {
                             ee = ek1 * (ehi - elo + eb) / eb;
                         }
-                        aedi(ee, &mut fl2, nl, &aes.0[(l3 - 1) as usize..]);
+                        aedi(ee, &mut fl2, nl, &aes.0[(l3 - 1) as usize..], &high);
                         eg1 = ek1;
                         eg2 = ee;
                     } else if (ei - ei2).abs() < ei2 * small {
@@ -1114,8 +1181,8 @@ impl Groupr {
                         if ee < eb * (1.0 - small) {
                             ee = ek2 * eb / (ehi - elo + eb);
                         }
-                        aedi(ee, &mut fl1, nl, &aes.0[(l2 - 1) as usize..]);
-                        aedi(ek2, &mut fl2, nl, &aes.0[(l3 - 1) as usize..]);
+                        aedi(ee, &mut fl1, nl, &aes.0[(l2 - 1) as usize..], &low);
+                        aedi(ek2, &mut fl2, nl, &aes.0[(l3 - 1) as usize..], &high);
                         eg2 = ek2;
                         eg1 = ee;
                     }
@@ -1285,10 +1352,10 @@ impl Groupr {
         let zero = 0.0f64;
         let maxgfl = 500;
         let (mut nb, mut nw) = (0i32, 0i32);
-        let mut b = RV::new(6 + SLACK);
 
         if !(ed > zero) {
             //--initialize
+            let mut b = RV::new(6 + SLACK);
             self.lct = 1;
             c.findf(mat, mf, mt, nin);
             c.contio(nin, 0, 0, &mut b.at(1), &mut nb, &mut nw);
@@ -2715,39 +2782,49 @@ fn coulomb_y(cp: &CoPar, cdat: &[f64], x: f64, p: &mut [f64; 66]) -> f64 {
 
 /// Interpolate for Legendre components of thermal scattering at ee. aa
 /// is a 0-based slice of aa(*); fl[il] is fl(il).
-pub(super) fn aedi(ee: f64, fl: &mut [f64; 21], nl: i32, aa: &[f64]) {
+pub(super) fn aedi(ee: f64, fl: &mut [f64; 21], nl: i32, aa: &[f64], grid: &EGrid) {
     let av = |i: i32| aa[(i - 1) as usize];
-    let mut p = [0.0f64; 21];
+    let mut p = [F2::splat(0.0); 22];
     let ncyc = nint(av(6));
-    let nw = nint(av(5));
-    let np = nw / ncyc;
     let nu = ncyc - 2;
-    for il in 1..=nl as usize {
-        fl[il] = 0.0;
-    }
-    let mut ip = 0;
-    let mut i = 1;
-    while ip == 0 && i < np {
-        if ee <= av(7 + ncyc * i) {
-            ip = i;
-        }
-        i += 1;
-    }
+    let fl = &mut fl[1..=nl as usize];
+    fl.fill(0.0);
+    let ip = grid.find(ee);
     if ip > 0 {
-        let f1 = (av(7 + ncyc * ip) - ee) / (av(7 + ncyc * ip) - av(7 + ncyc * (ip - 1)));
-        let f2 = (ee - av(7 + ncyc * (ip - 1))) / (av(7 + ncyc * ip) - av(7 + ncyc * (ip - 1)));
+        let (low, high) = (ncyc * (ip - 1), ncyc * ip);
+        let f1 = (av(7 + high) - ee) / (av(7 + high) - av(7 + low));
+        let f2 = (ee - av(7 + low)) / (av(7 + high) - av(7 + low));
+        // (the factors before the Legendre polynomials)
+        let f = F2::new(f1 * av(8 + low), f2 * av(8 + high));
+        let n = F2::splat(nu as f64);
         for iu in 1..=nu {
-            let u = av(8 + iu + ncyc * (ip - 1));
-            legndr(u, &mut p, nl);
-            for il in 1..=nl as usize {
-                fl[il] = fl[il] + f1 * av(8 + ncyc * (ip - 1)) * p[il - 1] / nu as f64;
-            }
-            let u = av(8 + iu + ncyc * ip);
-            legndr(u, &mut p, nl);
-            for il in 1..=nl as usize {
-                fl[il] = fl[il] + f2 * av(8 + ncyc * ip) * p[il - 1] / nu as f64;
+            legndr2(F2::new(av(8 + iu + low), av(8 + iu + high)), &mut p, nl);
+            for (fl, &p) in fl.iter_mut().zip(&p) {
+                let [t1, t2] = (f * p / n).get();
+                *fl = *fl + t1 + t2;
             }
         }
+    }
+}
+
+/// The outgoing energies of a record of thermal scattering, for `aedi`.
+pub(super) struct EGrid {
+    e: Vec<f64>,
+    sorted: bool,
+}
+
+impl EGrid {
+    fn new(aa: &[f64]) -> Self {
+        let ncyc = nint(aa[5]) as usize;
+        let np = nint(aa[4]) as usize / ncyc;
+        let e: Vec<f64> = (0..np).map(|i| aa[6 + ncyc * i]).collect();
+        EGrid { sorted: e.is_sorted(), e }
+    }
+    /// The first point after the first one with ee <= energy, or 0.
+    fn find(&self, ee: f64) -> i32 {
+        let e = self.e.get(1..).unwrap_or(&[]);
+        let i = if self.sorted { e.partition_point(|e| *e < ee) } else { e.iter().position(|e| ee <= *e).unwrap_or(e.len()) };
+        if i < e.len() { i as i32 + 1 } else { 0 }
     }
 }
 
@@ -2888,4 +2965,24 @@ const GQW: [f64; 64] = [
 #[allow(dead_code)]
 fn _unused() -> i32 {
     ipow(1, 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::EGrid;
+
+    /// The search gives the first point after the first one with ee <= energy.
+    #[test]
+    fn energy_grid_search() {
+        for e in [vec![1.0, 2.0, 2.0, 3.0, 5.0], vec![1.0, 3.0, 2.0, 4.0], vec![1.0]] {
+            let mut aa = vec![0.0; 6];
+            (aa[4], aa[5]) = (3.0 * e.len() as f64, 3.0);
+            aa.extend(e.iter().flat_map(|e| [*e, 0.0, 0.0]));
+            let grid = EGrid::new(&aa);
+            for ee in [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0] {
+                let plain = (1..e.len()).find(|&i| ee <= e[i]).unwrap_or(0) as i32;
+                assert_eq!(grid.find(ee), plain, "{e:?} {ee}");
+            }
+        }
+    }
 }

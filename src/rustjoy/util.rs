@@ -5,7 +5,7 @@
 use crate::endf::Ctx;
 use crate::farr::F;
 use crate::ffmt;
-use crate::fio::{RecW, Status};
+use crate::fio::Status;
 use crate::fmath::{int, log10, nint, powi, ipow};
 
 pub mod physics {
@@ -37,7 +37,6 @@ pub mod physics {
 pub fn sigfig(x: f64, ndig: i32, idig: i32) -> f64 {
     let bias = 1.0000000000001e0f64;
     let zero = 0.0f64;
-    let ten = 10.0f64;
     let mut xx = 0.0f64;
     if x != zero {
         let ipwr0 = match floor_log10(x.abs()) {
@@ -45,7 +44,7 @@ pub fn sigfig(x: f64, ndig: i32, idig: i32) -> f64 {
             None => return sigfig_ref(x, ndig, idig),
         };
         let mut ipwr = ndig - 1 - ipwr0;
-        let p = |n: i32| pow10_tab(n).unwrap_or_else(|| powi(ten, n));
+        let p = ten_to;
         let mut ii = nint(x * p(ipwr) + p(ndig - 11));
         const IP10: [i32; 10] = [1, 10, 100, 1000, 10_000, 100_000, 1_000_000, 10_000_000, 100_000_000, 1_000_000_000];
         let top = if (0..10).contains(&ndig) { IP10[ndig as usize] } else { ipow(10, ndig) };
@@ -58,6 +57,23 @@ pub fn sigfig(x: f64, ndig: i32, idig: i32) -> f64 {
     }
     xx = xx * bias;
     xx
+}
+
+/// `int(log10(ax))` for ax > 0, without the log where the table of powers
+/// of ten gives it (see `floor_log10`).
+#[inline]
+pub(crate) fn int_log10(ax: f64) -> i32 {
+    match floor_log10(ax) {
+        // int rounds to zero, and log10(ax) is not an integer here
+        Some(k) => k + (k < 0) as i32,
+        None => int(log10(ax)),
+    }
+}
+
+/// `powi(10.0, n)`.
+#[inline]
+pub(crate) fn ten_to(n: i32) -> f64 {
+    pow10_tab(n).unwrap_or_else(|| powi(10.0, n))
 }
 
 /// The `ipwr` of `sigfig` before `ndig` (`int(log10(ax))`, less 1 when
@@ -104,15 +120,16 @@ const POW_OFF: i32 = 400;
 
 struct Tabs {
     /// 10^k, correctly rounded, for k = -P10_OFF..=P10_OFF
-    p10: Vec<f64>,
+    p10: &'static [f64; 2 * P10_OFF as usize + 1],
     /// powi(10, n) (the Fortran `ten**n`), for n = -POW_OFF..=POW_OFF
     pw: Vec<f64>,
 }
 
 fn tables() -> &'static Tabs {
+    static P10: [f64; 2 * P10_OFF as usize + 1] = include!("pow10.in");
     static T: std::sync::OnceLock<Tabs> = std::sync::OnceLock::new();
     T.get_or_init(|| Tabs {
-        p10: (-P10_OFF..=P10_OFF).map(|k| format!("1e{}", k).parse::<f64>().unwrap()).collect(),
+        p10: &P10,
         pw: (-POW_OFF..=POW_OFF).map(|n| powi(10.0, n)).collect(),
     })
 }
@@ -417,27 +434,21 @@ impl Ctx {
     /// `loada`: buffered write of na words to a scratch tape.
     pub fn loada(&mut self, i: i32, a: &[f64], na: i32, ntape: i32, buf: &mut [f64], nbuf: i32) {
         let nl = nbuf / na;
-        let j = i.abs();
-        let mut x = j as f64;
-        x = x / nl as f64;
-        let ix = j / nl;
-        let xnow = (x - ix as f64) * nl as f64;
-        let mut inow = nint(xnow);
+        // NJOY gets inow as nint((x-ix)*nl), x=j/nl in reals, ix=j/nl in
+        // integers: the error is below j*2**-50, so it is the remainder
+        let mut inow = i.abs() % nl;
         if inow == 0 {
             inow = nl;
         }
-        let mut k = na * (inow - 1);
-        for jj in 0..na as usize {
-            k += 1;
-            buf[(k - 1) as usize] = a[jj];
+        let k = (na * (inow - 1)) as usize;
+        for (b, a) in buf[k..k + na as usize].iter_mut().zip(&a[..na as usize]) {
+            *b = *a;
         }
         if i == 1 {
             self.repoz(-ntape);
         }
         if inow == nl || i < 0 {
-            let mut r = RecW::new();
-            r.rs(&buf[..nbuf as usize]);
-            self.io.write_rec(ntape, r);
+            self.io.write_reals(ntape, &buf[..nbuf as usize]);
         }
     }
 
@@ -454,10 +465,9 @@ impl Ctx {
         if inow == 1 {
             self.read_buf(ntape, buf, nbuf);
         }
-        let mut k = na * (inow - 1);
-        for jj in 0..na as usize {
-            k += 1;
-            a[jj] = buf[(k - 1) as usize];
+        let k = (na * (inow - 1)) as usize;
+        for (a, b) in a[..na as usize].iter_mut().zip(&buf[k..k + na as usize]) {
+            *a = *b;
         }
     }
 
@@ -551,15 +561,11 @@ pub fn fv(v: &mut [f64]) -> F<'_> {
 
 /// The number of threads that the `rustjoy` command uses for the work that
 /// runs ahead in parallel (`Ctx::threads`): the environment variable
-/// `NJOY_THREADS` if set (1 turns it off), else the number of CPUs. The
+/// `NJOY_THREADS` (1 turns it off), or None for the number of CPUs. The
 /// output does not depend on it.
-pub fn threads_from_env() -> usize {
-    if let Ok(v) = std::env::var("NJOY_THREADS") {
-        if let Ok(n) = v.trim().parse::<usize>() {
-            return n.max(1);
-        }
-    }
-    default_threads()
+pub fn threads_from_env() -> Option<usize> {
+    let n = std::env::var("NJOY_THREADS").ok()?.trim().parse::<usize>().ok()?;
+    Some(n.max(1))
 }
 
 pub use crate::prefetch::threads;
@@ -573,4 +579,14 @@ pub fn default_threads() -> usize {
 pub fn pf_stats() -> bool {
     static S: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *S.get_or_init(|| std::env::var_os("NJOY_PF_STATS").is_some())
+}
+
+#[cfg(test)]
+mod pow10_test {
+    #[test]
+    fn the_table_is_right() {
+        for (k, x) in (-super::P10_OFF..=super::P10_OFF).zip(super::tables().p10) {
+            assert_eq!(format!("1e{k}").parse::<f64>().unwrap().to_bits(), x.to_bits());
+        }
+    }
 }

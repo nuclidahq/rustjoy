@@ -1020,8 +1020,9 @@ impl Groupr {
                 let ejp = b[lj + 1 + nx];
                 let f1 = ejp / (ejp - ej);
                 let f2 = ej / (ejp - ej);
-                let f3 = f1 * log(ejp / ej) - 1.0;
-                let f4 = 1.0 - f2 * log(ejp / ej);
+                let l = log(ejp / ej);
+                let f3 = f1 * l - 1.0;
+                let f4 = 1.0 - f2 * l;
                 for iz in 1..=nsigz {
                     denom[iz] = self.sigz[iz] + b[lj + 2];
                 }
@@ -1031,6 +1032,10 @@ impl Groupr {
                     if elim > ejp {
                         elim = ejp;
                     }
+                    // (the same for all sigma zero values)
+                    let l = log(elim / ej);
+                    let g3 = f1 * l - (elim - ej) / (ejp - ej);
+                    let g4 = (elim - ej) / (ejp - ej) - f2 * l;
                     for iz in 1..=nsigz {
                         let sz = self.sigz[iz];
                         if k == 1 {
@@ -1051,8 +1056,6 @@ impl Groupr {
                         if k == 3 {
                             s2 = s1;
                         }
-                        let g3 = f1 * log(elim / ej) - (elim - ej) / (ejp - ej);
-                        let g4 = (elim - ej) / (ejp - ej) - f2 * log(elim / ej);
                         b[lj + 3 + iz] = b[lj + 3 + iz] + g4 * s2 * b[lj + 3 + iz + nx] / (1.0 - ak);
                         denom[iz] = denom[iz] - g3 * s1 / (1.0 - ak);
                     }
@@ -1093,10 +1096,14 @@ impl Groupr {
                         elim = ei / ak;
                         if elim > ej {
                             if elim >= ejp {
-                                for iz in 1..=nsigz {
-                                    b[iz + 3 + li] = b[iz + 3 + li] + add[iz];
+                                let at = (3 + li) as usize;
+                                for (b, add) in b.0[at..at + nsigz as usize].iter_mut().zip(&add.0) {
+                                    *b = *b + add;
                                 }
                             } else {
+                                let l = log(elim / ej);
+                                let g3 = f1 * l - (elim - ej) / (ejp - ej);
+                                let g4 = (elim - ej) / (ejp - ej) - f2 * l;
                                 for iz in 1..=nsigz {
                                     let sz = self.sigz[iz];
                                     if k == 1 {
@@ -1117,8 +1124,6 @@ impl Groupr {
                                     if k == 3 {
                                         s2 = s1;
                                     }
-                                    let g3 = f1 * log(elim / ej) - (elim - ej) / (ejp - ej);
-                                    let g4 = (elim - ej) / (ejp - ej) - f2 * log(elim / ej);
                                     b[li + 3 + iz] = b[li + 3 + iz]
                                         + (g3 * s1 * b[lj + 3 + iz] + g4 * s2 * b[lj + 3 + iz + nx]) / (1.0 - ak);
                                 }

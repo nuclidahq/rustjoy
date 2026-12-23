@@ -295,6 +295,8 @@ pub struct Groupr {
     p_ig1w: i32,
     p_iglow: i32,
     p_eqw: f64,
+    /// panel: the factors of the feed function at a point
+    p_rr: Vec<f64>,
     p_nq: i32,
     p_nqp: i32,
     p_ig1: i32,
@@ -457,6 +459,7 @@ impl Default for Groupr {
             p_ig1w: 0,
             p_iglow: 0,
             p_eqw: 0.0,
+            p_rr: Vec::new(),
             p_nq: 0,
             p_nqp: 0,
             p_ig1: 0,

@@ -22,6 +22,7 @@ use std::ops::BitOr;
 use std::sync::Arc;
 use std::time::Instant;
 
+use crate::cancel::CancelToken;
 use crate::deck::{NjoyError, Options};
 
 use super::data::{AnyData, Data};
@@ -517,10 +518,10 @@ pub struct OperationEvent<'a> {
 }
 
 impl<'a> OperationEvent<'a> {
-    /// The listing that the operation made: empty before the end, and for an
-    /// operation that gives its input on (for example [`Tap`]).
+    /// The listing of this operation. Empty before the end, and for an
+    /// operation that gives its input on (such as [`super::Tap`]).
     pub fn log(&self) -> &'a str {
-        self.output.map_or("", |o| o.new_listing(&[self.input]))
+        self.output.map_or("", |o| o.listing_after(self.input))
     }
 }
 
@@ -556,6 +557,7 @@ pub struct Runner<'h> {
     hooks: Vec<&'h mut dyn Hook>,
     keep: bool,
     kept: Vec<AnyData>,
+    cancel: CancelToken,
 }
 
 impl Default for Runner<'_> {
@@ -568,7 +570,7 @@ impl<'h> Runner<'h> {
     /// A runner with the default options (as many threads as CPUs), no
     /// hooks, and that keeps no result in between.
     pub fn new() -> Runner<'h> {
-        Runner { options: Options::default(), hooks: Vec::new(), keep: false, kept: Vec::new() }
+        Runner { options: Options::default(), hooks: Vec::new(), keep: false, kept: Vec::new(), cancel: CancelToken::new() }
     }
 
     /// The number of threads of each module (1 or more; the results do not
@@ -581,6 +583,13 @@ impl<'h> Runner<'h> {
     /// Add a hook.
     pub fn hook(mut self, h: &'h mut dyn Hook) -> Runner<'h> {
         self.hooks.push(h);
+        self
+    }
+
+    /// Stop the run when `token` is set, also in the middle of a module. The
+    /// run then gives a [`FlowError::Data`] that starts with `stopped: `.
+    pub fn cancel(mut self, token: &CancelToken) -> Runner<'h> {
+        self.cancel = token.clone();
         self
     }
 
@@ -671,7 +680,13 @@ impl<'h> Runner<'h> {
                 OperationEvent { position, total, operation: *s, step: *s, phase: Phase::Start, input: &cur, output: None, seconds: 0.0 };
             self.emit(&start)?;
             let t0 = Instant::now();
-            let out = s.apply_any(&cur, &self.options).map_err(|f| match f {
+            let (cancel, options) = (&self.cancel, &self.options);
+            let stopped = || FlowError::Data(crate::cancel::MESSAGE.into());
+            if cancel.is_cancelled() {
+                return Err(stopped());
+            }
+            let out = cancel.scope(|| s.apply_any(&cur, options)).map_err(|f| match f {
+                f if cancel.is_cancelled() && super::recipe::is_stop(&f) => stopped(),
                 Failure::Njoy(e) => FlowError::njoy(position, s.describe(), e),
                 Failure::Prepro(e) => FlowError::prepro(position, s.describe(), e),
                 Failure::Hook(e) => FlowError::hook(position, s.describe(), e),

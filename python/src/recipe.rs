@@ -19,7 +19,9 @@ use njoy::flow::recipe::{self, Keep, Leaf, Merger, Node, Recipe, RecipeEvent, Re
 use njoy::flow::{Failure, Phase, State};
 use njoy::prepro::{LinearOpts, MergerOpts};
 
-use crate::flow::{build, flow_error_in, from_py, to_py, OrPy, PyHook, PyOperationEvent, Settings};
+use crate::flow::{
+    build, from_py, run_error, to_py, token, OrPy, PyCancelToken, PyHook, PyOperationEvent, Settings,
+};
 use crate::{get, options, Tape};
 
 // ---------------------------------------------------------------------------
@@ -282,20 +284,22 @@ fn recipe_describe(spec: &Bound<'_, PyAny>) -> PyResult<String> {
 
 /// Run a recipe on `data`, with the GIL released. Only the output is kept.
 #[pyfunction]
-#[pyo3(signature = (spec, data, *, hooks=Vec::new(), threads=None))]
+#[pyo3(signature = (spec, data, *, hooks=Vec::new(), threads=None, cancel=None))]
 fn run_recipe(
     py: Python<'_>,
     spec: &Bound<'_, PyAny>,
     data: &Bound<'_, PyAny>,
     hooks: Vec<Py<PyAny>>,
-    threads: Option<usize>,
+    threads: Option<i64>,
+    cancel: Option<PyRef<'_, PyCancelToken>>,
 ) -> PyResult<Py<PyAny>> {
     let r = recipe_of(spec)?;
     let input = value_from_py(data)?;
     let threads = options(threads)?.threads;
     let mut hooks: Vec<PyHook> = hooks.into_iter().map(PyHook).collect();
+    let cancel = token(cancel);
     let out = py.detach(|| {
-        let mut runner = RecipeRunner::new().threads(threads);
+        let mut runner = RecipeRunner::new().threads(threads).cancel(&cancel);
         for h in hooks.iter_mut() {
             runner = runner.hook(h);
         }
@@ -303,7 +307,7 @@ fn run_recipe(
     });
     match out {
         Ok(v) => value_to_py(py, &v),
-        Err(e) => Err(flow_error_in(py, e, "recipe")),
+        Err(e) => Err(run_error(py, e, &cancel, "recipe")),
     }
 }
 

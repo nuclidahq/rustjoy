@@ -106,6 +106,7 @@ impl<R: Send + Default + 'static> RunAhead<R> {
     /// The result of panel p (waits for it). None if p is out of range or
     /// no worker is left to compute it.
     pub fn take(&mut self, p: usize) -> Option<R> {
+        crate::cancel::check();
         if p >= self.n {
             return None;
         }

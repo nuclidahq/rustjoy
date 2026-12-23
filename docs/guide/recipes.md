@@ -71,10 +71,12 @@ with the GIL, so it does not run at the same time as other Python code.
 
 `Linear`, `Recent` and `Sigma1` have `ranges` and `by_za`, with the same
 meaning as in the functions of `rustjoy.prustpro`. `ranges=ALL` selects all
-the materials:
+the materials, the same as no ranges. A `tolerance_table` works with and
+without ranges:
 
 ```python
-Recent(tolerance_table=table, ranges=ALL)   # PREPRO RECENT uses tolerance_table only with ranges
+Recent(tolerance_table=table)               # all the materials
+Recent(tolerance_table=table, ranges=ALL)   # the same
 ```
 
 `ALL` is `[(1, 9999)]` for `Recent` and `Sigma1` and
@@ -208,14 +210,15 @@ An error tells the operation and its path. `error.operation` is the path and
 PipelineError: operation 2 (branch 2 / Reconstruct): the evaluation has no cross sections (MF3, MF10, MF13 or MF23)
 ```
 
-When a module fails in a branch, the other branches stop at their next
-operation.
+When a module fails in a branch, the other branches stop at once, also in the
+middle of a module. A `CancelToken` stops a run in the same way
+([errors guide](errors.md)).
 
-An exception of an `Operation(function)`, a `Tap` or a hook keeps its Python
-type. It gets the note `in operation N (path) of the recipe` and the
-attributes `position` and `operation` (the path). If the exception has one of
-these attributes already, rustjoy does not change them. The traceback of Python
-3.10 does not show notes, but they are in `error.__notes__`.
+The errors of an `Operation(function)` keep their Python type, with the note
+`in operation N (path) of the recipe` and the attributes `position` and
+`operation`. A plain pipeline does the same (`... of the pipeline`). The
+traceback of Python 3.10 does not show notes, but they are in
+`error.__notes__`.
 
 ## Change a recipe
 

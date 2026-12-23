@@ -23,6 +23,7 @@ use crate::farr::{F, RM, RV};
 use crate::ffmt;
 use crate::fmath::{atan, atan2, cos, exp, log, log10, nint, pow, powi, sin, sqrt};
 use crate::util::physics::{AMASSA, AMASSD, AMASSH, AMASSN, AMASSP, AMASST, AMU, CLIGHT, EULER, EV, FINSTRI, HBAR, PI};
+use crate::simd2::{Lanes, F2};
 use crate::util::sigfig;
 
 const SLACK: usize = 64;
@@ -48,6 +49,17 @@ impl FA {
     pub fn off(&self, i: i32, j: i32, k: i32, l: i32) -> usize {
         let d = &self.d;
         ((i - 1) + d[0] * ((j - 1) + d[1] * ((k - 1) + d[2] * (l - 1)))) as usize
+    }
+    /// The elements `n` from (1,j,k) on in memory.
+    #[inline]
+    fn run(&self, j: i32, k: i32, n: i32) -> &[f64] {
+        let o = self.off(1, j, k, 1);
+        &self.v[o..o + n.max(0) as usize]
+    }
+    #[inline]
+    fn run_mut(&mut self, j: i32, k: i32, n: i32) -> &mut [f64] {
+        let o = self.off(1, j, k, 1);
+        &mut self.v[o..o + n.max(0) as usize]
     }
     /// View starting at an element, as Fortran passes `a(i,j,k,l)` to `a(*)`.
     pub fn view(&mut self, i: i32, j: i32, k: i32, l: i32) -> F<'_> {
@@ -244,6 +256,254 @@ pub struct Samm {
 
     // SAVEd locals
     findsp_ifneg: i32,
+
+    /// not in the Fortran: Coulomb functions that were calculated before
+    coulomb: Coulomb,
+    /// `abpart` found only finite numbers
+    a_finite: bool,
+    /// the R matrix of the spin groups that have only one element (see
+    /// `prepare_sums`), and work space
+    one: Vec<Option<[f64; 2]>>,
+    chains: Vec<Chain>,
+}
+
+/// The resonances `at..end` (from 0) of a spin group with one channel, and the
+/// sum of the terms before `at`.
+#[derive(Clone)]
+struct Chain {
+    group: usize,
+    at: usize,
+    end: usize,
+    sum: F2,
+}
+
+/// Add the next `len` terms of N chains. The terms of each chain are added in
+/// their order; the chains do not wait for one another.
+#[inline(always)]
+fn add_terms<const N: usize>(chains: &mut [Chain], len: usize, ar: &[f64], ai: &[f64], beta: &[f64], next: usize) {
+    let chains: &mut [Chain; N] = chains.try_into().unwrap();
+    let mut sums = chains.each_ref().map(|c| c.sum);
+    let a = chains.each_ref().map(|c| (&ar[c.at..][..len], &ai[c.at..][..len], &beta[c.at * next..][..(len - 1) * next + 1]));
+    for i in 0..len {
+        for (sum, (ar, ai, beta)) in sums.iter_mut().zip(&a) {
+            *sum = *sum + F2::new(ar[i], ai[i]) * F2::splat(beta[i * next]);
+        }
+    }
+    for (c, sum) in chains.iter_mut().zip(sums) {
+        (c.sum, c.at) = (sum, c.at + len);
+    }
+}
+
+/// The last results of `pspcou`, and of its part that does not depend on l.
+/// At one energy, channels of many spin groups have the same arguments. The
+/// results depend only on the arguments, so for the same bits of the
+/// arguments they are the same bits.
+#[derive(Default, Clone)]
+struct Coulomb {
+    /// the arguments (rho, eta, and l with the flags) and the results
+    psp: Recent<[u64; 3], [f64; 7]>,
+    /// eta and rho, and `u` and `upr` of `coulx`
+    start: Recent<[u64; 2], [f64; 2]>,
+    /// x and eta, and P and Q of the second continued fraction of `coulfg`
+    /// (it is always for l=0)
+    cf2: Recent<[u64; 2], [f64; 2]>,
+    /// x and eta, and the results of `jwkb` for l=0 (F, G, and the exponent)
+    jwkb: Recent<[u64; 2], ([f64; 2], i32)>,
+}
+
+impl Coulomb {
+    /// `jwkb` for l=0. The values are 0, 0 and 1 where it sets nothing.
+    fn jwkb(&mut self, x: f64, eta: f64) -> ([f64; 2], i32) {
+        let key = [x.to_bits(), eta.to_bits()];
+        self.jwkb.get(key).unwrap_or_else(|| {
+            let (mut f, mut g, mut iexp) = (0.0, 0.0, 1);
+            jwkb(x, eta, 0.0, &mut f, &mut g, &mut iexp);
+            self.jwkb.add(key, ([f, g], iexp));
+            ([f, g], iexp)
+        })
+    }
+    /// Is the second continued fraction of `coulfg` necessary?
+    fn needs_cf2(&mut self, x: f64, eta: f64) -> bool {
+        if x * (x - 2.0 * eta) < 0.0 {
+            let ([_, g], iexp) = self.jwkb(x, eta);
+            return !(iexp > 1 || g > 1.0 / (sqrt(1.0e-16f64) * 100.0));
+        }
+        true
+    }
+    /// Calculate the second continued fraction for these x and eta, two at a
+    /// time (the operations of `coulfg`). A fraction that does not converge
+    /// soon is left to `coulfg`.
+    fn prepare(&mut self, points: &[[f64; 2]]) {
+        let mut new: Vec<[f64; 2]> = Vec::with_capacity(16);
+        for &[x, eta] in points {
+            // (a smaller x has another method, see `pspcou`)
+            if x >= 1.02 && !new.contains(&[x, eta]) && self.cf2.get([x.to_bits(), eta.to_bits()]).is_none() && self.needs_cf2(x, eta) {
+                new.push([x, eta]);
+            }
+        }
+        if new.len() > 16 {
+            return;
+        }
+        for two in new.chunks_exact(2) {
+            let (x, eta) = (F2::new(two[0][0], two[1][0]), F2::new(two[0][1], two[1][1]));
+            for (xe, v) in two.iter().zip(cf2_two(x, eta)) {
+                if let Some(v) = v {
+                    self.cf2.add(xe.map(|v| v.to_bits()), v);
+                }
+            }
+        }
+    }
+}
+
+/// P and Q of the second continued fraction of `coulfg` for l=0.
+fn cf2_two(x: F2, eta: F2) -> [Option<[f64; 2]>; 2] {
+    let all = F2::splat;
+    let (zero, one, two) = (all(0.0), all(1.0), all(2.0));
+    let (xi, wi) = (one / x, eta + eta);
+    let mut p = zero;
+    let mut qv = one - eta * xi;
+    // (-e2mm1; +0 changes nothing in eta*eta)
+    let mut ar = all(-1.0) * (eta * eta);
+    let mut ai = eta;
+    let br = two * (x - eta);
+    let mut bi = two;
+    let den = br * br + bi * bi;
+    let (mut dr, mut di) = (br / den, all(-2.0) / den);
+    let mut dp = all(-1.0) * xi * (ar * di + ai * dr);
+    let mut dq = xi * (ar * dr - ai * di);
+    let mut pk = zero;
+    let mut done = [None; 2];
+    for _ in 0..2000 {
+        p = p + dp;
+        qv = qv + dq;
+        pk = pk + two;
+        ar = ar + pk;
+        ai = ai + wi;
+        bi = bi + two;
+        let dd = ar * dr - ai * di + br;
+        di = ai * dr + ar * di + bi;
+        let cc = one / (dd * dd + di * di);
+        dr = cc * dd;
+        di = all(-1.0) * cc * di;
+        let a = br * dr - bi * di - one;
+        let b = bi * dr + br * di;
+        let cc2 = dp * a - dq * b;
+        dq = dp * b + dq * a;
+        dp = cc2;
+        let [dp, dq, p, q] = [dp, dq, p, qv].map(|v| v.get());
+        for k in 0..2 {
+            if done[k].is_none() && !(dp[k].abs() + dq[k].abs() >= (p[k].abs() + q[k].abs()) * 1.0e-16) {
+                done[k] = Some([p[k], q[k]]);
+            }
+        }
+        if done[0].is_some() && done[1].is_some() {
+            break;
+        }
+    }
+    done
+}
+
+
+/// The last 16 values that were added, each with its key.
+#[derive(Default, Clone)]
+struct Recent<K, V> {
+    last: Vec<(K, V)>,
+    next: usize,
+}
+
+impl<K: Copy + PartialEq, V: Copy> Recent<K, V> {
+    fn get(&self, key: K) -> Option<V> {
+        self.last.iter().find(|x| x.0 == key).map(|x| x.1)
+    }
+    fn add(&mut self, key: K, value: V) {
+        if self.last.len() < 16 {
+            self.last.push((key, value));
+        } else {
+            self.last[self.next] = (key, value);
+            self.next = (self.next + 1) % 16;
+        }
+    }
+}
+
+/// The terms of the R matrix of one spin group: those of resonance n are
+/// `a[..][n]` times the `nkl` values from `beta[n*next]` on.
+struct RSum<'a> {
+    a: [&'a [f64]; 2],
+    beta: &'a [f64],
+    nkl: usize,
+    next: usize,
+}
+
+impl RSum<'_> {
+    /// Add all resonances, in order, to the elements `r` (position, value).
+    fn add(&self, r: &mut [(usize, F2)]) {
+        if self.nkl == 1 {
+            for (_, v) in r {
+                for ((&ar, &ai), beta) in self.a[0].iter().zip(self.a[1]).zip(self.beta.chunks(self.next)) {
+                    *v = *v + F2::new(ar, ai) * F2::splat(beta[0]);
+                }
+            }
+            return;
+        }
+        // All elements up to a multiple of 4 (from values of `beta` that are
+        // not used, if necessary); only those in `r` are kept.
+        let n = self.nkl.next_multiple_of(4);
+        let mut sums = [vec![0.0f64; n], vec![0.0f64; n]];
+        for (kl, v) in &*r {
+            [sums[0][*kl], sums[1][*kl]] = v.get();
+        }
+        #[cfg(target_arch = "x86_64")]
+        if crate::simd2::has_f4() {
+            // SAFETY: the processor has AVX2.
+            unsafe { self.all_wide(&mut sums) };
+        } else {
+            self.all::<F2>(&mut sums);
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        self.all::<F2>(&mut sums);
+        for (kl, v) in r {
+            *v = F2::new(sums[0][*kl], sums[1][*kl]);
+        }
+    }
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2")]
+    unsafe fn all_wide(&self, sums: &mut [Vec<f64>; 2]) {
+        self.all::<crate::simd2::F4>(sums)
+    }
+    #[inline(always)]
+    fn all<V: Lanes>(&self, sums: &mut [Vec<f64>; 2]) {
+        let n = sums[0].len();
+        let mut k = 0;
+        while k + 2 * V::N <= n {
+            self.block::<V, 2>(sums, k);
+            k += 2 * V::N;
+        }
+        if k < n {
+            self.block::<V, 1>(sums, k);
+        }
+    }
+    /// The elements from k on, B times the lanes of V.
+    #[inline(always)]
+    fn block<V: Lanes, const B: usize>(&self, sums: &mut [Vec<f64>; 2], k: usize) {
+        let [re, im] = sums;
+        let (mut sr, mut si) = ([V::all(0.0); B], [V::all(0.0); B]);
+        for b in 0..B {
+            (sr[b], si[b]) = (V::up(re, k + b * V::N), V::up(im, k + b * V::N));
+        }
+        for (n, (&ar, &ai)) in self.a[0].iter().zip(self.a[1]).enumerate() {
+            let beta = &self.beta[n * self.next + k..][..B * V::N];
+            let (ar, ai) = (V::all(ar), V::all(ai));
+            for b in 0..B {
+                let beta = V::up(beta, b * V::N);
+                sr[b] = sr[b] + ar * beta;
+                si[b] = si[b] + ai * beta;
+            }
+        }
+        for b in 0..B {
+            sr[b].put(re, k + b * V::N);
+            si[b].put(im, k + b * V::N);
+        }
+    }
 }
 
 impl Samm {
@@ -281,15 +541,16 @@ impl Samm {
         }
         // Want_Angular_Dist: flag-guarded (false)
         if self.want_partial_derivs {
+            let n = nmtres.max(2) as usize;
             for i in 1..=self.npar {
-                sigd[(i, 1)] = self.dsigma[(1, i, ier)];
-                sigd[(i, 2)] = self.dsigma[(2, i, ier)];
-                if nmtres > 2 {
-                    for l in 3..=nmtres {
-                        sigd[(i, l)] = self.dsigma[(l, i, ier)];
-                        sigd[(i, 2)] = sigd[(i, 2)] - self.dsigma[(l, i, ier)];
-                    }
+                let d = self.dsigma.run(i, ier, n as i32);
+                let mut d2 = d[1];
+                for l in 3..=n {
+                    sigd[(i, l as i32)] = d[l - 1];
+                    d2 = d2 - d[l - 1];
                 }
+                sigd[(i, 1)] = d[0];
+                sigd[(i, 2)] = d2;
             }
         }
     }
@@ -1571,7 +1832,7 @@ impl Samm {
                                         let (mut hr, mut hi, mut ds, mut iffy) = (0.0, 0.0, 0.0, 0);
                                         let (mut sp, mut cp, mut dph) = (0.0, 0.0, 0.0);
                                         pghcou(
-                                            c, rho, lsp, self.bound[(j, ig, ier)], &mut hr, &mut hi, &mut p, &mut dp, &mut ds,
+                                            c, &mut self.coulomb, rho, lsp, self.bound[(j, ig, ier)], &mut hr, &mut hi, &mut p, &mut dp, &mut ds,
                                             self.ishift[(ipx, ier)], &mut iffy, eta, &mut sp, &mut cp, &mut dph, jdopha,
                                         );
                                         if p < zero {
@@ -1677,16 +1938,39 @@ impl Samm {
     }
 
     fn abpart(&mut self, ier: i32) {
-        for n in 1..=self.nresm[ier as usize] {
-            self.xden[(n, ier)] = 0.0;
-            self.alphar[(n, ier)] = 0.0;
-            self.alphai[(n, ier)] = 0.0;
-            self.difen[(n, ier)] = self.eres[(n, ier)] - self.su;
-            let aa = sq(self.difen[(n, ier)]) + self.gbetpr[(3, n, ier)];
-            self.xden[(n, ier)] = 1.0 / aa;
-            self.alphar[(n, ier)] = self.difen[(n, ier)] * self.xden[(n, ier)];
-            self.alphai[(n, ier)] = self.gbetpr[(2, n, ier)] * self.xden[(n, ier)];
+        let nres = self.nresm[ier as usize].max(0);
+        let Samm { eres, gbetpr, difen, xden, alphar, alphai, .. } = self;
+        let (eres, gbetpr) = (eres.run(ier, 1, nres), gbetpr.run(1, ier, 3 * nres));
+        let (difen, xden) = (difen.run_mut(ier, 1, nres), xden.run_mut(ier, 1, nres));
+        let (alphar, alphai) = (alphar.run_mut(ier, 1, nres), alphai.run_mut(ier, 1, nres));
+        let nres = nres as usize;
+        let mut n = 0;
+        // (0, but NaN if a value is not finite)
+        let mut zero = F2::splat(0.0);
+        // two at a time
+        while n + 2 <= nres {
+            let g = &gbetpr[3 * n..3 * n + 6];
+            let dif = F2::at(eres, n) - F2::splat(self.su);
+            let aa = dif * dif + F2::new(g[2], g[5]);
+            let x = F2::splat(1.0) / aa;
+            dif.put(difen, n);
+            x.put(xden, n);
+            let (ar, ai) = (dif * x, F2::new(g[1], g[4]) * x);
+            ar.put(alphar, n);
+            ai.put(alphai, n);
+            zero = zero + (ar * F2::splat(0.0) + ai * F2::splat(0.0));
+            n += 2;
         }
+        if n < nres {
+            let g = &gbetpr[3 * n..3 * n + 3];
+            difen[n] = eres[n] - self.su;
+            let aa = sq(difen[n]) + g[2];
+            xden[n] = 1.0 / aa;
+            alphar[n] = difen[n] * xden[n];
+            alphai[n] = g[1] * xden[n];
+            zero = zero + F2::splat(alphar[n] * 0.0 + alphai[n] * 0.0);
+        }
+        self.a_finite = zero.get() == [0.0; 2];
         if self.want_partial_derivs {
             //--Generate Upr and Upi = Energy-Dependent part of partial derivs
             let mut ipar = 0;
@@ -1716,29 +2000,86 @@ impl Samm {
             }
 
             //--Multiply by BR and BI to give partial of R wrt U-parameters
-            for i in 1..=self.ntriag {
-                for j in 1..=self.npar {
-                    self.pr[(i, j, ier)] = 0.0;
-                    self.pii[(i, j, ier)] = 0.0;
+            // (a zero of br or bi gives zero: the Fortran sets all the
+            // elements to zero, and then calculates the others)
+            let nt = self.ntriag;
+            for k in 1..=self.npar {
+                let (upr, upi) = (self.upr[(k, ier)], self.upi[(k, ier)]);
+                for (p, &b) in self.pr.run_mut(k, ier, nt).iter_mut().zip(self.br.run(k, ier, nt)) {
+                    *p = if b != 0.0 { b * upr } else { 0.0 };
+                }
+                for (p, &b) in self.pii.run_mut(k, ier, nt).iter_mut().zip(self.bi.run(k, ier, nt)) {
+                    *p = if b != 0.0 { b * upi } else { 0.0 };
                 }
             }
-            for k in 1..=self.npar {
-                if self.upr[(k, ier)] != 0.0 || self.upi[(k, ier)] != 0.0 {
-                    let mut ij = 0;
-                    for i in 1..=self.mchan {
-                        for _j in 1..=i {
-                            ij += 1;
-                            if self.br[(ij, k, ier)] != 0.0 {
-                                self.pr[(ij, k, ier)] = self.br[(ij, k, ier)] * self.upr[(k, ier)];
-                            }
-                            if self.bi[(ij, k, ier)] != 0.0 {
-                                self.pii[(ij, k, ier)] = self.bi[(ij, k, ier)] * self.upi[(k, ier)];
-                            }
-                        }
+        }
+    }
+
+    /// The Coulomb functions of all channels at this energy: the part that
+    /// `setr` needs in many spin groups.
+    fn prepare_coulomb(&mut self, ier: i32) {
+        let mut points: Vec<[f64; 2]> = Vec::new();
+        for n in 1..=self.ngroupm[ier as usize] {
+            for i in 1..=self.nchan[(n, ier)] {
+                let zeta = self.zeta[(i, n, ier)];
+                if zeta != 0.0 && self.su > self.echan[(i, n, ier)] && self.lpent[(self.ipp[(i, n, ier)], ier)] > 0 {
+                    // (as in `setr`)
+                    let ex = sqrt(self.su - self.echan[(i, n, ier)]);
+                    points.push([self.zkte[(i, n, ier)] * ex, zeta / ex]);
+                    if self.zkfe[(i, n, ier)] != self.zkte[(i, n, ier)] {
+                        points.push([self.zkfe[(i, n, ier)] * ex, zeta / ex]);
                     }
                 }
             }
         }
+        if points.len() > 1 {
+            self.coulomb.prepare(&points);
+        }
+    }
+
+    /// The sums of the resonances for the spin groups with one open channel
+    /// (and no background): four groups side by side.
+    fn prepare_sums(&mut self, ier: i32) {
+        let ngroup = self.ngroupm[ier as usize];
+        self.one.clear();
+        self.one.resize(ngroup as usize + 1, None);
+        if !self.a_finite {
+            return;
+        }
+        let mut chains = std::mem::take(&mut self.chains);
+        chains.clear();
+        let mut end = 0;
+        for n in 1..=ngroup {
+            let at = end;
+            end = self.nresg[(n, ier)];
+            if self.nchan[(n, ier)] == 1 && self.backgr[(1, n, ier)] <= 0 && self.su > self.echan[(1, n, ier)] && end > at {
+                chains.push(Chain { group: n as usize, at: at as usize, end: end as usize, sum: F2::splat(0.0) });
+            }
+        }
+        if chains.len() > 1 {
+            let nres = self.nresm[ier as usize];
+            let next = self.beta.d[0] as usize;
+            let (ar, ai) = (self.alphar.run(ier, 1, nres), self.alphai.run(ier, 1, nres));
+            let beta = self.beta.run(1, ier, self.beta.d[0] * nres);
+            while !chains.is_empty() {
+                let n = chains.len().min(4);
+                let len = chains[..n].iter().map(|c| c.end - c.at).min().unwrap();
+                let now = &mut chains[..n];
+                match n {
+                    1 => add_terms::<1>(now, len, ar, ai, beta, next),
+                    2 => add_terms::<2>(now, len, ar, ai, beta, next),
+                    3 => add_terms::<3>(now, len, ar, ai, beta, next),
+                    _ => add_terms::<4>(now, len, ar, ai, beta, next),
+                }
+                chains.retain(|c| {
+                    if c.at == c.end {
+                        self.one[c.group] = Some(c.sum.get());
+                    }
+                    c.at < c.end
+                });
+            }
+        }
+        self.chains = chains;
     }
 
     fn crosss(&mut self, c: &mut Ctx, ier: i32) {
@@ -1749,27 +2090,16 @@ impl Samm {
         }
         if pd {
             let n = self.npp * self.npar;
-            if n != 0 {
-                for i in 1..=self.npp {
-                    for j in 1..=self.npar {
-                        self.dsigma[(i, j, ier)] = 0.0;
-                    }
-                }
-            }
+            self.dsigma.run_mut(1, ier, n).fill(0.0);
         }
+        self.prepare_coulomb(ier);
+        self.prepare_sums(ier);
         let mut kstart = 0;
         let mut jstart = self.nparr;
         let mut maxr = 0;
         for n in 1..=self.ngroupm[ier as usize] {
             for i in 1..=self.nppm[ier as usize] {
                 self.crss[(i, ier)] = 0.0;
-            }
-            if pd {
-                for i in 1..=self.nppm[ier as usize] {
-                    for j in 1..=self.npar {
-                        self.deriv[(i, j, ier)] = 0.0;
-                    }
-                }
             }
             let nn2 = self.nchan[(n, ier)] * (self.nchan[(n, ier)] + 1);
             let nn = nn2 / 2;
@@ -1780,6 +2110,10 @@ impl Samm {
             let nextnn = self.next[(n, ier)];
             let nnnn = n;
             let npr = (nchann + 2) * (maxr - minr + 1);
+            if pd {
+                // (only the elements that this group uses)
+                self.deriv.run_mut(kstart + 1, ier, self.npp * npr).fill(0.0);
+            }
             let mut lrmat = 0;
             self.setr(c, n, &mut lrmat, minr, maxr, nentnn, &mut nchann, ier);
             if lrmat == 1 {
@@ -1804,10 +2138,13 @@ impl Samm {
                 if self.nrext != 0 {
                     self.derext(c, n, nchann, &mut jstart, nnnn, ier);
                 }
-                for ip in 1..=self.nppm[ier as usize] {
-                    for mm in 1..=npr {
-                        let m = kstart + mm;
-                        self.dsigma[(ip, m, ier)] = self.dsigma[(ip, m, ier)] + self.deriv[(ip, m, ier)];
+                let nppm = self.nppm[ier as usize];
+                // (without a gap between the columns, all in one loop)
+                let (rows, cols) = if nppm == self.npp { (nppm * npr, 1) } else { (nppm, npr) };
+                for mm in 1..=cols {
+                    let d = self.deriv.run(kstart + mm, ier, rows);
+                    for (s, d) in self.dsigma.run_mut(kstart + mm, ier, rows).iter_mut().zip(d) {
+                        *s = *s + d;
                     }
                 }
                 kstart += npr;
@@ -1840,8 +2177,8 @@ impl Samm {
                             }
                         }
                     }
-                    for ip in 1..=self.nppm[ier as usize] {
-                        self.dsigma[(ip, m, ier)] = self.dsigma[(ip, m, ier)] * u;
+                    for s in self.dsigma.run_mut(m, ier, self.nppm[ier as usize]) {
+                        *s = *s * u;
                     }
                 } else {
                     for ip in 1..=self.nppm[ier as usize] {
@@ -2109,31 +2446,34 @@ impl Samm {
     /// resonance parameters.
     fn derres(&mut self, n: i32, _nent: i32, nchan: i32, _minres: i32, _maxres: i32, kstart: i32, npr: i32, _nn: i32, ier: i32) {
         let zero = 0.0f64;
+        let npp = self.npp;
+        let nij = (nchan * (nchan + 1)) / 2;
+        let goj = self.goj[(n, ier)];
+        let Samm { pii, pr, tr, ti, ddddd, deriv, .. } = self;
+        let (tr, ti) = (tr.run(1, ier, npp * nij), ti.run(1, ier, npp * nij));
+        let d = ddddd.run_mut(ier, 1, npp);
+        if npp < 1 {
+            return;
+        }
         for mm in 1..=npr {
             let m = kstart + mm;
-            let mut ij = 0;
-            for ip in 1..=self.npp {
-                self.ddddd[(ip, ier)] = 0.0;
-            }
-            for i in 1..=nchan {
-                for _j in 1..=i {
-                    ij += 1;
-                    let p = self.pii[(ij, m, ier)];
-                    if p != zero {
-                        for ip in 1..=self.npp {
-                            self.ddddd[(ip, ier)] = self.ddddd[(ip, ier)] - p * self.ti[(ip, ij, ier)];
-                        }
+            d.fill(0.0);
+            let rows = tr.chunks_exact(npp as usize).zip(ti.chunks_exact(npp as usize));
+            let p = pii.run(m, ier, nij).iter().zip(pr.run(m, ier, nij));
+            for ((&pi, &pr), (tr, ti)) in p.zip(rows) {
+                if pi != zero {
+                    for (d, t) in d.iter_mut().zip(ti) {
+                        *d = *d - pi * t;
                     }
-                    let p = self.pr[(ij, m, ier)];
-                    if p != zero {
-                        for ip in 1..=self.npp {
-                            self.ddddd[(ip, ier)] = self.ddddd[(ip, ier)] + p * self.tr[(ip, ij, ier)];
-                        }
+                }
+                if pr != zero {
+                    for (d, t) in d.iter_mut().zip(tr) {
+                        *d = *d + pr * t;
                     }
                 }
             }
-            for ip in 1..=self.npp {
-                self.deriv[(ip, m, ier)] = self.goj[(n, ier)] * self.ddddd[(ip, ier)] + self.deriv[(ip, m, ier)];
+            for (r, d) in deriv.run_mut(m, ier, npp).iter_mut().zip(&*d) {
+                *r = goj * d + *r;
             }
         }
     }
@@ -2227,18 +2567,48 @@ impl Samm {
                 }
             }
         }
-        if max >= min && min > 0 {
-            for ires in min..=max {
-                kl = 0;
-                for k in 1..=nchan {
-                    for l in 1..=k {
-                        kl += 1;
-                        if su > self.echan[(k, n, ier)] && su > self.echan[(l, n, ier)] && self.beta[(kl, ires, ier)] != zero {
-                            self.rmat[(1, kl, ier)] = self.rmat[(1, kl, ier)] + self.alphar[(ires, ier)] * self.beta[(kl, ires, ier)];
-                            self.rmat[(2, kl, ier)] = self.rmat[(2, kl, ier)] + self.alphai[(ires, ier)] * self.beta[(kl, ires, ier)];
+        let one_sum = if nchan == 1 { self.one[n as usize] } else { None };
+        if let Some(v) = one_sum {
+            self.rmat.run_mut(1, ier, 2).copy_from_slice(&v);
+        } else if max >= min && min > 0 {
+            let nkl = (nchan * (nchan + 1)) / 2;
+            let Samm { rmat, echan, beta, alphar, alphai, a_finite, .. } = self;
+            let (rmat, echan) = (rmat.run_mut(1, ier, 2 * nkl), echan.run(n, ier, nchan));
+            // the elements for open channels
+            let mut open: Vec<(usize, F2)> = Vec::with_capacity(nkl as usize);
+            let mut kl = 0;
+            for (k, &ek) in echan.iter().enumerate() {
+                for &el in &echan[..=k] {
+                    if su > ek && su > el {
+                        open.push((kl, F2::at(rmat, 2 * kl)));
+                    }
+                    kl += 1;
+                }
+            }
+            let sum = RSum {
+                a: [alphar, alphai].map(|a| &a.run(ier, 1, max)[min as usize - 1..]),
+                // (3 more, for `add`: the array has some spare values)
+                beta: beta.run(min, ier, beta.d[0] * (max - min) + nkl + 3),
+                nkl: nkl as usize,
+                next: beta.d[0] as usize,
+            };
+            // (from here a term with b=0 is 0 or -0, and it changes nothing)
+            let exact = open.iter().all(|(_, r)| r.get().iter().all(|r| !(*r == 0.0 && r.is_sign_negative())));
+            if exact && *a_finite {
+                sum.add(&mut open);
+            } else {
+                for (n, beta) in sum.beta.chunks(sum.next).take(sum.a[0].len()).enumerate() {
+                    let a = F2::new(sum.a[0][n], sum.a[1][n]);
+                    for (kl, r) in &mut open {
+                        let b = beta[*kl];
+                        if b != zero {
+                            *r = *r + a * F2::splat(b);
                         }
                     }
                 }
+            }
+            for (kl, r) in open {
+                r.put(rmat, 2 * kl);
             }
         }
         let mut nonzero = false;
@@ -2300,20 +2670,20 @@ impl Samm {
                         if rho == rhof {
                             let jdopha = 1;
                             pghcou(
-                                c, rho, lsp, self.bound[(i, n, ier)], &mut hr, &mut hi, &mut p, &mut dp, &mut ds,
+                                c, &mut self.coulomb, rho, lsp, self.bound[(i, n, ier)], &mut hr, &mut hi, &mut p, &mut dp, &mut ds,
                                 self.ishift[(ipx, ier)], &mut iffy, eta, &mut sp, &mut cp, &mut dph, jdopha,
                             );
                         } else {
                             let jdopha = 0;
                             let (mut sinphx, mut cosphx, mut dphix) = (0.0, 0.0, 0.0);
                             pghcou(
-                                c, rho, lsp, self.bound[(i, n, ier)], &mut hr, &mut hi, &mut p, &mut dp, &mut ds,
+                                c, &mut self.coulomb, rho, lsp, self.bound[(i, n, ier)], &mut hr, &mut hi, &mut p, &mut dp, &mut ds,
                                 self.ishift[(ipx, ier)], &mut iffy, eta, &mut sinphx, &mut cosphx, &mut dphix, jdopha,
                             );
                             let jdopha = 1;
                             let (mut hrx, mut hix, mut px, mut dpx, mut dsx) = (0.0, 0.0, 0.0, 0.0, 0.0);
                             pghcou(
-                                c, rhof, lsp, self.bound[(i, n, ier)], &mut hrx, &mut hix, &mut px, &mut dpx, &mut dsx,
+                                c, &mut self.coulomb, rhof, lsp, self.bound[(i, n, ier)], &mut hrx, &mut hix, &mut px, &mut dpx, &mut dsx,
                                 self.ishift[(ipx, ier)], &mut iffy, eta, &mut sp, &mut cp, &mut dph, jdopha,
                             );
                         }
@@ -2805,8 +3175,9 @@ pub fn pf(rho: f64, l: i32) -> f64 {
     }
 }
 
-pub fn pghcou(
+fn pghcou(
     c: &mut Ctx,
+    known: &mut Coulomb,
     rho: f64,
     l: i32,
     bound: f64,
@@ -2830,7 +3201,16 @@ pub fn pghcou(
     *ds = 0.0;
     let jdoder = 1;
     let (mut ifail, mut pent, mut shift, mut dpent, mut dshift) = (0, 0.0, 0.0, 0.0, 0.0);
-    pspcou(c, rho, l, eta, ishift, jdopha, jdoder, &mut ifail, &mut pent, &mut shift, &mut dpent, &mut dshift, sinphi, cosphi, dphi);
+    let key = [rho.to_bits(), eta.to_bits(), ((l as u32 as u64) << 2) | ((ishift > 0) as u64) << 1 | jdopha as u64];
+    if let Some(v) = known.psp.get(key) {
+        [pent, shift, dpent, dshift, *sinphi, *cosphi, *dphi] = v;
+    } else {
+        pspcou(c, known, rho, l, eta, ishift, jdopha, jdoder, &mut ifail, &mut pent, &mut shift, &mut dpent, &mut dshift, sinphi, cosphi, dphi);
+        // (with a failure there can be a message, which comes each time)
+        if ifail == 0 {
+            known.psp.add(key, [pent, shift, dpent, dshift, *sinphi, *cosphi, *dphi]);
+        }
+    }
     let mut hh = pent;
     *dp = dpent;
     let s = shift;
@@ -2876,8 +3256,9 @@ pub fn pghcou(
 }
 
 /// Coulomb penetrability, shift and phase.
-pub fn pspcou(
+fn pspcou(
     c: &mut Ctx,
+    known: &mut Coulomb,
     rho: f64,
     lll: i32,
     eta: f64,
@@ -2920,21 +3301,21 @@ pub fn pspcou(
     let mut dummy = [0.0f64; 101];
     let (mut p, mut s, mut dp, mut sp, mut cp, mut dphix) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     if rho < 1.02e0 {
-        coulx(c, eta, rho, lll, &mut llmax, &mut f, &mut fpr, &mut g, &mut gpr, &mut dummy, pencoul, shiftcoul, dpencoul, sinphi, cosphi, dphi, jdopha, jdoder, ishift);
+        coulx(c, known, eta, rho, lll, &mut llmax, &mut f, &mut fpr, &mut g, &mut gpr, &mut dummy, pencoul, shiftcoul, dpencoul, sinphi, cosphi, dphi, jdopha, jdoder, ishift);
         if ishift > 0 && jdoder > 0 {
             let rho2 = 1.01e0 * rho;
             let eta2 = eta * rho / rho2;
-            coulx(c, eta2, rho2, lll, &mut llmax, &mut f, &mut fpr, &mut g, &mut gpr, &mut dummy, &mut p, &mut s, &mut dp, &mut sp, &mut cp, &mut dphix, jdopha, jdoder, ishift);
+            coulx(c, known, eta2, rho2, lll, &mut llmax, &mut f, &mut fpr, &mut g, &mut gpr, &mut dummy, &mut p, &mut s, &mut dp, &mut sp, &mut cp, &mut dphix, jdopha, jdoder, ishift);
             *dshiftcoul = (s - *shiftcoul) / (rho2 - rho);
         }
     } else {
         let mut iexp = 0;
-        coulfg(c, rho, eta, lll, llmax, &mut f, &mut g, &mut fpr, &mut gpr, pencoul, shiftcoul, dpencoul, sinphi, cosphi, dphi, jdopha, jdoder, ishift, ifail, &mut iexp);
+        coulfg(c, known, rho, eta, lll, llmax, &mut f, &mut g, &mut fpr, &mut gpr, pencoul, shiftcoul, dpencoul, sinphi, cosphi, dphi, jdopha, jdoder, ishift, ifail, &mut iexp);
         if *ifail != 0 {
             if ishift > 0 && jdoder > 0 {
                 let rho2 = 1.01e0 * rho;
                 let eta2 = eta * rho / rho2;
-                coulfg(c, rho2, eta2, lll, llmax, &mut f, &mut g, &mut fpr, &mut gpr, &mut p, &mut s, &mut dp, &mut sp, &mut cp, &mut dphix, jdopha, jdoder, ishift, ifail, &mut iexp);
+                coulfg(c, known, rho2, eta2, lll, llmax, &mut f, &mut g, &mut fpr, &mut gpr, &mut p, &mut s, &mut dp, &mut sp, &mut cp, &mut dphix, jdopha, jdoder, ishift, ifail, &mut iexp);
                 if *ifail > 0 {
                     let msg = format!(
                         " Ifail,Rho,Eta,L,F,G={}{}{}{}{}{}",
@@ -2957,8 +3338,9 @@ pub fn pspcou(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn coulfg(
+fn coulfg(
     c: &mut Ctx,
+    known: &mut Coulomb,
     xx: f64,
     eta1: f64,
     lll: i32,
@@ -3121,7 +3503,8 @@ pub fn coulfg(
         f = fpl / fcl;
     }
     if xlturn {
-        jwkb(x, eta, xlm.max(zero), &mut fjwkb, &mut gjwkb, iexp);
+        // (xlm is 0)
+        ([fjwkb, gjwkb], *iexp) = known.jwkb(x, eta);
     }
     let w;
     let gam;
@@ -3133,53 +3516,60 @@ pub fn coulfg(
         q = 1.0;
     } else {
         xlturn = false;
-        let ta = 2.0 * abort;
-        pk = 0.0;
-        let wi = eta + eta;
-        p = 0.0;
-        let mut qv = 1.0 - eta * xi;
-        let mut ar = -e2mm1;
-        let mut ai = eta;
-        let br = 2.0 * (x - eta);
-        let mut bi = 2.0;
-        let mut dr = br / (br * br + bi * bi);
-        let mut di = -bi / (br * br + bi * bi);
-        let mut dp = -xi * (ar * di + ai * dr);
-        let mut dq = xi * (ar * dr - ai * di);
-        loop {
-            p = p + dp;
-            qv = qv + dq;
-            pk = pk + 2.0;
-            ar = ar + pk;
-            ai = ai + wi;
-            bi = bi + 2.0;
-            let dd = ar * dr - ai * di + br;
-            di = ai * dr + ar * di + bi;
-            let cc = 1.0 / (dd * dd + di * di);
-            dr = cc * dd;
-            di = -cc * di;
-            let a = br * dr - bi * di - 1.0;
-            let b = bi * dr + br * di;
-            let cc2 = dp * a - dq * b;
-            dq = dp * b + dq * a;
-            dp = cc2;
-            if pk > ta {
-                *ifail = 2;
-                c.io.se(&format!(
-                    " CF2 HAS FAILED TO CONVERGE AFTER {}ITERATIONS\n P,Q,Dp,Dq,Accur =  {}{}{}{}{}\n\n",
-                    ffmt::f(abort, 7, 0),
-                    ffmt::e1p(p, 17, 7),
-                    ffmt::e1p(qv, 17, 7),
-                    ffmt::e1p(dp, 17, 7),
-                    ffmt::e1p(dq, 17, 7),
-                    ffmt::e1p(acc, 12, 3)
-                ));
-                return;
+        let key = [x.to_bits(), eta.to_bits()];
+        let mut qv;
+        if let Some(v) = known.cf2.get(key) {
+            [p, qv] = v;
+        } else {
+            let ta = 2.0 * abort;
+            pk = 0.0;
+            let wi = eta + eta;
+            p = 0.0;
+            qv = 1.0 - eta * xi;
+            let mut ar = -e2mm1;
+            let mut ai = eta;
+            let br = 2.0 * (x - eta);
+            let mut bi = 2.0;
+            let mut dr = br / (br * br + bi * bi);
+            let mut di = -bi / (br * br + bi * bi);
+            let mut dp = -xi * (ar * di + ai * dr);
+            let mut dq = xi * (ar * dr - ai * di);
+            loop {
+                p = p + dp;
+                qv = qv + dq;
+                pk = pk + 2.0;
+                ar = ar + pk;
+                ai = ai + wi;
+                bi = bi + 2.0;
+                let dd = ar * dr - ai * di + br;
+                di = ai * dr + ar * di + bi;
+                let cc = 1.0 / (dd * dd + di * di);
+                dr = cc * dd;
+                di = -cc * di;
+                let a = br * dr - bi * di - 1.0;
+                let b = bi * dr + br * di;
+                let cc2 = dp * a - dq * b;
+                dq = dp * b + dq * a;
+                dp = cc2;
+                if pk > ta {
+                    *ifail = 2;
+                    c.io.se(&format!(
+                        " CF2 HAS FAILED TO CONVERGE AFTER {}ITERATIONS\n P,Q,Dp,Dq,Accur =  {}{}{}{}{}\n\n",
+                        ffmt::f(abort, 7, 0),
+                        ffmt::e1p(p, 17, 7),
+                        ffmt::e1p(qv, 17, 7),
+                        ffmt::e1p(dp, 17, 7),
+                        ffmt::e1p(dq, 17, 7),
+                        ffmt::e1p(acc, 12, 3)
+                    ));
+                    return;
+                }
+                if dp.abs() + dq.abs() >= (p.abs() + qv.abs()) * acc {
+                    continue;
+                }
+                break;
             }
-            if dp.abs() + dq.abs() >= (p.abs() + qv.abs()) * acc {
-                continue;
-            }
-            break;
+            known.cf2.add(key, [p, qv]);
         }
         paccq = half * acc;
         if qv.abs() < one {
@@ -3300,8 +3690,9 @@ pub fn jwkb(xx: f64, eta1: f64, xl: f64, fjwkb: &mut f64, gjwkb: &mut f64, iexp:
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn coulx(
+fn coulx(
     c: &mut Ctx,
+    known: &mut Coulomb,
     eeta: f64,
     rrho: f64,
     lll: i32,
@@ -3328,20 +3719,26 @@ pub fn coulx(
     if eta > 10.0 * rho && eta > five {
         bigeta(c, eta, rho, lll, llmax, f, fpr, g, gpr, p, s, dp, sinphi, cosphi, dphi, jdopha, jdoder, ishift);
     } else {
-        let mut rhoi = 0.0;
-        let mut u = 0.0;
-        let mut upr = 0.0;
-        if eta >= five {
-            asymp1(eta, &mut rhoi, &mut u, &mut upr);
-            taylor(eta, rho, &mut u, &mut upr, &mut rhoi);
-        } else {
-            let mut sigma0 = 0.0;
-            xsigll(eta, sigma, &mut sigma0, lmax);
-            asymp2(eta, rho, &mut u, &mut upr, &mut rhoi, sigma0);
-            if u.abs() <= 1.0e25 {
+        // (u and upr do not depend on l, and nothing uses sigma)
+        let key = [eta.to_bits(), rho.to_bits()];
+        let [u, upr] = known.start.get(key).unwrap_or_else(|| {
+            let mut rhoi = 0.0;
+            let mut u = 0.0;
+            let mut upr = 0.0;
+            if eta >= five {
+                asymp1(eta, &mut rhoi, &mut u, &mut upr);
                 taylor(eta, rho, &mut u, &mut upr, &mut rhoi);
+            } else {
+                let mut sigma0 = 0.0;
+                xsigll(eta, sigma, &mut sigma0, lmax);
+                asymp2(eta, rho, &mut u, &mut upr, &mut rhoi, sigma0);
+                if u.abs() <= 1.0e25 {
+                    taylor(eta, rho, &mut u, &mut upr, &mut rhoi);
+                }
             }
-        }
+            known.start.add(key, [u, upr]);
+            [u, upr]
+        });
         let g0 = u;
         let g0pr = upr;
         if g0.abs() > 1.0e25 {
@@ -4611,6 +5008,75 @@ fn xspsl(ap: &[f64], n: i32, kpvt: &[i32], b: &mut [f64]) {
             }
             ik = ik + k + k + 1;
             k += 2;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Values between -1 and 1 (always the same ones).
+    fn numbers(n: usize) -> Vec<f64> {
+        let mut s = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            (s >> 11) as f64 / (1u64 << 52) as f64 - 1.0
+        };
+        (0..n).map(|_| next()).collect()
+    }
+
+    /// The second continued fraction for two points at once has the bits that
+    /// `coulfg` calculates for one point.
+    #[test]
+    fn two_continued_fractions_are_the_same_as_one() {
+        let mut c = Ctx::new(crate::fio::Io::detached());
+        let points = [[8.1, 10.5], [6.8, 10.5], [30.0, 2.0], [1.5, 0.3], [50.0, 0.01], [12.0, 5.9]];
+        for two in points.windows(2) {
+            let both = cf2_two(F2::new(two[0][0], two[1][0]), F2::new(two[0][1], two[1][1]));
+            for (&[x, eta], v) in two.iter().zip(both) {
+                let mut known = Coulomb::default();
+                let mut a = [[0.0f64; 101]; 4];
+                let [f, g, fp, gp] = &mut a;
+                let mut r = [0.0f64; 6];
+                let [p, s, dp, sp, cp, dphi] = &mut r;
+                let (mut ifail, mut iexp) = (0, 0);
+                coulfg(&mut c, &mut known, x, eta, 1, 3, f, g, fp, gp, p, s, dp, sp, cp, dphi, 1, 1, 1, &mut ifail, &mut iexp);
+                if let Some(one) = known.cf2.get([x.to_bits(), eta.to_bits()]) {
+                    assert_eq!(v.map(|v| v.map(f64::to_bits)), Some(one.map(f64::to_bits)), "{x} {eta}");
+                }
+            }
+        }
+    }
+
+    /// The sums for the R matrix: each element, with its terms in order.
+    #[test]
+    fn sums_over_resonances_are_the_same() {
+        let (nres, next) = (37usize, 21usize);
+        let (ar, ai, beta) = (numbers(nres), numbers(nres * 2)[nres..].to_vec(), numbers(nres * next + 64));
+        let plain = |from: usize, to: usize, kl: usize| {
+            let mut r = [0.0f64; 2];
+            for n in from..to {
+                r[0] = r[0] + ar[n] * beta[n * next + kl];
+                r[1] = r[1] + ai[n] * beta[n * next + kl];
+            }
+            r.map(f64::to_bits)
+        };
+        for nkl in [1usize, 3, 6, 10, 15, 21] {
+            let sum = RSum { a: [&ar, &ai], beta: &beta[..next * (nres - 1) + nkl + 3], nkl, next };
+            let mut r: Vec<(usize, F2)> = (0..nkl).filter(|k| k % 4 != 1).map(|k| (k, F2::splat(0.0))).collect();
+            sum.add(&mut r);
+            for (kl, v) in r {
+                assert_eq!(v.get().map(f64::to_bits), plain(0, nres, kl), "{nkl} {kl}");
+            }
+        }
+        let chain = |at, end| Chain { group: 0, at, end, sum: F2::splat(0.0) };
+        let mut chains = [chain(0, 9), chain(9, 18), chain(18, 27), chain(27, 36)];
+        add_terms::<4>(&mut chains, 9, &ar, &ai, &beta, next);
+        for c in &chains {
+            assert_eq!((c.at, c.sum.get().map(f64::to_bits)), (c.end, plain(c.end - 9, c.end, 0)));
         }
     }
 }

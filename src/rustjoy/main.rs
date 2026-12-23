@@ -30,10 +30,12 @@ fn main() {
     // the pipe open does not wait for ever.
     let input = Box::new(std::io::BufReader::new(std::io::stdin()));
     // A tape is read from its file the first time a unit opens it.
-    let tapes = tape::TapeStore::with_source(Box::new(|name| std::fs::read(name).ok()));
+    let tapes = tape::TapeStore::with_files();
     let io = fio::Io::from_reader(input, tapes);
-    let opts = Options { threads: util::threads_from_env() };
-    let mut deck = DeckState::new(io, &opts);
+    let threads = util::threads_from_env();
+    let mut deck = DeckState::new(io, &Options { threads: threads.unwrap_or(1) });
+    // (0: the number of CPUs, when a module needs it)
+    deck.ctx.threads = threads.unwrap_or(0);
 
     let date = util::dater();
     let time = util::wclock();
@@ -78,6 +80,8 @@ fn main() {
             let secs = deck.ctx.timer();
             deck.ctx.io.se(&format!("{}{}s\n {}", " ".repeat(69), ffmt::f(secs, 8, 1), star77));
             finish(&mut deck.ctx.io);
+            // leave without freeing the data of the run, piece by piece
+            std::process::exit(0);
         }
         // `error` (stop 77) or a run-time error of the Fortran library
         Err(e) => {
