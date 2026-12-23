@@ -20,6 +20,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
+pub use crate::records::RecordBuf;
+use crate::records::{Block, FileRest};
+
 /// Text (formatted, a positive unit number in NJOY) or binary (unformatted,
 /// a negative unit number).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -42,134 +45,6 @@ impl Mode {
 /// tape given to a run is never changed by it.
 pub type Records = Arc<RecordBuf>;
 
-/// Records one after another in one buffer, with where each ends.
-///
-/// A tape holds millions of records of 80 bytes or so. One allocation for
-/// all of them costs 8 bytes more per record (its end); a `Vec` per record
-/// cost its 24-byte header, the allocator's own header and its rounding,
-/// about half again the bytes of the record, and an allocation for every
-/// record written or read.
-#[derive(Clone, Default, PartialEq, Eq)]
-pub struct RecordBuf {
-    data: Vec<u8>,
-    ends: Vec<usize>,
-}
-
-impl RecordBuf {
-    pub fn new() -> RecordBuf {
-        RecordBuf::default()
-    }
-
-    /// The number of records.
-    pub fn len(&self) -> usize {
-        self.ends.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.ends.is_empty()
-    }
-
-    fn start(&self, i: usize) -> usize {
-        if i == 0 {
-            0
-        } else {
-            self.ends[i - 1]
-        }
-    }
-
-    /// Record `i` (from 0).
-    pub fn get(&self, i: usize) -> Option<&[u8]> {
-        (i < self.len()).then(|| &self.data[self.start(i)..self.ends[i]])
-    }
-
-    pub fn first(&self) -> Option<&[u8]> {
-        self.get(0)
-    }
-
-    /// The records in order.
-    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &[u8]> + ExactSizeIterator + Clone + '_ {
-        (0..self.len()).map(move |i| &self.data[self.start(i)..self.ends[i]])
-    }
-
-    /// Add a record at the end.
-    pub fn push(&mut self, record: &[u8]) {
-        self.make_room(record.len());
-        self.data.extend_from_slice(record);
-        self.ends.push(self.data.len());
-    }
-
-    /// Add a record of reals at the end.
-    pub fn push_reals(&mut self, v: &[f64]) {
-        self.make_room(8 * v.len());
-        self.data.extend(v.iter().flat_map(|x| x.to_le_bytes()));
-        self.ends.push(self.data.len());
-    }
-
-    fn make_room(&mut self, len: usize) {
-        let need = self.data.len() + len;
-        if need > self.data.capacity() {
-            // grow by a quarter, not double: a tape is written once, and
-            // doubling would leave up to its size again unused
-            let more = (self.data.capacity() / 4).max(len).max(4096);
-            self.data.reserve_exact(more);
-        }
-    }
-
-    /// Keep the first `n` records.
-    pub fn truncate(&mut self, n: usize) {
-        if n < self.len() {
-            self.data.truncate(self.start(n));
-            self.ends.truncate(n);
-        }
-    }
-
-    /// Give back the memory that the records do not use.
-    pub fn shrink_to_fit(&mut self) {
-        self.data.shrink_to_fit();
-        self.ends.shrink_to_fit();
-    }
-
-    /// The records, each as its own `Vec`.
-    pub fn to_vec(&self) -> Vec<Vec<u8>> {
-        self.iter().map(<[u8]>::to_vec).collect()
-    }
-}
-
-impl std::ops::Index<usize> for RecordBuf {
-    type Output = [u8];
-    fn index(&self, i: usize) -> &[u8] {
-        match self.get(i) {
-            Some(r) => r,
-            None => panic!("record {} of {}", i, self.len()),
-        }
-    }
-}
-
-impl<R: AsRef<[u8]>> FromIterator<R> for RecordBuf {
-    fn from_iter<I: IntoIterator<Item = R>>(records: I) -> RecordBuf {
-        let records = records.into_iter();
-        let mut b = RecordBuf::new();
-        b.ends.reserve(records.size_hint().0);
-        for r in records {
-            b.push(r.as_ref());
-        }
-        b.shrink_to_fit();
-        b
-    }
-}
-
-impl From<Vec<Vec<u8>>> for RecordBuf {
-    fn from(records: Vec<Vec<u8>>) -> RecordBuf {
-        records.iter().collect()
-    }
-}
-
-impl std::fmt::Debug for RecordBuf {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_list().entries(self.iter()).finish()
-    }
-}
-
 /// One tape: its mode and its records.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tape {
@@ -180,7 +55,7 @@ pub struct Tape {
 impl Tape {
     /// An empty tape.
     pub fn new(mode: Mode) -> Tape {
-        Tape { mode, records: Arc::new(RecordBuf::new()) }
+        Tape { mode, records: Arc::new(RecordBuf::for_mode(mode)) }
     }
 
     pub fn from_records(mode: Mode, records: impl Into<RecordBuf>) -> Tape {
@@ -190,82 +65,35 @@ impl Tape {
     /// The records of a file's bytes, read in the given mode, as gfortran
     /// reads them.
     pub fn from_bytes(mode: Mode, bytes: &[u8]) -> Tape {
-        let mut recs = RecordBuf::new();
-        // a text record is a line of the file less its newline, a binary
-        // record the file less its length markers: their bytes are at most
-        // the file's
-        recs.data.reserve_exact(bytes.len());
-        match mode {
-            Mode::Text => {
-                let mut start = 0;
-                for (i, b) in bytes.iter().enumerate() {
-                    if *b == b'\n' {
-                        // libgfortran treats CR-LF as a record terminator
-                        let end = if i > start && bytes[i - 1] == b'\r' { i - 1 } else { i };
-                        recs.push(&bytes[start..end]);
-                        start = i + 1;
-                    }
-                }
-                if start < bytes.len() {
-                    recs.push(&bytes[start..]);
-                }
-            }
-            Mode::Binary => {
-                let mut off = 0;
-                while off + 4 <= bytes.len() {
-                    let n = i32::from_le_bytes(bytes[off..off + 4].try_into().unwrap());
-                    let n = n.unsigned_abs() as usize;
-                    // a record that goes past the end of the bytes (a
-                    // damaged or short file) is left out, with all that
-                    // follows it: a read there finds the end of the file
-                    if n > bytes.len() - off - 4 {
-                        break;
-                    }
-                    recs.push(&bytes[off + 4..off + 4 + n]);
-                    off += 8 + n;
-                }
-            }
-        }
-        recs.shrink_to_fit();
-        Tape::from_records(mode, recs)
+        Tape::from_vec(mode, bytes.to_vec())
+    }
+
+    /// [`Tape::from_bytes`] of bytes that the caller does not need any more:
+    /// the records stay in the same memory.
+    pub fn from_vec(mode: Mode, bytes: Vec<u8>) -> Tape {
+        Tape::from_records(mode, RecordBuf::from_file_bytes(mode, Block::from(bytes)))
     }
 
     /// The bytes of the file that gfortran would write for this tape.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let per_record = if self.mode == Mode::Text { 1 } else { 8 };
-        let mut out = Vec::with_capacity(self.records.data.len() + per_record * self.records.len());
-        self.write_to(&mut out).expect("writing to a Vec does not fail");
+        let mut out = Vec::with_capacity(self.records.file_size(self.mode));
+        self.records.write_to(self.mode, &mut out).expect("writing to a Vec does not fail");
         out
     }
 
-    /// Write the bytes of [`Tape::to_bytes`] to `w`, a record at a time.
-    fn write_to(&self, w: &mut impl std::io::Write) -> std::io::Result<()> {
-        for r in self.records.iter() {
-            match self.mode {
-                Mode::Text => {
-                    w.write_all(r)?;
-                    w.write_all(b"\n")?;
-                }
-                Mode::Binary => {
-                    let n = (r.len() as i32).to_le_bytes();
-                    w.write_all(&n)?;
-                    w.write_all(r)?;
-                    w.write_all(&n)?;
-                }
+    pub fn from_file(path: impl AsRef<Path>, mode: Mode) -> std::io::Result<Tape> {
+        let (mut records, mut rest) = FileRest::open(path.as_ref(), mode, false)?;
+        while let Some(f) = &mut rest {
+            if !f.read_part(&mut records)? {
+                rest = None;
             }
         }
-        Ok(())
-    }
-
-    pub fn from_file(path: impl AsRef<Path>, mode: Mode) -> std::io::Result<Tape> {
-        Ok(Tape::from_bytes(mode, &std::fs::read(path)?))
+        Ok(Tape::from_records(mode, records))
     }
 
     /// Write the tape's file, without making a copy of its bytes first.
     pub fn to_file(&self, path: impl AsRef<Path>) -> std::io::Result<()> {
-        let mut w = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(path)?);
-        self.write_to(&mut w)?;
-        std::io::Write::flush(&mut w)
+        self.records.write_to(self.mode, &mut std::fs::File::create(path)?)
     }
 
     /// True when the file bytes of this tape, read back in its own mode,
@@ -285,7 +113,7 @@ impl Tape {
         if mode == self.mode && same {
             Arc::clone(&self.records)
         } else {
-            Tape::from_bytes(mode, &self.to_bytes()).records
+            Tape::from_vec(mode, self.to_bytes()).records
         }
     }
 }
@@ -311,11 +139,27 @@ enum Entry {
 /// such file.
 pub type Source = Box<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>;
 
+/// The device and the number of the file at this path, through links.
+fn file_id(path: &Path) -> Option<(u64, u64)> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(path).ok().map(|m| (m.dev(), m.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        None
+    }
+}
+
 /// The tapes of one run, by file name.
 #[derive(Default)]
 pub struct TapeStore {
     entries: BTreeMap<String, Entry>,
     source: Option<Source>,
+    /// read the names that it does not hold from files
+    from_files: bool,
 }
 
 impl TapeStore {
@@ -324,9 +168,18 @@ impl TapeStore {
         TapeStore::default()
     }
 
+    /// A store that reads a name that it does not hold from the file of that
+    /// name in the current directory. Do not change such a file during the
+    /// run: on Linux a binary tape is mapped, not copied.
+    /// ([`TapeStore::write_changes_to`] takes care of the files that it
+    /// writes.)
+    pub fn with_files() -> TapeStore {
+        TapeStore { from_files: true, ..TapeStore::default() }
+    }
+
     /// A store that asks `source` for a name that it does not hold.
     pub fn with_source(source: Source) -> TapeStore {
-        TapeStore { entries: BTreeMap::new(), source: Some(source) }
+        TapeStore { source: Some(source), ..TapeStore::default() }
     }
 
     /// Give the run a tape (an input tape).
@@ -341,11 +194,21 @@ impl TapeStore {
         match self.entries.get(name) {
             Some(Entry::Tape { tape, same, .. }) => Some(tape.read_as(mode, *same)),
             Some(Entry::Removed) => None,
+            None if self.from_files => Tape::from_file(name, mode).ok().map(|t| t.records),
             None => {
                 let src = self.source.as_ref()?;
-                src(name).map(|b| Tape::from_bytes(mode, &b).records)
+                src(name).map(|b| Tape::from_vec(mode, b).records)
             }
         }
+    }
+
+    /// [`TapeStore::read`] for a unit that reads its tape from the start: the
+    /// first records, and the rest of the file if there is more to read.
+    pub(crate) fn open(&self, name: &str, mode: Mode) -> Option<(Records, Option<FileRest>)> {
+        if self.from_files && !self.entries.contains_key(name) {
+            return FileRest::open(Path::new(name), mode, true).ok().map(|(r, rest)| (Arc::new(r), rest));
+        }
+        self.read(name, mode).map(|r| (r, None))
     }
 
     /// Store the records of a unit (the unit is closed or the run ends).
@@ -396,12 +259,20 @@ impl TapeStore {
     /// Write the changes to files in `dir`: write the tapes that were
     /// written, and delete the files of the tapes that were deleted.
     pub fn write_changes_to(&self, dir: &Path) {
+        // the records of a file that is written now must not come from it
+        let ids: Vec<_> = self.changes_full().filter_map(|(name, _, _)| file_id(&dir.join(name))).collect();
+        let copies: BTreeMap<&str, Tape> = self
+            .changes_full()
+            .filter_map(|(name, t, _)| t.map(|t| (name, t)))
+            .filter(|(_, t)| t.records.mapped_files().any(|f| ids.contains(&f)))
+            .map(|(name, t)| (name, Tape::from_records(t.mode, t.records.copied())))
+            .collect();
         for (name, t, replaced) in self.changes_full() {
             let p = dir.join(name);
             if replaced {
                 let _ = std::fs::remove_file(&p);
             }
-            match t {
+            match copies.get(name).or(t) {
                 Some(t) => {
                     if let Err(e) = t.to_file(&p) {
                         eprintln!("cannot write {}: {}", p.display(), e);
@@ -418,34 +289,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn record_buf_truncate_and_growth() {
-        // records of 0 to 89 bytes, 9000 bytes in all: past the first 4096
-        let rec = |i: usize| vec![i as u8; i % 90];
-        let mut b = RecordBuf::new();
-        for i in 0..200 {
-            b.push(&rec(i));
-        }
-        assert_eq!(b.len(), 200);
-        assert!(b.iter().enumerate().all(|(i, r)| r == rec(i).as_slice()));
-        // grown by a quarter at a time, not doubled
-        assert!(b.data.capacity() <= b.data.len() + (b.data.len() / 4).max(4096));
-        b.truncate(100);
-        assert_eq!(b.len(), 100);
-        assert_eq!(b.data.len(), (0..100).map(|i| i % 90).sum::<usize>());
-        assert_eq!(&b[99], rec(99).as_slice());
-        b.push(b"next");
-        assert_eq!((b.len(), &b[100]), (101, &b"next"[..]));
-        b.truncate(0);
-        assert!(b.is_empty() && b.data.is_empty() && b.get(0).is_none());
-    }
-
-    #[test]
     fn bytes_round_trip() {
         let t = Tape::from_records(Mode::Binary, vec![vec![1, 2, 3], vec![], vec![9; 10]]);
         assert_eq!(Tape::from_bytes(Mode::Binary, &t.to_bytes()), t);
         let t = Tape::from_records(Mode::Text, vec![b"abc".to_vec(), b"".to_vec(), b" x ".to_vec()]);
         assert_eq!(t.to_bytes(), b"abc\n\n x \n");
         assert_eq!(Tape::from_bytes(Mode::Text, &t.to_bytes()), t);
+    }
+
+    #[test]
+    fn text_lines_of_all_lengths() {
+        // a plain split of the bytes gives the same records
+        let mut bytes = Vec::new();
+        for n in 0..150usize {
+            bytes.extend((0..n).map(|k| b'a' + (k % 26) as u8));
+            bytes.extend_from_slice(if n % 3 == 0 { b"\r\n" } else { b"\n" });
+        }
+        for last in [&b""[..], b"end", b"\r", b"\n", b"\r\r\n"] {
+            let b = [&bytes[..], last].concat();
+            let mut lines: Vec<&[u8]> = b.split(|&c| c == b'\n').collect();
+            let tail = lines.pop().unwrap();
+            let mut want: Vec<Vec<u8>> = lines.iter().map(|l| l.strip_suffix(b"\r").unwrap_or(l).to_vec()).collect();
+            if !tail.is_empty() {
+                want.push(tail.to_vec());
+            }
+            assert_eq!(Tape::from_bytes(Mode::Text, &b).records.to_vec(), want);
+        }
     }
 
     #[test]
@@ -484,5 +353,32 @@ mod tests {
         s.remove("tape20");
         assert!(s.read("tape20", Mode::Text).is_none());
         assert_eq!(s.changes().collect::<Vec<_>>(), vec![("tape20", None)]);
+    }
+
+    /// The files of a run can be the ones that its input tapes come from.
+    #[test]
+    #[cfg(unix)]
+    fn a_tape_is_written_over_an_input_file() {
+        let dir = std::env::temp_dir().join(format!("rustjoy-tapes-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let a = Tape::from_records(Mode::Binary, (0..3000).map(|i| vec![i as u8; 1000]).collect::<Vec<_>>());
+        let small = Tape::from_records(Mode::Binary, vec![vec![1u8; 9]]);
+        let path = |n: &str| dir.join(n).to_str().unwrap().to_string();
+        a.to_file(path("a")).unwrap();
+        std::os::unix::fs::symlink("a", path("link")).unwrap();
+        let mut store = TapeStore::with_files();
+        let (mut records, mut rest) = store.open(&path("a"), Mode::Binary).unwrap();
+        while rest.as_mut().is_some_and(|f| f.read_part(Arc::make_mut(&mut records)).unwrap()) {}
+        assert!(records == a.records);
+        // "link" shortens the file "a" while two other tapes use its records
+        store.write(&path("b"), Mode::Binary, Arc::clone(&records));
+        store.write(&path("link"), Mode::Binary, Arc::clone(&small.records));
+        store.write(&path("z"), Mode::Binary, records);
+        store.write_changes_to(Path::new(""));
+        assert!(Tape::from_file(path("a"), Mode::Binary).unwrap().records == small.records);
+        for n in ["b", "z"] {
+            assert!(Tape::from_file(path(n), Mode::Binary).unwrap().records == a.records);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

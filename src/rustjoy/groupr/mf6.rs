@@ -2,6 +2,7 @@
 //! bach, ll2lab, f6lab, gam102, f6psp).
 
 use super::*;
+use crate::simd2::{Lanes, F2};
 use crate::fmath::{cosh, ipow, powi, sinh};
 use crate::mathm::legndr;
 
@@ -81,7 +82,18 @@ pub(super) struct Saved {
     pub di_ecl: f64,
     pub di_ech: f64,
     pub di_ecn: f64,
+    pub di_sorted: bool,
+    /// getdis: awr, awr2 and the values for them
+    pub di_awr: (f64, f64),
+    pub di_kept: (i32, f64),
+    pub di_p: [F2; 22],
+    /// the first groups of the last feed function that have only zeros, if
+    /// `getdis` made it (0: not known)
+    pub di_zeros: usize,
     pub di_nqp0: i32,
+    /// work arrays of f6cm, and what bach keeps
+    pub cm_y: Vec<[f64; MXLG + 1]>,
+    pub bach: Option<Bach>,
     // getfle
     pub fl_iso: i32,
     pub fl_lidp: i32,
@@ -217,7 +229,14 @@ impl Default for Saved {
             di_ecl: 0.0,
             di_ech: 0.0,
             di_ecn: 0.0,
+            di_sorted: false,
+            di_awr: (f64::NAN, 0.0),
+            di_kept: (0, 0.0),
+            di_p: [F2::splat(0.0); 22],
+            di_zeros: 0,
             di_nqp0: 0,
+            cm_y: Vec::new(),
+            bach: None,
             fl_iso: 0,
             fl_lidp: 0,
             fl_ltt: 0,
@@ -815,10 +834,8 @@ impl Groupr {
 
         //--normal entry
         // 200
-        for j in 1..=ng {
-            for l in 1..=*nl {
-                ans[(l, j)] = 0.0;
-            }
+        for j in 0..ng.max(0) as usize {
+            ans.v[j * ans.ld..][..(*nl).max(0) as usize].fill(0.0);
         }
         *enext = emax;
         *yld = 0.0;
@@ -941,8 +958,11 @@ impl Groupr {
                     if jg < ng && ep >= self.egv(which, jg + 1) * (1.0 - small) {
                         jg += 1;
                     }
-                    if jg < ng && self.egv(which, jg + 1) < en * (1.0 - small) {
-                        en = self.egv(which, jg + 1);
+                    if jg < ng {
+                        let bound = self.egv(which, jg + 1);
+                        if bound < en * (1.0 - small) {
+                            en = bound;
+                        }
                     }
                     {
                         let clo = &dd.0[(jlo - 1) as usize..];
@@ -950,10 +970,13 @@ impl Groupr {
                         self.f6lab(c, en, &mut epnext, &mut term[1..], *nl, law, int, langn, lepn, clo, chi, ed);
                     }
                     //--trapazoidal integration over panel.
-                    for l in 1..=*nl {
-                        ans[(l, jg)] = ans[(l, jg)] + pe * (en - ep) * (term[l as usize] + terml[l as usize]) / 2.0;
-                        terml[l as usize] = term[l as usize];
+                    let n = *nl as usize;
+                    let width = pe * (en - ep);
+                    let ans = &mut ans.v[(jg - 1) as usize * ans.ld..][..n];
+                    for ((ans, &t), tl) in ans.iter_mut().zip(&term[1..=n]).zip(&terml[1..=n]) {
+                        *ans = *ans + width * (t + tl) / 2.0;
                     }
+                    terml[1..=n].copy_from_slice(&term[1..=n]);
                     ep = en;
                 }
                 self.sv.m6_terml = terml;
@@ -970,6 +993,23 @@ impl Groupr {
                         if ndlo > 0 {
                             let awr = self.awr;
                             let (elo, ehi) = (self.sv.m6_elo, self.sv.m6_ehi);
+                            // the bounds of the groups; the first is 0 and
+                            // the last emax
+                            let mut bounds: Vec<f64> = (1..=ng + 1).map(|j| self.egv(which, j) * (1.0 - small)).collect();
+                            if ng > 0 {
+                                bounds[0] = 0.0;
+                                bounds[ng as usize] = emax * (1.0 - small);
+                            }
+                            // (a line is in one group only when the bounds
+                            // are in order)
+                            let sorted = bounds.is_sorted();
+                            let groups = |e0: f64| {
+                                if !sorted {
+                                    return 1..=ng;
+                                }
+                                let j = bounds.partition_point(|b| *b <= e0) as i32;
+                                j.max(1)..=j.min(ng)
+                            };
                             for i in 1..=ndlo {
                                 let llo = jlo + 6 + nclo * (i - 1);
                                 let lhi = jhi + 6 + nchi * (i - 1);
@@ -984,16 +1024,8 @@ impl Groupr {
                                 let (mut e0, mut g0) = (0.0f64, 0.0f64);
                                 c.terp1(elo, el, ehi, eh, ed, &mut e0, 2);
                                 c.terp1(elo, dd[llo + 1], ehi, dd[lhi + 1], ed, &mut g0, 2);
-                                for j in 1..=ng {
-                                    let mut e1 = self.egv(which, j);
-                                    if j == 1 {
-                                        e1 = 0.0;
-                                    }
-                                    let mut e2 = self.egv(which, j + 1);
-                                    if j == ng {
-                                        e2 = emax;
-                                    }
-                                    if e0 >= e1 * (1.0 - small) && e0 < e2 * (1.0 - small) {
+                                for j in groups(e0) {
+                                    if e0 >= bounds[j as usize - 1] && e0 < bounds[j as usize] {
                                         ans[(1, j)] = ans[(1, j)] + pe * g0;
                                     }
                                 }
@@ -1049,9 +1081,9 @@ impl Groupr {
             c.io.so(&format!("     normalization {}{}", ffmt::e1p(ed, 12, 4), ffmt::e1p(test, 15, 6)));
         }
         test = *yld / test;
-        for l in 1..=*nl {
-            for i in 1..=*ng2 {
-                ans[(l, i)] = test * ans[(l, i)];
+        for i in 0..(*ng2).max(0) as usize {
+            for ans in &mut ans.v[i * ans.ld..][..(*nl).max(0) as usize] {
+                *ans = test * *ans;
             }
         }
     }
@@ -1221,7 +1253,6 @@ impl Groupr {
         // term is 0-based here: term[l-1] is term(l)
         let mut p = [0.0f64; MXLG + 1];
         let mut x = [0.0f64; IMAX + 2];
-        let mut y = vec![[0.0f64; MXLG + 1]; IMAX + 2];
         let mut yt = [0.0f64; MXLG + 1];
         let (mut epn, mut epm, mut w) = (0.0f64, 0.0f64, 0.0f64);
 
@@ -1376,6 +1407,9 @@ impl Groupr {
             //--using adaptive integration on lab cosine.
             let umax = 1.0f64;
             let mut un = umax;
+            // (each point of the stack is set before its use)
+            let mut y = std::mem::take(&mut self.sv.cm_y);
+            y.resize(IMAX + 2, [0.0f64; MXLG + 1]);
             x[2] = un;
             let mut s = 0.0f64;
             let mut u = 0.0f64;
@@ -1481,6 +1515,8 @@ impl Groupr {
                 }
             }
 
+            self.sv.cm_y = y;
+
             //--select next energy point
             let mut ep_nxt = e * powc(sqrt(epnn / e) - sqrt(xc), 2);
             if ep_nxt <= ep * (1.0 + small) {
@@ -1537,7 +1573,6 @@ impl Groupr {
         let small = 1.0e-10f64;
         let zero = 0.0f64;
         let cn = |i: i32| cnow[(i - 1) as usize];
-        let mut p = [0.0f64; MXLG + 1];
 
         //--initialize
         if ep == zero {
@@ -1600,6 +1635,7 @@ impl Groupr {
 
             if lang == 1 {
                 //--legendre coefficients
+                let mut p = [0.0f64; MXLG + 1];
                 legndr(w, &mut p, na);
                 t = 0.0;
                 for l in 1..=nl {
@@ -1652,7 +1688,7 @@ impl Groupr {
                     let y2 = cn(lnow + 3);
                     c.terp1(x1, y1, x2, y2, ep, &mut aa, lep);
                 } else {
-                    aa = bach(c, self.izap, iza2, self.izat, self.sv.dx_enow, ep);
+                    aa = bach(c, &mut self.sv.bach, self.izap, iza2, self.izat, self.sv.dx_enow, ep);
                 }
                 t = aa * (cosh(aa * w) + r * sinh(aa * w)) / (2.0 * sinh(aa));
                 t = t * s;
@@ -1774,7 +1810,7 @@ impl Groupr {
             let aa = if na == 2 {
                 cn(inow + 3)
             } else {
-                bach(c, self.izap, iza2, self.izat, self.sv.ds_enow, *epnext)
+                bach(c, &mut self.sv.bach, self.izap, iza2, self.izat, self.sv.ds_enow, *epnext)
             };
             t = aa * (cosh(aa * w) + r * sinh(aa * w)) / (2.0 * sinh(aa));
             t = t * s;
@@ -1989,9 +2025,6 @@ impl Groupr {
         let cl = |i: i32| clo[(i - 1) as usize];
         let ch = |i: i32| chi[(i - 1) as usize];
         let nlu = nl as usize;
-        let mut term1 = [0.0f64; MXLG + 1];
-        let mut term2 = [0.0f64; MXLG + 1];
-        let mut p = [0.0f64; MXLG + 1];
 
         //--initialization
         if ep == zero {
@@ -2124,45 +2157,84 @@ impl Groupr {
 
         //--interpolate for coefficients.
         if lang == 1 {
-            for l in 1..=nl {
+            let (eplo, ephi) = (ep * xlo / xend, ep * xhi / xend);
+            let mut done = 0;
+            if (int < 11 || int > 15) && (lep == 1 || lep == 2) && intt == 2 && ehi != elo {
+                // histogram (lep=1) or linear interpolation in the outgoing
+                // energy, for two coefficients at a time: the
+                // operations of terp1. (Its result y1 for y2=y1 and for x=x1
+                // is also the result of its general formula, but for the
+                // sign of a zero, which is lost in the sums of getmf6.)
+                let side = |on: bool, a, at: i32, nc: i32, x: f64, f: f64| {
+                    let n = if on { nl.min(nc - 1).max(0) as usize } else { 0 };
+                    let a: &[f64] = a;
+                    if n == 0 {
+                        return Side { y1: &[], y2: &[], slope: None, f };
+                    }
+                    let (y1, y2) = (&a[(at - nc - 1) as usize..], &a[(at - 1) as usize..]);
+                    let (x1, x2) = (y1[0], y2[0]);
+                    let slope = if x2 == x1 || lep == 1 { None } else { Some((x - x1, x2 - x1)) };
+                    Side { y1: &y1[1..=n], y2: &y2[1..=n], slope, f }
+                };
+                let t1 = side(llo != ilo && llo <= mlo, clo, llo, nclo, eplo, xlo);
+                let t2 = side(lhi != ihi && lhi <= mhi, chi, lhi, nchi, ephi, xhi);
+                let (de, d21) = (e - elo, ehi - elo);
+                while done + 2 <= nlu {
+                    let (y1, y2) = (t1.two(done), t2.two(done));
+                    let y = y1 + F2::splat(de) * (y2 - y1) / F2::splat(d21);
+                    let y = if xend == 1.0 { y } else { y / F2::splat(xend) };
+                    y.put(term, done);
+                    done += 2;
+                }
+                if done < nlu {
+                    let (y1, y2) = (t1.one(done), t2.one(done));
+                    let y = y1 + de * (y2 - y1) / d21;
+                    term[done] = if xend == 1.0 { y } else { y / xend };
+                    done += 1;
+                }
+            }
+            for l in done as i32 + 1..=nl {
                 let lu = l as usize;
                 if int < 11 || int > 15 {
-                    term1[lu] = 0.0;
+                    let mut term1 = 0.0f64;
                     if llo != ilo && llo <= mlo {
                         if l <= nclo - 1 {
-                            c.terp1(cl(llo - nclo), cl(llo - nclo + l), cl(llo), cl(llo + l), ep * xlo / xend, &mut term1[lu], lep);
-                            term1[lu] = term1[lu] * xlo;
+                            c.terp1(cl(llo - nclo), cl(llo - nclo + l), cl(llo), cl(llo + l), eplo, &mut term1, lep);
+                            term1 = term1 * xlo;
                         }
                     }
-                    term2[lu] = 0.0;
+                    let mut term2 = 0.0f64;
                     if lhi != ihi && lhi <= mhi {
                         if l <= nchi - 1 {
-                            c.terp1(ch(lhi - nchi), ch(lhi - nchi + l), ch(lhi), ch(lhi + l), ep * xhi / xend, &mut term2[lu], lep);
-                            term2[lu] = term2[lu] * xhi;
+                            c.terp1(ch(lhi - nchi), ch(lhi - nchi + l), ch(lhi), ch(lhi + l), ephi, &mut term2, lep);
+                            term2 = term2 * xhi;
                         }
                     }
-                    c.terp1(elo, term1[lu], ehi, term2[lu], e, &mut term[lu - 1], intt);
+                    c.terp1(elo, term1, ehi, term2, e, &mut term[lu - 1], intt);
                     term[lu - 1] = term[lu - 1] / xend;
                 } else {
-                    term1[lu] = 0.0;
+                    let mut term1 = 0.0f64;
                     if llo != ihi && llo <= mlo {
                         if l <= nclo - 1 {
                             let epp = f1 * cl(llo) + f2 * cl(llo - nclo);
-                            c.terp1(cl(llo - nclo), cl(llo - nclo + l), cl(llo), cl(llo + l), epp, &mut term1[lu], lep);
+                            c.terp1(cl(llo - nclo), cl(llo - nclo + l), cl(llo), cl(llo + l), epp, &mut term1, lep);
                         }
                     }
-                    term2[lu] = 0.0;
+                    let mut term2 = 0.0f64;
                     if lhi != ihi && lhi <= mhi {
                         if l <= nchi - 1 {
                             let epp = f1 * ch(lhi) + f2 * ch(lhi - nchi);
-                            c.terp1(ch(lhi - nchi), ch(lhi - nchi + l), ch(lhi), ch(lhi + l), epp, &mut term2[lu], lep);
+                            c.terp1(ch(lhi - nchi), ch(lhi - nchi + l), ch(lhi), ch(lhi + l), epp, &mut term2, lep);
                         }
                     }
-                    c.terp1(elo, term1[lu], ehi, term2[lu], e, &mut term[lu - 1], intt);
+                    c.terp1(elo, term1, ehi, term2, e, &mut term[lu - 1], intt);
                 }
             }
         } else {
             //--compute coefficients from tabulated distribution.
+            let mut term1 = [0.0f64; MXLG + 1];
+            let mut term2 = [0.0f64; MXLG + 1];
+            let mut p = [0.0f64; MXLG + 1];
             if lang < 11 || lang > 15 {
                 c.error("f6lab", "illegal lang.", " ");
             }
@@ -2369,8 +2441,56 @@ impl Groupr {
     }
 }
 
+/// f6lab: the coefficients at two outgoing energies, for one incident energy.
+struct Side<'a> {
+    y1: &'a [f64],
+    y2: &'a [f64],
+    /// x-x1 and x2-x1; None: the result is y1
+    slope: Option<(f64, f64)>,
+    f: f64,
+}
+
+impl Side<'_> {
+    #[inline(always)]
+    fn one(&self, l: usize) -> f64 {
+        if l >= self.y1.len() {
+            return 0.0;
+        }
+        let (y1, y2) = (self.y1[l], self.y2[l]);
+        let y = match self.slope {
+            Some((dx, d21)) => y1 + dx * (y2 - y1) / d21,
+            None => y1,
+        };
+        y * self.f
+    }
+    #[inline(always)]
+    fn two(&self, l: usize) -> F2 {
+        if l + 2 > self.y1.len() {
+            return F2::new(self.one(l), 0.0);
+        }
+        let (y1, y2) = (F2::at(self.y1, l), F2::at(self.y2, l));
+        let y = match self.slope {
+            Some((dx, d21)) => y1 + F2::splat(dx) * (y2 - y1) / F2::splat(d21),
+            None => y1,
+        };
+        y * F2::splat(self.f)
+    }
+}
+
+/// What `bach` calculates from the particles only.
+#[derive(Clone, Copy)]
+pub(super) struct Bach {
+    iza: [i32; 3],
+    iza1: i32,
+    aa: f64,
+    ac: f64,
+    ab: f64,
+    sa: f64,
+    sb: f64,
+}
+
 /// Compute the Kalbach a parameter.
-pub(super) fn bach(c: &mut Ctx, iza1i: i32, iza2: i32, izat: i32, e: f64, ep: f64) -> f64 {
+pub(super) fn bach(c: &mut Ctx, known: &mut Option<Bach>, iza1i: i32, iza2: i32, izat: i32, e: f64, ep: f64) -> f64 {
     let third = 0.333333333e0f64;
     let twoth = 0.666666667e0f64;
     let fourth = 1.33333333e0f64;
@@ -2395,91 +2515,100 @@ pub(super) fn bach(c: &mut Ctx, iza1i: i32, iza2: i32, izat: i32, e: f64, ep: f6
     let zero = 0.0f64;
     let emc2 = tomev * AMASSN * AMU * CLIGHT * CLIGHT / EV;
 
-    let mut iza1 = iza1i;
-    if iza1i == 0 {
-        iza1 = 1;
-    }
-    let mut iza = izat;
-    let map: [(i32, i32); 23] = [
-        (6000, 6012),
-        (12000, 12024),
-        (14000, 14028),
-        (16000, 16032),
-        (17000, 17035),
-        (19000, 19039),
-        (20000, 20040),
-        (22000, 22048),
-        (23000, 23051),
-        (24000, 24052),
-        (26000, 26056),
-        (28000, 28058),
-        (29000, 29063),
-        (31000, 31069),
-        (40000, 40090),
-        (42000, 42096),
-        (48000, 48112),
-        (49000, 49115),
-        (50000, 50120),
-        (63000, 63151),
-        (72000, 72178),
-        (74000, 74184),
-        (82000, 82208),
-    ];
-    for (a, b) in map.iter() {
-        if iza == *a {
-            iza = *b;
+    // The separation energies do not depend on the energies of the
+    // particles, so they are calculated once for the same particles.
+    let same = known.filter(|k| k.iza == [iza1i, iza2, izat]);
+    let Bach { iza1, aa, ac, ab, sa, sb, .. } = match same {
+        Some(k) => k,
+        None => {
+            let mut iza1 = iza1i;
+            if iza1i == 0 {
+                iza1 = 1;
+            }
+            let mut iza = izat;
+            let map: [(i32, i32); 23] = [
+                (6000, 6012),
+                (12000, 12024),
+                (14000, 14028),
+                (16000, 16032),
+                (17000, 17035),
+                (19000, 19039),
+                (20000, 20040),
+                (22000, 22048),
+                (23000, 23051),
+                (24000, 24052),
+                (26000, 26056),
+                (28000, 28058),
+                (29000, 29063),
+                (31000, 31069),
+                (40000, 40090),
+                (42000, 42096),
+                (48000, 48112),
+                (49000, 49115),
+                (50000, 50120),
+                (63000, 63151),
+                (72000, 72178),
+                (74000, 74184),
+                (82000, 82208),
+            ];
+            for (a, b) in map.iter() {
+                if iza == *a {
+                    iza = *b;
+                }
+            }
+            let aa = (iza % 1000) as f64;
+            if aa == zero {
+                let s = format!("dominant isotope not known for {}", ffmt::i(iza, 8));
+                c.error("bach", &s, " ");
+            }
+            let za = (iza / 1000) as f64;
+            let ac = aa + (iza1 % 1000) as f64;
+            let zc = za + (iza1 / 1000) as f64;
+            let ab = ac - (iza2 % 1000) as f64;
+            let zb = zc - (iza2 / 1000) as f64;
+            let na = nint(aa - za);
+            let nb = nint(ab - zb) as f64;
+            let nc = nint(ac - zc) as f64;
+            let naf = na as f64;
+            let mut sa = c1 * (ac - aa)
+                + c2 * (powc(nc - zc, 2) / ac - powc(naf - za, 2) / aa)
+                + c3 * (pow(ac, twoth) - pow(aa, twoth))
+                + c4 * (powc(nc - zc, 2) / pow(ac, fourth) - powc(naf - za, 2) / pow(aa, fourth))
+                + c5 * (powc(zc, 2) / pow(ac, third) - powc(za, 2) / pow(aa, third))
+                + c6 * (powc(zc, 2) / ac - powc(za, 2) / aa);
+            if iza1 == 1002 {
+                sa = sa - s2;
+            }
+            if iza1 == 1003 {
+                sa = sa - s3;
+            }
+            if iza1 == 2003 {
+                sa = sa - s4;
+            }
+            if iza1 == 2004 {
+                sa = sa - s5;
+            }
+            let mut sb = c1 * (ac - ab)
+                + c2 * (powc(nc - zc, 2) / ac - powc(nb - zb, 2) / ab)
+                + c3 * (pow(ac, twoth) - pow(ab, twoth))
+                + c4 * (powc(nc - zc, 2) / pow(ac, fourth) - powc(nb - zb, 2) / pow(ab, fourth))
+                + c5 * (powc(zc, 2) / pow(ac, third) - powc(zb, 2) / pow(ab, third))
+                + c6 * (powc(zc, 2) / ac - powc(zb, 2) / ab);
+            if iza2 == 1002 {
+                sb = sb - s2;
+            }
+            if iza2 == 1003 {
+                sb = sb - s3;
+            }
+            if iza2 == 2003 {
+                sb = sb - s4;
+            }
+            if iza2 == 2004 {
+                sb = sb - s5;
+            }
+            *known.insert(Bach { iza: [iza1i, iza2, izat], iza1, aa, ac, ab, sa, sb })
         }
-    }
-    let aa = (iza % 1000) as f64;
-    if aa == zero {
-        let s = format!("dominant isotope not known for {}", ffmt::i(iza, 8));
-        c.error("bach", &s, " ");
-    }
-    let za = (iza / 1000) as f64;
-    let ac = aa + (iza1 % 1000) as f64;
-    let zc = za + (iza1 / 1000) as f64;
-    let ab = ac - (iza2 % 1000) as f64;
-    let zb = zc - (iza2 / 1000) as f64;
-    let na = nint(aa - za);
-    let nb = nint(ab - zb) as f64;
-    let nc = nint(ac - zc) as f64;
-    let naf = na as f64;
-    let mut sa = c1 * (ac - aa)
-        + c2 * (powc(nc - zc, 2) / ac - powc(naf - za, 2) / aa)
-        + c3 * (pow(ac, twoth) - pow(aa, twoth))
-        + c4 * (powc(nc - zc, 2) / pow(ac, fourth) - powc(naf - za, 2) / pow(aa, fourth))
-        + c5 * (powc(zc, 2) / pow(ac, third) - powc(za, 2) / pow(aa, third))
-        + c6 * (powc(zc, 2) / ac - powc(za, 2) / aa);
-    if iza1 == 1002 {
-        sa = sa - s2;
-    }
-    if iza1 == 1003 {
-        sa = sa - s3;
-    }
-    if iza1 == 2003 {
-        sa = sa - s4;
-    }
-    if iza1 == 2004 {
-        sa = sa - s5;
-    }
-    let mut sb = c1 * (ac - ab)
-        + c2 * (powc(nc - zc, 2) / ac - powc(nb - zb, 2) / ab)
-        + c3 * (pow(ac, twoth) - pow(ab, twoth))
-        + c4 * (powc(nc - zc, 2) / pow(ac, fourth) - powc(nb - zb, 2) / pow(ab, fourth))
-        + c5 * (powc(zc, 2) / pow(ac, third) - powc(zb, 2) / pow(ab, third))
-        + c6 * (powc(zc, 2) / ac - powc(zb, 2) / ab);
-    if iza2 == 1002 {
-        sb = sb - s2;
-    }
-    if iza2 == 1003 {
-        sb = sb - s3;
-    }
-    if iza2 == 2003 {
-        sb = sb - s4;
-    }
-    if iza2 == 2004 {
-        sb = sb - s5;
-    }
+    };
     let ecm = aa * e / ac;
     let ea = ecm * tomev + sa;
     let eb = tomev * ep * ac / ab + sb;

@@ -130,6 +130,25 @@ impl F2 {
         F2([self.0[0].sqrt(), self.0[1].sqrt()])
     }
 
+    /// Each lane of `self` where `keep` is true, else +0.
+    #[inline(always)]
+    pub fn only(self, keep: &[bool; 2]) -> F2 {
+        let bits = keep.map(|k| f64::from_bits((k as u64).wrapping_neg()));
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY: as in `lanes!`.
+        unsafe {
+            F2(_mm_and_pd(self.0, _mm_loadu_pd(bits.as_ptr())))
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            let v = self.get();
+            F2::new(
+                f64::from_bits(v[0].to_bits() & bits[0].to_bits()),
+                f64::from_bits(v[1].to_bits() & bits[1].to_bits()),
+            )
+        }
+    }
+
     /// (lane 0 of `self`, lane 0 of `o`)
     #[inline(always)]
     pub fn lo(self, o: F2) -> F2 {
@@ -168,12 +187,16 @@ impl F2 {
 }
 
 /// `N` lanes of `f64`, for a loop that is written once for `F2` and `F4`.
-pub trait Lanes: Copy + Add<Output = Self> + Sub<Output = Self> + Mul<Output = Self> {
+pub trait Lanes:
+    Copy + Add<Output = Self> + Sub<Output = Self> + Mul<Output = Self> + Div<Output = Self>
+{
     const N: usize;
     /// `x` in all the lanes.
     fn all(x: f64) -> Self;
     /// `v[k..k + N]`.
     fn up(v: &[f64], k: usize) -> Self;
+    /// Set `v[k..k + N]`.
+    fn put(self, v: &mut [f64], k: usize);
     /// `v[k]`, `v[k - 1]`, ... (N values).
     fn down(v: &[f64], k: usize) -> Self;
     /// The last lane.
@@ -196,6 +219,10 @@ impl Lanes for F2 {
     #[inline(always)]
     fn up(v: &[f64], k: usize) -> F2 {
         F2::at(v, k)
+    }
+    #[inline(always)]
+    fn put(self, v: &mut [f64], k: usize) {
+        v[k..k + 2].copy_from_slice(&self.get());
     }
     #[inline(always)]
     fn down(v: &[f64], k: usize) -> F2 {
@@ -254,9 +281,11 @@ op4!(Add, add, _mm256_add_pd);
 op4!(Sub, sub, _mm256_sub_pd);
 #[cfg(target_arch = "x86_64")]
 op4!(Mul, mul, _mm256_mul_pd);
+#[cfg(target_arch = "x86_64")]
+op4!(Div, div, _mm256_div_pd);
 
 // SAFETY of the blocks below: an F4 is used only where the processor has
-// AVX2, and the loads read 4 values of a slice that has them.
+// AVX2, and the loads and stores use 4 values of a slice that has them.
 #[cfg(target_arch = "x86_64")]
 impl Lanes for F4 {
     const N: usize = 4;
@@ -267,6 +296,10 @@ impl Lanes for F4 {
     #[inline(always)]
     fn up(v: &[f64], k: usize) -> F4 {
         unsafe { F4(_mm256_loadu_pd(v[k..k + 4].as_ptr())) }
+    }
+    #[inline(always)]
+    fn put(self, v: &mut [f64], k: usize) {
+        unsafe { _mm256_storeu_pd(v[k..k + 4].as_mut_ptr(), self.0) }
     }
     #[inline(always)]
     fn down(v: &[f64], k: usize) -> F4 {

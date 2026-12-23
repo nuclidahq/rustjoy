@@ -84,7 +84,8 @@ fn exp_init() -> unsafe extern "C" fn(f64) -> f64 {
         let g: unsafe extern "C" fn(f64) -> f64 = unsafe { std::mem::transmute(p) };
         let mut ok = true;
         let mut t = 0x9e37_79b9_7f4a_7c15u64;
-        for i in 0..20_000u32 {
+        // (few values: a short run must not wait for this)
+        for i in 0..2_000u32 {
             t ^= t << 13;
             t ^= t >> 7;
             t ^= t << 17;

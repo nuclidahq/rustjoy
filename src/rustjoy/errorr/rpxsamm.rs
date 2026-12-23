@@ -288,6 +288,8 @@ impl Errorr {
             ((n1 - 1) + nmt * ((i1 - 1) + ngn * (n3 - 1))) as usize
         };
         let mut sens = vec![0.0f64; (nmt * ngn * nresp).max(0) as usize];
+        // sens of one group, in the order in which it is used
+        let mut group = RM::new(nresp.max(0) as usize, nmt.max(0) as usize);
         let mut sigp = RV::new(nnn);
         let mut sigpn = RV::new(nnn);
         let mut sigpl = RV::new(nnn);
@@ -346,20 +348,28 @@ impl Errorr {
                     }
                 }
                 ee = enext;
+                // the values at ee are the ones of the last middle point
+                let mut known = false;
                 'l110: loop {
-                    self.samm.cssammy(c, ee, &mut sigp, &mut siga, &mut sigx, &mmtres, nmtres, ncoef, nresp, ier, &b);
-                    if ee > enode[nodes] {
-                        for n1 in 1..=nmtres + 2 {
-                            sigp[n1] = 0.0;
-                        }
-                        for n1 in 1..=nmtres {
-                            for n2 in 1..=nresp {
-                                sigx[(n2, n1)] = 0.0;
+                    if known {
+                        std::mem::swap(&mut sigp, &mut sigpn);
+                        std::mem::swap(&mut sigx, &mut sigxn);
+                    } else {
+                        self.samm.cssammy(c, ee, &mut sigp, &mut siga, &mut sigx, &mmtres, nmtres, ncoef, nresp, ier, &b);
+                        if ee > enode[nodes] {
+                            for n1 in 1..=nmtres + 2 {
+                                sigp[n1] = 0.0;
+                            }
+                            for n1 in 1..=nmtres {
+                                for n2 in 1..=nresp {
+                                    sigx[(n2, n1)] = 0.0;
+                                }
                             }
                         }
                     }
                     self.egtwtf(c, ee, &mut enext, &mut idis, &mut wt);
                     e = (ee + eel) / 2.0;
+                    let listing = c.io.out.len();
                     self.samm.cssammy(c, e, &mut sigpn, &mut sigan, &mut sigxn, &mmtres, nmtres, ncoef, nresp, ier, &b);
                     if e > enode[nodes] {
                         for n1 in 1..=nmtres + 2 {
@@ -378,6 +388,8 @@ impl Errorr {
                             }
                             if (sigpn[n1] - (sigp[n1] + sigpl[n1]) / 2.0).abs() > eps * sigpn[n1] + epm {
                                 ee = e;
+                                // (a message comes each time)
+                                known = c.io.out.len() == listing;
                                 continue 'l110;
                             }
                         }
@@ -427,10 +439,11 @@ impl Errorr {
                             }
                         }
                         if k2 != 0 {
-                            let ak = self.akxy_k(n2, n1, k);
-                            for n3 in 1..=nresp {
-                                let s = sidx(n1, i1, n3);
-                                sens[s] = sens[s] + ak * (ee - eel) * (sigx[(n3, k2)] * wt + sigxl[(n3, k2)] * wtl) / 2.0;
+                            let de = self.akxy_k(n2, n1, k) * (ee - eel);
+                            let col = |s: &RM| (k2 - 1) as usize * s.n1..(k2 - 1) as usize * s.n1 + nresp.max(0) as usize;
+                            let x = sigx.v[col(&sigx)].iter().zip(&sigxl.v[col(&sigxl)]);
+                            for (s, (x, xl)) in group.col_mut(n1).iter_mut().zip(x) {
+                                *s = *s + de * (x * wt + xl * wtl) / 2.0;
                             }
                         }
                     }
@@ -464,31 +477,65 @@ impl Errorr {
                 if sigs[(i1, n1)] != zero {
                     rat = cflx[i1] * csig[(i1, n1)] / sigs[(i1, n1)];
                 }
-                for n3 in 1..=nresp {
-                    let s = sidx(n1, i1, n3);
-                    sens[s] = sens[s] * rat * frac;
+                for (n3, s) in (1..).zip(group.col_mut(n1)) {
+                    sens[sidx(n1, i1, n3)] = *s * rat * frac;
+                    *s = 0.0;
                 }
             }
         }
 
         //--fold sensitivities with covariances to get cross reaction values
+        //  For each element of crr, the Fortran adds the terms with i in the
+        //  outer loop and j in the inner loop. Here the loops over ig2 and n2
+        //  are inside them, which does not change the order for an element.
         self.crr = vec![0.0f64; (ngn * ngn * nmt * nmt).max(0) as usize];
-        for ig in 1..=ngn {
-            for ig2 in 1..=ngn {
-                for i in 1..=nresp {
-                    for j in 1..=nresp {
-                        let tmp = cov[(i, j)];
-                        if tmp != zero {
-                            for n1 in 1..=nmt {
-                                for n2 in 1..=nmt {
-                                    let r = self.crr_off(ig, ig2, n1, n2);
-                                    self.crr[r] = self.crr[r] + tmp * sens[sidx(n1, ig, i)] * sens[sidx(n2, ig2, j)];
-                                }
-                            }
-                        }
+        if ngn < 1 || nmt < 1 || nresp < 1 {
+            return;
+        }
+        let nonzero: Vec<(usize, usize, f64)> = (0..nresp * nresp)
+            .map(|k| (k / nresp, k % nresp))
+            .map(|(i, j)| (i as usize, j as usize, cov[(i + 1, j + 1)]))
+            .filter(|x| x.2 != zero)
+            .collect();
+        // sens(n2,ig2) for each j is one run of memory
+        let run = (nmt * ngn) as usize;
+        let nmt = nmt as usize;
+        // a term with a zero adds a zero, which changes nothing (the sums
+        // start at +0, so they are never -0), if the other value is finite
+        let finite = sens.iter().chain(cov.v.iter()).all(|x| x.is_finite());
+        // rows(n2,ig2,n1) of crr for one ig
+        let fold = |ig: usize, rows: &mut [f64]| {
+            for &(i, j, tmp) in &nonzero {
+                let (si, sj) = (&sens[i * run + ig * nmt..][..nmt], &sens[j * run..][..run]);
+                for (rows, &s) in rows.chunks_exact_mut(run).zip(si) {
+                    if s == zero && finite {
+                        continue;
+                    }
+                    let t = tmp * s;
+                    for (r, s) in rows.iter_mut().zip(sj) {
+                        *r = *r + t * s;
                     }
                 }
             }
+        };
+        let mut all = vec![0.0f64; ngn as usize * nmt * run];
+        let work = nonzero.len() * all.len();
+        let threads = if work < 1_000_000 { 1 } else { c.threads().min(ngn as usize) };
+        let next = std::sync::Mutex::new(all.chunks_exact_mut(nmt * run).enumerate());
+        let some = || loop {
+            let Some((ig, rows)) = next.lock().unwrap().next() else { break };
+            fold(ig, rows);
+        };
+        std::thread::scope(|scope| {
+            for _ in 1..threads {
+                scope.spawn(some);
+            }
+            some();
+        });
+        for (k, x) in all.into_iter().enumerate() {
+            let (n2, ig2, n1, ig) = (k % nmt, k % run / nmt, k / run % nmt, k / run / nmt);
+            let r = self.crr_off(ig as i32 + 1, ig2 as i32 + 1, n1 as i32 + 1, n2 as i32 + 1);
+            self.crr[r] = x;
         }
     }
 

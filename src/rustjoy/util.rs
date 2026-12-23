@@ -120,15 +120,16 @@ const POW_OFF: i32 = 400;
 
 struct Tabs {
     /// 10^k, correctly rounded, for k = -P10_OFF..=P10_OFF
-    p10: Vec<f64>,
+    p10: &'static [f64; 2 * P10_OFF as usize + 1],
     /// powi(10, n) (the Fortran `ten**n`), for n = -POW_OFF..=POW_OFF
     pw: Vec<f64>,
 }
 
 fn tables() -> &'static Tabs {
+    static P10: [f64; 2 * P10_OFF as usize + 1] = include!("pow10.in");
     static T: std::sync::OnceLock<Tabs> = std::sync::OnceLock::new();
     T.get_or_init(|| Tabs {
-        p10: (-P10_OFF..=P10_OFF).map(|k| format!("1e{}", k).parse::<f64>().unwrap()).collect(),
+        p10: &P10,
         pw: (-POW_OFF..=POW_OFF).map(|n| powi(10.0, n)).collect(),
     })
 }
@@ -560,15 +561,11 @@ pub fn fv(v: &mut [f64]) -> F<'_> {
 
 /// The number of threads that the `rustjoy` command uses for the work that
 /// runs ahead in parallel (`Ctx::threads`): the environment variable
-/// `NJOY_THREADS` if set (1 turns it off), else the number of CPUs. The
+/// `NJOY_THREADS` (1 turns it off), or None for the number of CPUs. The
 /// output does not depend on it.
-pub fn threads_from_env() -> usize {
-    if let Ok(v) = std::env::var("NJOY_THREADS") {
-        if let Ok(n) = v.trim().parse::<usize>() {
-            return n.max(1);
-        }
-    }
-    default_threads()
+pub fn threads_from_env() -> Option<usize> {
+    let n = std::env::var("NJOY_THREADS").ok()?.trim().parse::<usize>().ok()?;
+    Some(n.max(1))
 }
 
 pub use crate::prefetch::threads;
@@ -582,4 +579,14 @@ pub fn default_threads() -> usize {
 pub fn pf_stats() -> bool {
     static S: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *S.get_or_init(|| std::env::var_os("NJOY_PF_STATS").is_some())
+}
+
+#[cfg(test)]
+mod pow10_test {
+    #[test]
+    fn the_table_is_right() {
+        for (k, x) in (-super::P10_OFF..=super::P10_OFF).zip(super::tables().p10) {
+            assert_eq!(format!("1e{k}").parse::<f64>().unwrap().to_bits(), x.to_bits());
+        }
+    }
 }

@@ -19,6 +19,15 @@ The output of all the modules is the same as before.
 
 * Faster: SIGMA1, RECENT, RECONR and BROADR, and the PREPRO operations that
   get binary NJOY data (for example `Select`). See `docs/PERFORMANCE.md`.
+* Faster, for the cases where an optimised NJOY2016 was faster than rustjoy:
+  small runs and binary tapes in all the modules, UNRESR and PURR on one
+  thread, GAMINR, the Bragg edges of LEAPR, the MF=6 data of GROUPR, the
+  resonance covariances of ERRORR, and the multilevel Breit-Wigner and
+  R-matrix limited resonances of RECONR.
+* The Linux programs `rustjoy` and `prustpro` are linked at a fixed address
+  (`build.rs`), so that they start faster. The library and the Python package
+  are linked as before.
+* `tools/speed.py` measures all the cases against an NJOY2016 build.
 * When a branch of a recipe fails, the other branches stop at once, also in
   the middle of a module. Before, they stopped at the end of the module.
 * `describe()` of `Linear`, `Recent`, `Sigma1` and `Spectra` shows the

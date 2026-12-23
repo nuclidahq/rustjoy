@@ -4,6 +4,7 @@
 
 use crate::endf::Ctx;
 use crate::fmath::{exp, log, sqrt};
+use crate::simd2::F2;
 use std::sync::OnceLock;
 
 include!("mathm_tables.rs");
@@ -190,12 +191,28 @@ pub fn legndr(x: f64, p: &mut [f64], np: i32) {
     if np < 2 {
         return;
     }
-    let m1 = np - 1;
-    for i in 1..=m1 {
-        let iu = i as usize;
-        let g = x * p[iu];
-        let h = g - p[iu - 1];
-        p[iu + 1] = h + g - h / ((i + 1) as f64);
+    let (mut p0, mut p1) = (1.0f64, x);
+    for (i, p) in (2..).zip(&mut p[2..=np as usize]) {
+        let g = x * p1;
+        let h = g - p0;
+        (p0, p1) = (p1, h + g - h / i as f64);
+        *p = p1;
+    }
+}
+
+/// `legndr` at two points at once (the same operations for each).
+pub fn legndr2(x: F2, p: &mut [F2], np: i32) {
+    p[0] = F2::splat(1.0);
+    p[1] = x;
+    if np < 2 {
+        return;
+    }
+    let (mut p0, mut p1) = (p[0], x);
+    for (i, p) in (2..).zip(&mut p[2..=np as usize]) {
+        let g = x * p1;
+        let h = g - p0;
+        (p0, p1) = (p1, h + g - h / F2::splat(i as f64));
+        *p = p1;
     }
 }
 

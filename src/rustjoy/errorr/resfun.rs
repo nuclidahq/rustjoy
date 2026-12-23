@@ -8,6 +8,7 @@
 
 use super::Errorr;
 use crate::farr::{RM, RV};
+use crate::simd2::F2;
 use crate::fmath::{atan, cos, nint, pow, powc, sin, sqrt};
 use crate::util::physics::{AMASSN, PI};
 
@@ -18,11 +19,273 @@ const RC1: f64 = 0.123e0;
 const RC2: f64 = 0.08e0;
 const THIRD: f64 = 0.333333333e0;
 
-impl Errorr {
-    /// Reich-Moore cross sections at energy `e` (`a` is the MF2 range as
-    /// `rpxlc12` stores it).
-    pub(super) fn ggrmat(&mut self, e: f64, sigp: &mut [f64; 5], a: &RV, npnls: i32, valspi: f64) {
+/// The resonances of one l, j and channel spin, which `ggrmat` adds at each
+/// energy. `ggrmat` runs on a grid of energies for each resonance parameter,
+/// so the resonances are selected once for the grid.
+pub(super) struct RmSum {
+    /// resonances with this j and a positive or a negative sign
+    kpstv: i32,
+    kngtv: i32,
+    /// the energy of the last resonance
+    last: Option<f64>,
+    /// a resonance has a fission width
+    fission: bool,
+    /// the resonances in order, two at a time (the last one can be alone)
+    pairs: Vec<RmPair>,
+    odd: bool,
+}
+
+/// Two resonances: what does not depend on the energy.
+#[derive(Clone, Copy, Default)]
+struct RmPair {
+    er: [f64; 2],
+    gn: [f64; 2],
+    per: [f64; 2],
+    /// quar*gg and quar*gg*gg
+    qgg: [f64; 2],
+    qgg2: [f64; 2],
+    a2: [f64; 2],
+    a3: [f64; 2],
+    /// has a fission width
+    fission: [bool; 2],
+}
+
+/// The sums of `ggrmat` in the order in which it uses them.
+pub(super) fn rm_sums(a: &RV, npnls: i32, valspi: f64) -> Vec<RmSum> {
+    let mut sums = Vec::new();
+    let mut inow = 1i32;
+    let spi = a[inow + 6];
+    let nls = nint(a[inow + 10]);
+    inow += 12;
+    for l in 1..=nls.min(npnls) {
+        let nrs = nint(a[inow + 5]);
+        let ncyc = nint(a[inow + 4]) / nrs;
+        let fl = nint(a[inow + 2]) as f64;
+        let ajmin = ((spi - fl).abs() - 0.50e0).abs();
+        let ajmax = spi + fl + 0.50e0;
+        let mut ajc = ajmin - 1.0;
+        for _jj in 1..=nint(ajmax - ajmin + 1.0) {
+            ajc += 1.0;
+            if ((ajc - valspi).abs() > 0.01e0 || l != npnls) && npnls != 99 {
+                continue;
+            }
+            for kchanl in 1..=2 {
+                sums.push(RmSum::new(a, inow + 6, nrs, ncyc, ajc, kchanl));
+            }
+        }
+        inow += 6 + nrs * 6 + nrs * 3;
+    }
+    sums
+}
+
+impl RmSum {
+    fn new(a: &RV, mut inow: i32, nrs: i32, ncyc: i32, ajc: f64, kchanl: i32) -> RmSum {
         let quar = 0.25e0f64;
+        let zero = 0.0f64;
+        let mut inn = inow + nrs * 6;
+        let mut sum = RmSum { kpstv: 0, kngtv: 0, last: None, fission: false, pairs: Vec::new(), odd: false };
+        for _i in 1..=nrs {
+            let sign = a[inow + 1];
+
+            //--select only resonances with current j value
+            if (sign.abs() - ajc).abs() <= quar {
+                if sign < zero {
+                    sum.kngtv += 1;
+                }
+                if sign > zero {
+                    sum.kpstv += 1;
+                }
+                if !(kchanl == 1 && sign < zero || kchanl == 2 && sign > zero) {
+                    //--retrieve parameters
+                    let root = |g: f64| {
+                        let mut a2 = 0.0;
+                        if g != zero {
+                            a2 = sqrt(g.abs());
+                        }
+                        if g < zero {
+                            a2 = -a2;
+                        }
+                        a2
+                    };
+                    let (gg, gfa, gfb) = (a[inow + 3], a[inow + 4], a[inow + 5]);
+                    let k = sum.odd as usize;
+                    if k == 0 {
+                        sum.pairs.push(RmPair::default());
+                    }
+                    let p = sum.pairs.last_mut().unwrap();
+                    p.er[k] = a[inow];
+                    p.gn[k] = a[inow + 2];
+                    p.per[k] = a[inn + 1];
+                    p.qgg[k] = quar * gg;
+                    p.qgg2[k] = quar * gg * gg;
+                    p.a2[k] = root(gfa);
+                    p.a3[k] = root(gfb);
+                    p.fission[k] = gfa != zero || gfb != zero;
+                    sum.fission |= p.fission[k];
+                    sum.last = Some(p.er[k]);
+                    sum.odd = !sum.odd;
+                }
+            }
+            inow += ncyc;
+            inn += 3;
+        }
+        sum
+    }
+
+    /// The number of resonances (or one more).
+    pub(super) fn len(&self) -> usize {
+        2 * self.pairs.len()
+    }
+
+    /// Add the resonances at energy `e` to the upper triangles of `r` and
+    /// `s`: the same operations as for one resonance after the other. (An
+    /// F2 sum holds the element of `r` and the one of `s`. `s` is a sum of
+    /// `-de2` terms: to add `-x` is to subtract `x`. A resonance without
+    /// fission adds +0 to the fission elements, which changes nothing: these
+    /// sums start at +0, so they are never -0.)
+    fn add(&self, e: f64, pe: f64, r: &mut M3, s: &mut M3) {
+        const AT: [(usize, usize); 6] = [(1, 1), (1, 2), (1, 3), (2, 2), (3, 3), (2, 3)];
+        let mut sum = [F2::splat(0.0); 6];
+        let (e, pe, mhaf) = (F2::splat(e), F2::splat(pe), F2::splat(-0.50e0));
+        for (i, p) in self.pairs.iter().enumerate() {
+            let one = self.odd && i + 1 == self.pairs.len();
+            let a1 = (F2::load(&p.gn) * pe / F2::load(&p.per)).sqrt();
+            //--compute energy factors
+            let diff = F2::load(&p.er) - e;
+            let den = diff * diff + F2::load(&p.qgg2);
+            let mde2 = mhaf * diff / den;
+            let gg4 = F2::load(&p.qgg) / den;
+            let mut add = |k: usize, g: F2, d: F2| {
+                sum[k] = sum[k] + g.lo(d);
+                if !one {
+                    sum[k] = sum[k] + g.hi(d);
+                }
+            };
+            //--calculate r-function, or
+            //  calculate upper triangular matrix terms
+            let (g1, d1) = (gg4 * a1, mde2 * a1);
+            add(0, g1 * a1, d1 * a1);
+            if self.fission {
+                let (a2, a3) = (F2::load(&p.a2), F2::load(&p.a3));
+                let (g2, d2) = (gg4 * a2, mde2 * a2);
+                let mut add = |k: usize, g: F2, d: F2| add(k, g.only(&p.fission), d.only(&p.fission));
+                add(1, g1 * a2, d1 * a2);
+                add(2, g1 * a3, d1 * a3);
+                add(3, g2 * a2, d2 * a2);
+                add(4, gg4 * a3 * a3, mde2 * a3 * a3);
+                add(5, g2 * a3, d2 * a3);
+            }
+        }
+        for ((i, j), sum) in AT.into_iter().zip(sum) {
+            [r[i][j], s[i][j]] = sum.get();
+        }
+    }
+}
+
+/// The resonances of one l for `ggmlbw`, in order, two at a time (the last
+/// one can be alone).
+pub(super) struct MlList {
+    pairs: Vec<MlPair>,
+    odd: bool,
+}
+
+/// Two resonances: what does not depend on the energy.
+#[derive(Clone, Copy, Default)]
+struct MlPair {
+    er: [f64; 2],
+    j: [usize; 2],
+    gn: [f64; 2],
+    gg: [f64; 2],
+    gf: [f64; 2],
+    gx: [f64; 2],
+    ser: [f64; 2],
+    rper: [f64; 2],
+    gc: [f64; 2],
+}
+
+/// The resonances that `ggmlbw` reads from `a`, for each l.
+pub(super) fn ml_lists(a: &RV) -> Vec<MlList> {
+    let mut inow = 1i32;
+    let spi = a[inow + 6];
+    let nls = nint(a[inow + 10]);
+    inow += 12;
+    (1..=nls)
+        .map(|_| {
+            let nrs = nint(a[inow + 5]);
+            let fl = nint(a[inow + 2]) as f64;
+            let ajmin = ((spi - fl).abs() - 0.5e0).abs();
+            inow += 6;
+            let mut inn = inow + nrs * 6;
+            let mut list = MlList { pairs: Vec::new(), odd: false };
+            for _i in 1..=nrs {
+                let k = list.odd as usize;
+                if k == 0 {
+                    list.pairs.push(MlPair::default());
+                }
+                let p = list.pairs.last_mut().unwrap();
+                p.er[k] = a[inow];
+                p.j[k] = nint(a[inow + 1] - ajmin + 1.0) as usize;
+                p.gn[k] = a[inow + 3];
+                p.gg[k] = a[inow + 4];
+                p.gf[k] = a[inow + 5];
+                p.gx[k] = p.gg[k] + p.gf[k];
+                p.ser[k] = a[inn];
+                p.rper[k] = 1.0 / a[inn + 1];
+                p.gc[k] = a[inn + 2];
+                list.odd = !list.odd;
+                inn += 3;
+                inow += 6;
+            }
+            inow = inn;
+            list
+        })
+        .collect()
+}
+
+impl MlList {
+    /// The number of resonances (or one more).
+    pub(super) fn len(&self) -> usize {
+        2 * self.pairs.len()
+    }
+}
+
+/// The module variables that `ggrmat` and `ggmlbw` use and set, so that each thread
+/// has its own.
+#[derive(Clone, Copy)]
+pub(super) struct RmVars {
+    cwaven: f64,
+    naps: i32,
+    ra: f64,
+    ap: f64,
+    nls: i32,
+    arat: f64,
+    apl: f64,
+    ajmin: f64,
+    diff: f64,
+    spi: f64,
+    nj: i32,
+}
+
+impl Errorr {
+    pub(super) fn rm_vars(&self) -> RmVars {
+        let &Errorr { cwaven, naps, ra, ap, nls, arat, apl, ajmin, diff, spi, nj, .. } = self;
+        RmVars { cwaven, naps, ra, ap, nls, arat, apl, ajmin, diff, spi, nj }
+    }
+
+    pub(super) fn set_rm_vars(&mut self, v: RmVars) {
+        let RmVars { cwaven, naps, ra, ap, nls, arat, apl, ajmin, diff, spi, nj } = v;
+        (self.cwaven, self.naps, self.ra, self.ap, self.nls) = (cwaven, naps, ra, ap, nls);
+        (self.arat, self.apl, self.ajmin, self.diff) = (arat, apl, ajmin, diff);
+        (self.spi, self.nj) = (spi, nj);
+    }
+}
+
+impl RmVars {
+    /// Reich-Moore cross sections at energy `e` (`a` is the MF2 range as
+    /// `rpxlc12` stores it, and `sums` is `rm_sums` of the same `a`, `npnls`
+    /// and `valspi`).
+    pub(super) fn ggrmat(&mut self, e: f64, sigp: &mut [f64; 5], a: &RV, npnls: i32, valspi: f64, sums: &[RmSum]) {
+        let mut nsum = 0;
         let haf = 0.50e0f64;
         let uno = 1.0f64;
         let two = 2.0f64;
@@ -71,7 +334,6 @@ impl Errorr {
         for l in 1..=nlsmax {
             let inowb = inow;
             let nrs = nint(a[inow + 5]);
-            let ncyc = nint(a[inow + 4]) / nrs;
             let ll = nint(a[inow + 2]);
             self.apl = a[inow + 1];
             rhoc = k * self.ap;
@@ -115,86 +377,18 @@ impl Errorr {
                 while kchanl < 2 && idone == 0 {
                     kchanl += 1;
                     inow = inowb;
-                    let mut kpstv = 0;
-                    let mut kngtv = 0;
-                    //--initialize matricies
-                    for j in 1..=3 {
-                        for i in 1..=3 {
-                            s[j][i] = 0.0;
-                            r[j][i] = 0.0;
-                        }
-                    }
+                    inn = inow + 6 + nrs * 6 + nrs * 3;
 
                     //--loop over resonances
-                    inow += 6;
-                    inn = inow + nrs * 6;
-                    for _i in 1..=nrs {
-                        let aj = a[inow + 1].abs();
-
-                        //--select only resonances with current j value
-                        if (aj - ajc).abs() <= quar {
-                            if a[inow + 1] < zero {
-                                kngtv += 1;
-                            }
-                            if a[inow + 1] > zero {
-                                kpstv += 1;
-                            }
-                            let mut iskip = 0;
-                            if kchanl == 1 && a[inow + 1] < zero {
-                                iskip = 1;
-                            }
-                            if kchanl == 2 && a[inow + 1] > zero {
-                                iskip = 1;
-                            }
-                            if iskip == 0 {
-                                //--retrieve parameters
-                                let er = a[inow];
-                                let gn = a[inow + 2];
-                                let gg = a[inow + 3];
-                                let gfa = a[inow + 4];
-                                let gfb = a[inow + 5];
-                                let per = a[inn + 1];
-                                let a1 = sqrt(gn * pe / per);
-                                let mut a2 = 0.0;
-                                if gfa != zero {
-                                    a2 = sqrt(gfa.abs());
-                                }
-                                if gfa < zero {
-                                    a2 = -a2;
-                                }
-                                let mut a3 = 0.0;
-                                if gfb != zero {
-                                    a3 = sqrt(gfb.abs());
-                                }
-                                if gfb < zero {
-                                    a3 = -a3;
-                                }
-                                //--compute energy factors
-                                self.diff = er - e;
-                                let den = self.diff * self.diff + quar * gg * gg;
-                                let de2 = haf * self.diff / den;
-                                let gg4 = quar * gg / den;
-                                //--calculate r-function, or
-                                //  calculate upper triangular matrix terms
-                                r[1][1] = r[1][1] + gg4 * a1 * a1;
-                                s[1][1] = s[1][1] - de2 * a1 * a1;
-                                if gfa != zero || gfb != zero {
-                                    r[1][2] = r[1][2] + gg4 * a1 * a2;
-                                    s[1][2] = s[1][2] - de2 * a1 * a2;
-                                    r[1][3] = r[1][3] + gg4 * a1 * a3;
-                                    s[1][3] = s[1][3] - de2 * a1 * a3;
-                                    r[2][2] = r[2][2] + gg4 * a2 * a2;
-                                    s[2][2] = s[2][2] - de2 * a2 * a2;
-                                    r[3][3] = r[3][3] + gg4 * a3 * a3;
-                                    s[3][3] = s[3][3] - de2 * a3 * a3;
-                                    r[2][3] = r[2][3] + gg4 * a2 * a3;
-                                    s[2][3] = s[2][3] - de2 * a2 * a3;
-                                    gf = 1.0;
-                                }
-                            }
-                        }
-                        inow += ncyc;
-                        inn += 3;
+                    let sum = &sums[nsum];
+                    nsum += 1;
+                    let (kpstv, kngtv) = (sum.kpstv, sum.kngtv);
+                    if let Some(er) = sum.last {
+                        self.diff = er - e;
+                    }
+                    sum.add(e, pe, &mut r, &mut s);
+                    if sum.fission {
+                        gf = 1.0;
                     }
 
                     //--take care of channel spin per the sign of aj
@@ -302,11 +496,13 @@ impl Errorr {
         sigp[4] = pifac * sigp[4];
     }
 
+
     /// Multilevel Breit-Wigner cross sections at energy `e` for one
-    /// section (`a` is the MF2 range as `rpxlc12` stores it).
-    pub(super) fn ggmlbw(&mut self, e: f64, sigp: &mut [f64; 5], a: &RV) {
+    /// section (`a` is the MF2 range as `rpxlc12` stores it, and `lists` is
+    /// `ml_lists` of the same `a`).
+    pub(super) fn ggmlbw(&mut self, e: f64, sigp: &mut [f64; 5], a: &RV, lists: &[MlList]) {
         let half = 0.5e0f64;
-        let mut sigj = [[0.0f64; 3]; 11];
+        let mut sigj = [F2::splat(0.0); 11];
         let mut gj = [0.0f64; 11];
 
         //--initialize
@@ -337,7 +533,7 @@ impl Errorr {
         inow += 12;
 
         //--loop over l states
-        for _l in 1..=self.nls {
+        for l in 1..=self.nls {
             let nrs = nint(a[inow + 5]);
             let ll = nint(a[inow + 2]);
             let qx = a[inow + 1];
@@ -366,47 +562,41 @@ impl Errorr {
                 sum += gj[i];
             }
             self.diff = 2.0 * fl + 1.0 - sum;
-            for ii in 1..=2 {
-                for i in 1..=self.nj as usize {
-                    sigj[i][ii] = 0.0;
-                }
-            }
-            inow += 6;
-            let mut inn = inow + nrs * 6;
+            sigj.fill(F2::splat(0.0));
+            inow += 6 + nrs * 6 + nrs * 3;
 
-            //--loop over all resonances
-            for _i in 1..=nrs {
-                let er = a[inow];
-                let j = nint(a[inow + 1] - self.ajmin + 1.0) as usize;
-                let gn = a[inow + 3];
-                let gg = a[inow + 4];
-                let gf = a[inow + 5];
-                let ser = a[inn];
-                let per = a[inn + 1];
-                let rper = 1.0 / per;
-                let gc = a[inn + 2];
-                inn += 3;
-                inow += 6;
-                let erp = er + gn * (ser - se) * rper / 2.0;
+            //--loop over all resonances, two at a time (the same operations
+            //  as for one after the other)
+            let list = &lists[l as usize - 1];
+            let (one, two, half) = (F2::splat(1.0), F2::splat(2.0), F2::splat(0.5));
+            let (e, se, pe, pec) = (F2::splat(e), F2::splat(se), F2::splat(pe), F2::splat(pec));
+            let mut sig34 = F2::new(sigp[3], sigp[4]);
+            for (i, p) in list.pairs.iter().enumerate() {
+                let (gn, rper) = (F2::load(&p.gn), F2::load(&p.rper));
+                let erp = F2::load(&p.er) + gn * (F2::load(&p.ser) - se) * rper * half;
                 let edelt = e - erp;
                 let gne = gn * pe * rper;
-                let gx = gg + gf;
-                let mut gtt = gne + gx;
-                gtt = gtt + gc * pec;
-                let x = 2.0 * edelt / gtt;
-                let mut comfac = 2.0 * gne / gtt / (1.0 + x * x);
-                sigj[j][1] += comfac;
-                sigj[j][2] += comfac * x;
-                comfac = comfac * gj[j] / gtt;
-                sigp[3] += comfac * gf;
-                sigp[4] += comfac * gg;
+                let gtt = gne + F2::load(&p.gx) + F2::load(&p.gc) * pec;
+                let x = two * edelt / gtt;
+                let comfac = two * gne / gtt / (one + x * x);
+                let cx = comfac * x;
+                let [j1, j2] = p.j;
+                let cg = comfac * F2::new(gj[j1], gj[j2]) / gtt;
+                let (cf, cg) = (cg * F2::load(&p.gf), cg * F2::load(&p.gg));
+                sigj[j1] = sigj[j1] + comfac.lo(cx);
+                sig34 = sig34 + cf.lo(cg);
+                if !(list.odd && i + 1 == list.pairs.len()) {
+                    sigj[j2] = sigj[j2] + comfac.hi(cx);
+                    sig34 = sig34 + cf.hi(cg);
+                }
             }
+            [sigp[3], sigp[4]] = sig34.get();
+            let sigj = sigj.map(|s| s.get());
             for j in 1..=self.nj as usize {
-                let add = gj[j] * (powc(cos2p - sigj[j][1], 2) + powc(sin2p + sigj[j][2], 2));
+                let add = gj[j] * (powc(cos2p - sigj[j][0], 2) + powc(sin2p + sigj[j][1], 2));
                 sigp[2] += add;
             }
             sigp[2] = sigp[2] + 2.0 * self.diff * cos2p;
-            inow = inn;
         }
 
         //--construct the final cross sections
@@ -416,6 +606,9 @@ impl Errorr {
         sigp[1] = sigp[2] + sigp[3] + sigp[4];
     }
 
+}
+
+impl Errorr {
     /// Multilevel Breit-Wigner contributions at energy `e` for one
     /// resonance (`a` holds its 6 parameters, `aa` the shift, penetration
     /// and competitive factors).

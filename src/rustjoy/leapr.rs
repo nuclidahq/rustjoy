@@ -837,7 +837,7 @@ impl Leapr {
                 // parallel (see `trans_pre`); sb is then set at the end of
                 // the alpha to what the serial loop leaves in it.
                 let nbt = nsd;
-                let (pre, info) = trans_pre(&sd, nbt, delta, &lap, &betan, nbeta, ndmax, al, f0, &sb, c.threads);
+                let (pre, info) = trans_pre(&sd, nbt, delta, &lap, &betan, nbeta, ndmax, al, f0, &sb, c.threads());
                 let mut sbw: Option<RV> = None;
                 for ibeta in 1..=nbeta {
                     crate::cancel::check();
@@ -3545,17 +3545,35 @@ fn coher(c: &mut Ctx, lat: i32, natom: i32, b: &mut RV, nbe: &mut i32, maxb: &mu
     let imax = k - 1;
 
     //--sort lattice factors
-    for m in 1..=imax {
-        let jmin = m + 1;
-        for j in jmin..=k {
-            if b[ifl + 2 * j - 2] < b[ifl + 2 * m - 2] {
-                let st = b[ifl + 2 * m - 2];
-                let sf = b[ifl + 2 * m - 1];
-                b[ifl + 2 * m - 2] = b[ifl + 2 * j - 2];
-                b[ifl + 2 * m - 1] = b[ifl + 2 * j - 1];
-                b[ifl + 2 * j - 2] = st;
-                b[ifl + 2 * j - 1] = sf;
+    //  (the exchanges of the Fortran, with the values and the factors apart,
+    //  to find the next smaller value faster)
+    if k > 0 {
+        let pairs = &mut b.0[(ifl - 1) as usize..][..2 * k as usize];
+        let (mut ts, mut fs): (Vec<f64>, Vec<f64>) = pairs.chunks_exact(2).map(|p| (p[0], p[1])).unzip();
+        for m in 0..imax.max(0) as usize {
+            let (mut st, mut sf) = (ts[m], fs[m]);
+            let mut j = m + 1;
+            while j < ts.len() {
+                // eight at a time without an exchange
+                if let Some(t) = ts.get(j..j + 8) {
+                    if !t.iter().fold(false, |any, &t| any | (t < st)) {
+                        j += 8;
+                        continue;
+                    }
+                }
+                let end = (j + 8).min(ts.len());
+                for j in j..end {
+                    if ts[j] < st {
+                        std::mem::swap(&mut st, &mut ts[j]);
+                        std::mem::swap(&mut sf, &mut fs[j]);
+                    }
+                }
+                j = end;
             }
+            (ts[m], fs[m]) = (st, sf);
+        }
+        for (p, x) in pairs.chunks_exact_mut(2).zip(ts.iter().zip(&fs)) {
+            (p[0], p[1]) = (*x.0, *x.1);
         }
     }
     k = k + 1;

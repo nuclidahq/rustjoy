@@ -1671,7 +1671,7 @@ impl Broadr {
         is = 2;
         // worker threads compute bsigma values ahead (exact; see BsCache)
         if !(lbl == 110 && self.bn_es[1] > self.thnmax) {
-            self.bpf_init(e, s, k, klast, c.threads);
+            self.bpf_init(e, s, k, klast, c.threads());
         }
         let mut pidx = 0usize;
         loop {
@@ -2233,7 +2233,8 @@ impl Broadr {
             return;
         }
         let (nodes, klasts) = self.bpf_nodes(e, s, k, klast);
-        if nodes.len() < 3 {
+        // for less work than this, the threads take longer to start
+        if nodes.len() < 300 {
             return;
         }
         let nreac = self.nreac as usize;
@@ -2244,27 +2245,45 @@ impl Broadr {
         let npan = nodes.len();
         let nodes = std::sync::Arc::new(nodes);
         let klasts = std::sync::Arc::new(klasts);
-        let es = std::sync::Arc::new(e.clone());
-        let ss = std::sync::Arc::new(s.clone());
+        // The points that bsigma reads: klow to khigh, and one more (it looks
+        // at e(k+1) for k=khigh). The arrays have room for full pages, which
+        // is a lot to copy for a small material, so point k of the page is
+        // point k-shift for the workers.
+        let klow = self.klow;
+        let shift = klow.max(1) - 1;
+        let part = |v: &[f64], n: usize| {
+            let end = ((self.khigh.max(0) as usize + 1) * n).min(v.len());
+            v[(shift as usize * n).min(end)..end].to_vec()
+        };
+        let es = std::sync::Arc::new(RV(part(&e.0, 1)));
+        let ss = std::sync::Arc::new(RM { n1: s.n1, v: part(&s.v, s.n1) });
         // bsigma at each node (values, aamin) and js, computed once
         type NodeVal = (Vec<f64>, f64, i32);
         let nv: std::sync::Arc<Vec<std::sync::OnceLock<NodeVal>>> =
             std::sync::Arc::new((0..npan).map(|_| std::sync::OnceLock::new()).collect());
         let mut workers = Vec::with_capacity(nthr);
         for _ in 0..nthr {
-            workers.push(self.clone());
+            let mut w = self.clone();
+            for k in [&mut w.klow, &mut w.khigh, &mut w.nlow, &mut w.nhigh] {
+                *k -= shift;
+            }
+            workers.push(w);
         }
         let ra = crate::prefetch::RunAhead::start(workers, 1, npan, 256 * nthr, move |w: &mut Broadr, q| {
             let (e, s) = (&*es, &*ss);
+            if nodes[q].0 < klow || nodes[q - 1].0 < klow || klasts[q] < klow {
+                return Vec::new();
+            }
             let node = |w: &mut Broadr, idx: usize| -> NodeVal {
                 let (k, ek) = nodes[idx];
                 let xt = sqrt(alpha * ek);
                 let mut sn = RV::new(NTT);
-                let aamin = w.bsigma_core(k, xt, &mut sn, e, s);
+                let aamin = w.bsigma_core(k - shift, xt, &mut sn, e, s);
                 let v: Vec<f64> = (1..=nreac).map(|i| sn[i as i32]).collect();
                 let mut js = 0;
                 for i in 1..=nreac {
-                    if (v[i - 1] - s[(i as i32, k)]).abs() > errthn * s[(i as i32, k)] {
+                    let si = s[(i as i32, k - shift)];
+                    if (v[i - 1] - si).abs() > errthn * si {
                         js = 1;
                     }
                 }
@@ -2279,7 +2298,7 @@ impl Broadr {
             let mut uv = up.0.clone();
             uv.push(up.1);
             out.push((k, sqrt(alpha * ek).to_bits(), uv));
-            w.bpf_panel(nodes[q - 1], &(lo.0, lo.2), nodes[q], &(up.0, up.2), klasts[q], e, s, &mut out);
+            w.bpf_panel(nodes[q - 1], &(lo.0, lo.2), nodes[q], &(up.0, up.2), klasts[q], shift, e, s, &mut out);
             out
         });
         self.bpf = BpfSlot(Some(Box::new(BsCache { map: Default::default(), cur: None, ra, nthr, hits: 0, misses: 0, wait: 0.0 })));
@@ -2307,6 +2326,7 @@ impl Broadr {
     /// every bsigma value computed. The last stored point before the panel
     /// (bn_tt(1)) is not known here, so the step-size test is not applied
     /// until the first point of the panel is stored, and j > 3 is assumed.
+    /// Point k is point k-shift of `e` and `s`.
     #[allow(clippy::too_many_arguments)]
     fn bpf_panel(
         &mut self,
@@ -2315,6 +2335,7 @@ impl Broadr {
         up: (i32, f64),
         upv: &(Vec<f64>, i32),
         klast: i32,
+        shift: i32,
         e: &RV,
         s: &RM,
         out: &mut Vec<(i32, u64, Vec<f64>)>,
@@ -2372,7 +2393,7 @@ impl Broadr {
                         errm = errm / 5.0;
                     }
                     let xm = sqrt(alpha * em);
-                    let aamin = self.bsigma_core(klast, xm, &mut sn, e, s);
+                    let aamin = self.bsigma_core(klast - shift, xm, &mut sn, e, s);
                     let mut v: Vec<f64> = (1..=nreac).map(|i| sn[i as i32]).collect();
                     v.push(aamin);
                     out.push((klast, xm.to_bits(), v));

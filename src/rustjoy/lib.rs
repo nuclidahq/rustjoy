@@ -45,6 +45,7 @@ pub mod purr;
 pub mod thermr;
 pub mod unresr;
 pub mod reconr;
+mod records;
 pub mod resxsr;
 pub mod samm;
 pub mod tape;

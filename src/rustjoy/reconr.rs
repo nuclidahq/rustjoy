@@ -198,6 +198,8 @@ pub struct Saved {
     /// csrmat: per-section lists of the resonances that each (l, J,
     /// channel) pass uses (a speed-up only; see `CsrSect`)
     pub csr_lists: Vec<Option<CsrSect>>,
+    /// csmlbw: the resonances of each section (as `csr_lists`)
+    pub ml_lists: Vec<Option<MlSect>>,
     /// sigma: work arrays kept between calls (zeroed on every call, as a
     /// fresh allocation would be)
     pub sig_siga: RM,
@@ -351,6 +353,38 @@ impl CsrPack {
 pub struct CsrSect {
     pub gen: u64,
     pub ls: Vec<Vec<CsrJ>>,
+}
+
+/// csmlbw lists of one resonance section: the resonances of each l block (in
+/// file order) without the ones of a competitive reaction. They depend only
+/// on `res`.
+#[derive(Clone)]
+pub struct MlSect {
+    gen: u64,
+    ls: Vec<MlBlock>,
+}
+
+/// The resonances of one l, two at a time.
+#[derive(Clone)]
+struct MlBlock {
+    pairs: Vec<MlPair>,
+    /// the last pair has only one resonance
+    odd: bool,
+    /// no resonance has a competitive width
+    plain: bool,
+}
+
+/// Two resonances of csmlbw: what does not depend on the energy.
+#[derive(Clone, Copy, Default)]
+struct MlPair {
+    er: [f64; 2],
+    j: [usize; 2],
+    gn: [f64; 2],
+    gg: [f64; 2],
+    gf: [f64; 2],
+    gx: [f64; 2],
+    ser: [f64; 2],
+    rper: [f64; 2],
 }
 
 fn txt(b: &[u8]) -> String {
@@ -3123,7 +3157,7 @@ impl Reconr {
     /// Panel p is the interval between nodes p and p+1.
     fn pf_init(&mut self, c: &mut Ctx, ngrid: i32, ngr: i32) {
         self.pf = PfSlot(None);
-        let nthr = c.threads;
+        let nthr = c.threads();
         if nthr < 2 || !self.pf_supported() {
             return;
         }
@@ -3792,17 +3826,24 @@ impl Reconr {
         }
         let spi = self.res[inow + 6];
         let den = 4.0 * spi + 2.0;
-        let nls = nint(self.res[inow + 10]);
         let arat = awri / (awri + 1.0);
         let k = cwaven * arat * sqrt(e.abs());
         let pifac = pi / (k * k);
         let rho = k * ra;
         let rhoc = k * ap;
         inow += 12;
-        let mut sigj = RM::new(10, 2);
-        let mut gj = RV::new(10);
+        let mut sigj = [F2::splat(0.0); 11];
+        let mut gj = [0.0f64; 11];
+        let isx = self.isect as usize;
+        if self.sv.ml_lists.len() <= isx {
+            self.sv.ml_lists.resize_with(isx + 1, || None);
+        }
+        let lists = match self.sv.ml_lists[isx].take() {
+            Some(l) if l.gen == self.res_gen => l,
+            _ => self.ml_build(),
+        };
 
-        for _l in 1..=nls {
+        for block in &lists.ls {
             let nrs = nint(self.res[inow + 5]);
             let ll = nint(self.res[inow + 2]);
             let qx = self.res[inow + 1];
@@ -3834,19 +3875,43 @@ impl Reconr {
             let nj = nint(ajmax - ajmin + 1.0);
             let mut aj = ajmin;
             for i in 1..=nj {
-                gj[i] = (2.0 * aj + 1.0) / den;
+                gj[i as usize] = (2.0 * aj + 1.0) / den;
                 aj = aj + 1.0;
-                sum = sum + gj[i];
+                sum = sum + gj[i as usize];
             }
             let diff = 2.0 * fl + 1.0 - sum;
-            for ii in 1..=2 {
-                for i in 1..=nj {
-                    sigj[(i, ii)] = 0.0;
-                }
-            }
+            sigj.fill(F2::splat(0.0));
             inow += 6;
             let mut in_ = inow + nrs * 6;
-            for _i in 1..=nrs {
+            if block.plain {
+                // two resonances at a time (the same operations as for one
+                // after the other)
+                let (one, two) = (F2::splat(1.0), F2::splat(2.0));
+                let (e, se, pe) = (F2::splat(e), F2::splat(se), F2::splat(pe));
+                let mut sig34 = F2::new(sigp[3], sigp[4]);
+                for (i, p) in block.pairs.iter().enumerate() {
+                    let (gn, rper) = (F2::load(&p.gn), F2::load(&p.rper));
+                    let erp = F2::load(&p.er) + gn * (F2::load(&p.ser) - se) * rper / two;
+                    let edelt = e - erp;
+                    let gne = gn * pe * rper;
+                    let gtt = gne + F2::load(&p.gx);
+                    let x = two * edelt / gtt;
+                    let comfac = two * gne / gtt / (one + x * x);
+                    let cx = comfac * x;
+                    let [j1, j2] = p.j;
+                    let cg = comfac * F2::new(gj[j1], gj[j2]) / gtt;
+                    let (cf, cg) = (cg * F2::load(&p.gf), cg * F2::load(&p.gg));
+                    sigj[j1] = sigj[j1] + comfac.lo(cx);
+                    sig34 = sig34 + cf.lo(cg);
+                    if !(block.odd && i + 1 == block.pairs.len()) {
+                        sigj[j2] = sigj[j2] + comfac.hi(cx);
+                        sig34 = sig34 + cf.hi(cg);
+                    }
+                }
+                [sigp[3], sigp[4]] = sig34.get();
+                in_ += nrs * 6;
+            }
+            for _i in 1..=if block.plain { 0 } else { nrs } {
                 let er = self.res[inow];
                 let j = nint(self.res[inow + 1] - ajmin + 1.0);
                 let gn = self.res[inow + 3];
@@ -3869,8 +3934,8 @@ impl Reconr {
                 }
                 let x = 2.0 * edelt / gtt;
                 let mut comfac = 2.0 * gne / gtt / (1.0 + x * x);
-                sigj[(j, 1)] = sigj[(j, 1)] + comfac;
-                sigj[(j, 2)] = sigj[(j, 2)] + comfac * x;
+                let j = j as usize;
+                sigj[j] = sigj[j] + F2::new(comfac, comfac * x);
                 comfac = comfac * gj[j] / gtt;
                 sigp[3] = sigp[3] + comfac * gf;
                 sigp[4] = sigp[4] + comfac * gg;
@@ -3878,13 +3943,15 @@ impl Reconr {
                     sigp[5] = sigp[5] + comfac * gc * pec / pex;
                 }
             }
-            for j in 1..=nj {
-                let add = gj[j] * (sq(cos2p - sigj[(j, 1)]) + sq(sin2p + sigj[(j, 2)]));
+            for j in 1..=nj as usize {
+                let [s1, s2] = sigj[j].get();
+                let add = gj[j] * (sq(cos2p - s1) + sq(sin2p + s2));
                 sigp[2] = sigp[2] + add;
             }
             sigp[2] = sigp[2] + 2.0 * diff * cos2p;
             inow = in_;
         }
+        self.sv.ml_lists[isx] = Some(lists);
         sigp[2] = sigp[2] * pifac;
         sigp[3] = sigp[3] * 2.0 * pifac;
         sigp[4] = sigp[4] * 2.0 * pifac;
@@ -3892,6 +3959,51 @@ impl Reconr {
         if self.lrx != 0 {
             sigp[1] = sigp[1] + sigp[5];
         }
+    }
+
+    /// Build the csmlbw resonance lists of the current section.
+    fn ml_build(&self) -> MlSect {
+        let mut inow = self.ibaset[self.isect as usize];
+        if nint(self.res[inow + 4]) != 0 {
+            let iro = inow + 6;
+            inow = inow + 6 + 2 * nint(self.res[iro + 4]) + 2 * nint(self.res[iro + 5]);
+        }
+        let spi = self.res[inow + 6];
+        let nls = nint(self.res[inow + 10]);
+        inow += 12;
+        let mut ls = Vec::new();
+        for _l in 1..=nls {
+            let nrs = nint(self.res[inow + 5]);
+            let fl = nint(self.res[inow + 2]) as f64;
+            let ajmin = ((spi - fl).abs() - 0.5e0).abs();
+            inow += 6;
+            let mut in_ = inow + nrs * 6;
+            let mut block = MlBlock { pairs: Vec::new(), odd: false, plain: true };
+            for _i in 1..=nrs {
+                let k = block.odd as usize;
+                if k == 0 {
+                    block.pairs.push(MlPair::default());
+                }
+                let p = block.pairs.last_mut().unwrap();
+                p.er[k] = self.res[inow];
+                p.j[k] = nint(self.res[inow + 1] - ajmin + 1.0) as usize;
+                p.gn[k] = self.res[inow + 3];
+                p.gg[k] = self.res[inow + 4];
+                p.gf[k] = self.res[inow + 5];
+                p.gx[k] = p.gg[k] + p.gf[k];
+                p.ser[k] = self.res[in_];
+                p.rper[k] = 1.0 / self.res[in_ + 1];
+                block.plain &= self.res[in_ + 2] == 0.0;
+                block.odd = !block.odd;
+                in_ += 6;
+                inow += 6;
+            }
+            // (a wrong J of an evaluation stops the run as before, when it is used)
+            block.plain &= block.pairs.iter().all(|p| p.j[0] <= 10 && p.j[1] <= 10);
+            ls.push(block);
+            inow = in_;
+        }
+        MlSect { gen: self.res_gen, ls }
     }
 
     fn csmlbw2(&mut self, _c: &mut Ctx, e: f64, sigp: &mut RV) {

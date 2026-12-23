@@ -9,12 +9,13 @@
 
 #![allow(dead_code)]
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
 use std::sync::Arc;
 
 use crate::ffmt;
-use crate::tape::{Mode, Records, TapeStore};
+use crate::records::FileRest;
+use crate::tape::{Mode, RecordBuf, Records, TapeStore};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Status {
@@ -26,6 +27,8 @@ pub enum Status {
 pub struct Unit {
     pub formatted: bool,
     pub recs: Records,
+    /// what is not read yet of the tape's file
+    rest: Option<FileRest>,
     pub pos: usize,
     pub path: Option<String>,
     pub dirty: bool,
@@ -36,9 +39,39 @@ impl Unit {
         Mode::from_formatted(self.formatted)
     }
 
-    /// The records, to be changed (copied first if they are shared).
-    fn recs_mut(&mut self) -> &mut crate::tape::RecordBuf {
-        Arc::make_mut(&mut self.recs)
+    /// The records before the position, to add a record to them: a write
+    /// ends the tape after the record that it writes.
+    fn recs_to_write(&mut self) -> &mut RecordBuf {
+        self.rest = None;
+        self.dirty = true;
+        // (copied first if they are shared)
+        let recs = Arc::make_mut(&mut self.recs);
+        recs.truncate(self.pos);
+        self.pos += 1;
+        recs
+    }
+
+    /// True if there is a record at the position. Reads more of the file if
+    /// that is needed to know.
+    fn more(&mut self) -> bool {
+        while self.pos >= self.recs.len() {
+            let Some(rest) = &mut self.rest else { return false };
+            match rest.read_part(Arc::make_mut(&mut self.recs)) {
+                Ok(true) => {}
+                Ok(false) => self.rest = None,
+                Err(e) => fatal_runtime(&format!("Fortran runtime error: {}", e)),
+            }
+        }
+        true
+    }
+
+    /// The number of the record at the position, which is read now.
+    fn next(&mut self, nun: i32) -> usize {
+        if !self.more() {
+            fatal_runtime(&format!("Fortran runtime error: End of file (unit {})", nun));
+        }
+        self.pos += 1;
+        self.pos - 1
     }
 }
 
@@ -136,7 +169,7 @@ pub fn fatal_runtime(msg: &str) -> ! {
 }
 
 pub struct Io {
-    pub units: HashMap<i32, Unit>,
+    pub units: BTreeMap<i32, Unit>,
     /// the tapes that units open and close
     pub tapes: TapeStore,
     /// the listing (nsyso)
@@ -167,7 +200,7 @@ impl Io {
 
     fn with_input(input: ListInput, tapes: TapeStore) -> Box<Io> {
         Box::new(Io {
-            units: HashMap::new(),
+            units: BTreeMap::new(),
             tapes,
             out: Vec::new(),
             input,
@@ -184,7 +217,7 @@ impl Io {
     /// effect and must not be used in place of the real call.
     pub fn detached() -> Box<Io> {
         Box::new(Io {
-            units: HashMap::new(),
+            units: BTreeMap::new(),
             tapes: TapeStore::new(),
             out: Vec::new(),
             input: ListInput::new(Vec::new()),
@@ -254,13 +287,14 @@ impl Io {
             }
             self.close(nun, false);
         }
-        let mut recs = Records::default();
+        let mut recs = Records::new(RecordBuf::for_mode(Mode::from_formatted(formatted)));
+        let mut rest = None;
         let mut dirty = false;
         match status {
             Status::Old => {
                 let p = path.unwrap();
-                match self.tapes.read(p, Mode::from_formatted(formatted)) {
-                    Some(r) => recs = r,
+                match self.tapes.open(p, Mode::from_formatted(formatted)) {
+                    Some(r) => (recs, rest) = r,
                     None => fatal_runtime(&format!(
                         "Fortran runtime error: Cannot open file '{}': No such file or directory",
                         p
@@ -273,7 +307,7 @@ impl Io {
             Status::Scratch => {}
         }
         let path = if status == Status::Scratch { None } else { path.map(|s| s.to_string()) };
-        self.units.insert(nun, Unit { formatted, recs, pos: 0, path, dirty });
+        self.units.insert(nun, Unit { formatted, recs, rest, pos: 0, path, dirty });
     }
 
     fn unit(&mut self, nun: i32, formatted: bool) -> &mut Unit {
@@ -282,10 +316,11 @@ impl Io {
             // implicit open, as gfortran does with fort.N
             // (gfortran creates the file when it does not exist)
             let path = format!("fort.{}", nun);
-            let old = self.tapes.read(&path, Mode::from_formatted(formatted));
+            let old = self.tapes.open(&path, Mode::from_formatted(formatted));
             let dirty = old.is_none();
-            let recs = old.unwrap_or_default();
-            self.units.insert(nun, Unit { formatted, recs, pos: 0, path: Some(path), dirty });
+            let new = || Records::new(RecordBuf::for_mode(Mode::from_formatted(formatted)));
+            let (recs, rest) = old.unwrap_or_else(|| (new(), None));
+            self.units.insert(nun, Unit { formatted, recs, rest, pos: 0, path: Some(path), dirty });
         }
         let u = self.units.get_mut(&nun).unwrap();
         if u.formatted != formatted {
@@ -336,71 +371,77 @@ impl Io {
     /// Read one formatted record.
     pub fn read_line(&mut self, nun: i32) -> Vec<u8> {
         let u = self.unit(nun, true);
-        if u.pos >= u.recs.len() {
-            fatal_runtime(&format!("Fortran runtime error: End of file (unit {})", nun));
-        }
-        let r = u.recs[u.pos].to_vec();
-        u.pos += 1;
-        r
+        let p = u.next(nun);
+        u.recs[p].to_vec()
     }
 
     /// Write one formatted record.
     /// `write_line` of an ASCII byte string.
     pub fn write_line_bytes(&mut self, nun: i32, s: &[u8]) {
-        let u = self.unit(nun, true);
-        let pos = u.pos;
-        let recs = u.recs_mut();
-        recs.truncate(pos);
-        recs.push(s);
-        u.pos += 1;
-        u.dirty = true;
+        self.unit(nun, true).recs_to_write().push(s);
     }
 
     pub fn write_line(&mut self, nun: i32, s: &str) {
-        let u = self.unit(nun, true);
-        let pos = u.pos;
-        let recs = u.recs_mut();
-        recs.truncate(pos);
-        recs.push(s.as_bytes());
-        u.pos += 1;
-        u.dirty = true;
+        self.unit(nun, true).recs_to_write().push(s.as_bytes());
     }
 
     /// Read one unformatted record; the caller decodes it.
     pub fn read_rec(&mut self, nun: i32) -> Vec<u8> {
         let u = self.unit(nun, false);
-        if u.pos >= u.recs.len() {
-            fatal_runtime(&format!("Fortran runtime error: End of file (unit {})", nun));
-        }
-        let r = u.recs[u.pos].to_vec();
-        u.pos += 1;
-        r
+        let p = u.next(nun);
+        u.recs[p].to_vec()
     }
 
     /// Like read_rec but returns a borrowed record (avoids a copy).
     pub fn read_rec_with<T>(&mut self, nun: i32, f: impl FnOnce(&mut RecR) -> T) -> T {
         let u = self.unit(nun, false);
-        if u.pos >= u.recs.len() {
-            fatal_runtime(&format!("Fortran runtime error: End of file (unit {})", nun));
-        }
-        let p = u.pos;
-        u.pos += 1;
+        let p = u.next(nun);
         let mut rr = RecR { b: &u.recs[p], off: 0 };
         f(&mut rr)
+    }
+
+    /// Read one unformatted record of unit nun and write its first `n(record)`
+    /// bytes to each unit of `to` (0: no unit).
+    pub fn copy_rec(&mut self, nun: i32, to: [i32; 2], n: impl FnOnce(&[u8]) -> usize) {
+        let u = self.unit(nun, false);
+        let p = u.next(nun);
+        let len = n(&u.recs[p]);
+        if to.contains(&nun) {
+            let rec = u.recs[p][..len].to_vec();
+            to.into_iter().filter(|&t| t != 0).for_each(|t| self.write_bytes(t, &rec));
+            return;
+        }
+        // the records leave their unit while they are read
+        let from = std::mem::take(&mut u.recs);
+        for t in to.into_iter().filter(|&t| t != 0) {
+            if len == from[p].len() {
+                self.write_rec_with(t, |recs| recs.push_from(&from, p));
+            } else {
+                self.write_bytes(t, &from[p][..len]);
+            }
+        }
+        if let Some(u) = self.units.get_mut(&nun) {
+            u.recs = from;
+        }
+    }
+
+    /// Record i (from 0) of unit nun, which has been read.
+    pub fn record(&self, nun: i32, i: usize) -> &[u8] {
+        &self.units[&nun].recs[i]
     }
 
     /// True when the next unformatted read of unit nun would hit the end
     /// of file (Fortran `END=`).
     pub fn rec_eof(&mut self, nun: i32) -> bool {
         let u = self.unit(nun, false);
-        u.pos >= u.recs.len()
+        !u.more()
     }
 
     /// True when the next formatted read of unit nun would hit the end
     /// of file (Fortran `END=`).
     pub fn line_eof(&mut self, nun: i32) -> bool {
         let u = self.unit(nun, true);
-        u.pos >= u.recs.len()
+        !u.more()
     }
 
     pub fn write_rec(&mut self, nun: i32, rec: RecW) {
@@ -417,14 +458,8 @@ impl Io {
         self.write_rec_with(nun, |recs| recs.push_reals(v));
     }
 
-    fn write_rec_with(&mut self, nun: i32, push: impl FnOnce(&mut crate::tape::RecordBuf)) {
-        let u = self.unit(nun, false);
-        let pos = u.pos;
-        let recs = u.recs_mut();
-        recs.truncate(pos);
-        push(recs);
-        u.pos += 1;
-        u.dirty = true;
+    fn write_rec_with(&mut self, nun: i32, push: impl FnOnce(&mut RecordBuf)) {
+        push(self.unit(nun, false).recs_to_write());
     }
 }
 

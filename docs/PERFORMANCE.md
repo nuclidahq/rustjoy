@@ -3,7 +3,91 @@
 The full speed history of rustjoy against NJOY2016 and against earlier
 versions of the port. See the [README](../README.md#speed) for the summary.
 
-## Against optimised and unoptimised NJOY2016
+## All modules against optimised NJOY2016 (fifth round)
+
+This is the current state. `tools/speed.py` runs all the cases of the
+byte-for-byte comparison, one at a time, with NJOY2016 `-O3`, with rustjoy on
+one thread and with rustjoy on 4 threads. Wall-clock seconds, the sum of the
+best runs, on one Linux machine with 4 virtual CPUs (Intel Xeon, 2.1 GHz):
+
+| Module | Cases | NJOY2016 `-O3` | rustjoy, 1 thread | rustjoy, 4 threads | 1 thread | 4 threads |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| MODER | 428 | 104 | 14.5 | 14.2 | 7.1x | 7.3x |
+| RECONR | 177 | 297 | 73.8 | 38.1 | 4.0x | 7.8x |
+| BROADR | 166 | 210 | 111 | 49.7 | 1.9x | 4.2x |
+| HEATR | 119 | 132 | 46.8 | 46.8 | 2.8x | 2.8x |
+| THERMR | 63 | 341 | 100 | 32.1 | 3.4x | 10.6x |
+| UNRESR | 40 | 5.90 | 2.61 | 2.51 | 2.3x | 2.3x |
+| GASPR | 69 | 41.3 | 11.8 | 11.8 | 3.5x | 3.5x |
+| PURR | 120 | 69.2 | 43.0 | 21.8 | 1.6x | 3.2x |
+| LEAPR | 73 | 148 | 66.5 | 35.4 | 2.2x | 4.2x |
+| MIXR | 28 | 33.0 | 4.94 | 5.13 | 6.7x | 6.4x |
+| RESXSR | 18 | 18.7 | 6.19 | 6.06 | 3.0x | 3.1x |
+| DTFR | 33 | 1.36 | 0.61 | 0.59 | 2.2x | 2.3x |
+| GAMINR | 36 | 8.36 | 5.10 | 5.16 | 1.6x | 1.6x |
+| GROUPR | 163 | 64.1 | 26.9 | 26.1 | 2.4x | 2.5x |
+| POWR | 44 | 0.62 | 0.10 | 0.10 | 6.1x | 6.3x |
+| ERRORR | 121 | 461 | 232 | 128 | 2.0x | 3.6x |
+| COVR | 73 | 9.09 | 2.50 | 2.42 | 3.6x | 3.8x |
+| PLOTR | 46 | 3.37 | 1.21 | 1.25 | 2.8x | 2.7x |
+| VIEWR | 195 | 9.60 | 5.69 | 5.69 | 1.7x | 1.7x |
+| ACER | 380 | 280 | 55.1 | 55.8 | 5.1x | 5.0x |
+
+Two cases are not in the table: MODER `10_2_a`, whose input NJOY2016 cannot
+make, and VIEWR `v2_text2`, where the `-O3` build of NJOY2016 stopped with a
+segmentation fault in one of its runs.
+
+No case is slower than NJOY2016, but that was not so before this round. The
+first four rounds looked at the large cases. A run of all the cases showed that
+these were slower than NJOY2016 `-O3`:
+
+* short BROADR runs (up to 8x), because work arrays were cleared for each run;
+* the resonance covariances of ERRORR (up to 2.6x);
+* UNRESR and PURR on one thread;
+* GAMINR, the Bragg edges of LEAPR, the MF=6 data of GROUPR, and the
+  multilevel Breit-Wigner and R-matrix limited resonances of RECONR;
+* very short runs, and runs that read small binary tapes.
+
+What changed (no floating-point operation of a result or its order changes):
+
+* **Values that are the same are kept.** Logarithms, Coulomb functions,
+  interpolation weights and Kalbach-Mann factors are often needed again for
+  arguments that have the same bits. The result then has the same bits too.
+* **Two or four values at a time.** Resonances, quadrature points and spin
+  groups that do not depend on each other go through the same operations side
+  by side (SSE2, or AVX2 when the processor has it). Each sum still gets its
+  terms in the same order. Fused multiply-add is not used, because it changes
+  bits.
+* **Zeros are skipped.** In GROUPR, most groups of a feed function are zero.
+  Their number is found by a search, and they are not added.
+* **Searches.** A search in sorted bounds replaces a loop over all the groups.
+* **Tapes.** A tape is read in parts, when a run needs them, and binary tapes
+  are mapped into memory. A module that needs only the first lines of a tape
+  does not read the rest.
+* **Start.** The Linux programs are linked at a fixed address (`build.rs`). The
+  loader does not correct 14,000 addresses at each start (0.15 ms).
+
+The shortest runs only start and stop (about 2 ms). For the 54 short cases with
+the smallest gain, the two programs ran in turns, 200 times each: the median of
+rustjoy was lower in 53, and equal within 1% in the last (POWR `err_c_grp`,
+1,000 runs each).
+
+Against the `-O0` build, one run or the best of two (seconds):
+
+| Case | NJOY2016 `-O0` | rustjoy, 4 threads | Speed-up |
+| --- | ---: | ---: | ---: |
+| RECONR U-235, JENDL-3.3 (test 17) | 115 | 3.04 | 38x |
+| RECONR U-235, ENDF/B-VIII.0 (test 65) | 101 | 3.19 | 32x |
+| RECONR Pu-239 (test 27) | 19.3 | 1.15 | 17x |
+| BROADR U-235, ENDF/B-VIII.0 (test 65) | 34.7 | 3.72 | 9.3x |
+| LEAPR, test 80 | 199 | 24.4 | 8.2x |
+
+To run this again: `tools/speed.py <njoy -O3> <rustjoy> <out.jsonl> <corpus>...`
+on a machine where nothing else runs.
+
+## Against three builds of NJOY2016 (first measurement)
+
+This table and the rounds below are older than the table above.
 
 NJOY2016's CMake file sets no compiler flags of its own. With no build
 type, gfortran compiles with no optimisation (`-O0`); with
@@ -11,7 +95,7 @@ type, gfortran compiles with no optimisation (`-O0`); with
 reference for the byte-for-byte checks, because the port copies its
 arithmetic exactly (for example, `-O0` calls `__powidf2` for integer
 powers). But for speed, the fair baseline is the optimised build, which is
-the one that users run. The README shows the speed-up against `-O3`.
+the one that users run.
 
 NJOY2016 commit `ab27c64` built with gfortran 13.3 in three ways: CMake
 default (`-O0`), `-DCMAKE_Fortran_FLAGS=-O2`, and
