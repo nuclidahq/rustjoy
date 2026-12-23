@@ -369,6 +369,36 @@ def matxsr(
     first group structure of the tape: put "n" before "g". Returns the MATXS
     file."""
 
+def wimsr(
+    gendf: Tape,
+    *,
+    mat: int,
+    rdfid: float,
+    glam: Sequence[float],
+    iverw: int = 4,
+    groups: Optional[Sequence[int]] = None,
+    burnup: Union[None, Literal["suppress"], Tuple[float, Sequence[Tuple[int, float]]]] = None,
+    ntemp: int = 0,
+    nsigz: int = 0,
+    sgref: float = 1e10,
+    ires: int = 0,
+    sigp: float = 0.0,
+    mti: int = 0,
+    mtc: int = 0,
+    ip1opt: int = 1,
+    inorf: int = 0,
+    isof: int = 0,
+    ifprod: int = 0,
+    p1flx: Sequence[float] = (),
+    iprint: int = 0,
+    threads: Optional[int] = None,
+) -> Tape:
+    """glam: the Goldstein lambda of each resonance group. groups: (groups,
+    fast groups, resonance groups) and, if wanted, the reference group; None
+    is the 69 groups. burnup: None, "suppress", or (energy per fission,
+    [(WIMS identifier, number), ...]) with the capture product, the decay
+    product and the fission products. Returns the WIMS library file (text)."""
+
 class _PowrMat(TypedDict):
     mat: int
 

@@ -16,6 +16,9 @@
 //!   as their decks.
 //! * The `h2-matxsr` example as function calls gives the NJOY2016 reference
 //!   tapes; a matxsr call with GAMINR data gives the same tape as its deck.
+//! * The `pu241-wimsr` example as function calls gives the NJOY2016
+//!   reference tapes; a wimsr call with the other options gives the same
+//!   tape as its deck.
 //! * The `h2-covr` example as function calls gives the NJOY2016 reference
 //!   tapes; covr calls with more options give the same tapes as their
 //!   decks.
@@ -39,7 +42,7 @@ use common::{mask_tape, mask_text, sha256_hex};
 use rustjoy::api::{
     self, AcerFast, AcerOpts, AcerOutput, AcerThermal, BroadrOpts, CovrLibrary, CovrOpts, DataKind, DtfrOpts, ErrorrOpts, ErrorrTapes, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts,
     LeaprOpts, LeaprTemp, MatxsrOpts, MatxsrTapes, MixrOpts, PlotrAxes, PlotrCurve, PlotrData, PlotrOpts, PlotrPage, PlotrTapeData, PowrFast, PowrLib, PowrOpts, PowrThermal, PurrOpts, ReconrOpts, ResxsrOpts,
-    SelectOpts, TapeOutput, ThermrOpts, UnresrOpts,
+    SelectOpts, TapeOutput, ThermrOpts, UnresrOpts, WimsrBurnup, WimsrGroups, WimsrOpts,
 };
 use rustjoy::deck::Options;
 use rustjoy::tape::{Mode, Tape};
@@ -667,6 +670,96 @@ fn matxsr_with_photoatomic_data_gives_the_tape_of_its_deck() {
     // the default MAT of the photoatomic data (9200) is not on the tape
     let bad = MatxsrOpts { materials: vec![("u".into(), 9228, None)], ..m };
     assert!(api::matxsr(&tapes, &bad, &o).is_err());
+}
+
+/// `examples/pu241-wimsr` as function calls gives the NJOY2016 tapes, and
+/// wimsr with the other options gives the tapes of its decks.
+#[test]
+fn pu241_wimsr_gives_the_reference_tapes() {
+    let o = opts();
+    let temps = [300.0, 900.0];
+    let sigz = [1e10, 1000.0, 100.0];
+    let t21 = api::to_binary(&example_tape("pu241-wimsr", "tape20"), &o).unwrap().tape;
+    let r = ReconrOpts { label: "pendf for pu-241 wimsr example".into(), ..ReconrOpts::new(9443, 0.02) };
+    let t22 = api::reconr(&t21, &r, &o).unwrap().tape;
+    let t23 = api::broadr(&t21, &t22, &BroadrOpts::new(9443, &temps, 0.02), &o).unwrap().tape;
+    let t24 = api::unresr(&t21, &t23, &UnresrOpts::new(9443, &temps, &sigz), &o).unwrap().tape;
+    let th = ThermrOpts {
+        mat_thermal: 0,
+        mat: 9443,
+        nbin: 8,
+        temperatures: temps.to_vec(),
+        iinc: 1,
+        icoh: 0,
+        iform: Some(0),
+        natom: Some(1),
+        mtref: 221,
+        iprint: 0,
+        tol: 0.05,
+        emax: 4.2,
+    };
+    let t25 = api::thermr(None, &t24, &th, &o).unwrap().tape;
+    let mt = |mf: i32, mt: Option<i32>| (mf, mt, String::new());
+    let g = GrouprOpts {
+        mat: 9443,
+        ign: 9,
+        iwt: 5,
+        lord: 1,
+        iprint: 0,
+        title: "pu-241 69 groups for wims".into(),
+        temperatures: temps.to_vec(),
+        sigma_zeros: sigz.to_vec(),
+        reactions: vec![mt(3, None), mt(3, Some(221)), mt(3, Some(452)), mt(6, None), mt(6, Some(221))],
+        output: Mode::Binary,
+        ..Default::default()
+    };
+    let t26 = api::groupr(&t21, &t25, &g, &o).unwrap().tape;
+    let one = [1.0; 13];
+    let burnup = WimsrBurnup::Data {
+        efiss: 3.24e-11,
+        capture: (9444, 1.0),
+        decay: (9543, 1.53e-9),
+        fission: vec![(4149, 0.05)],
+    };
+    let d = WimsrOpts { iprint: 1, burnup, ires: 2, sigp: 11.5, mti: 221, isof: 1, ..WimsrOpts::new(9443, 9443.1, &one) };
+    let e = WimsrOpts { iverw: 5, ntemp: 1, sigp: 11.5, mti: 221, ip1opt: 0, ..WimsrOpts::new(9443, 9443.2, &one) };
+    let t27 = api::wimsr(&t26, &d, &o).unwrap().tape;
+    let t28 = api::wimsr(&t26, &e, &o).unwrap().tape;
+    check_reference(
+        "pu241-wimsr",
+        &[
+            ("tape21", &t21),
+            ("tape22", &t22),
+            ("tape23", &t23),
+            ("tape24", &t24),
+            ("tape25", &t25),
+            ("tape26", &t26),
+            ("tape27", &t27),
+            ("tape28", &t28),
+        ],
+    );
+
+    // card 2a, the current spectrum, no burnup data, a fission product
+    let x = WimsrOpts {
+        iprint: 2,
+        groups: Some(WimsrGroups { ngnd: 69, nfg: 14, nrg: 3, igref: Some(13) }),
+        burnup: WimsrBurnup::Suppress,
+        ntemp: 1,
+        nsigz: 2,
+        sgref: 1000.0,
+        ires: 1,
+        mti: 221,
+        inorf: 1,
+        ifprod: 1,
+        p1flx: vec![1.0, 1.5, 2.0, 2.5, 3.0, 3.5],
+        ..WimsrOpts::new(9443, 41.0, &[0.5, 0.25, 0.125])
+    };
+    let r = api::wimsr(&t26, &x, &o).unwrap();
+    let cards = "-20 21/\n2 4 9/\n69 14 3 13/\n9443 0 41. -1/\n1 2 1000. 1 0. 221 0 1 1 0 1 6/\n.5 .25 .125/\n\
+                 1. 1.5 2. 2.5 3. 3.5/\n";
+    check_same_as_deck("wimsr", &r, "tape21", "wimsr", cards, &[("tape20", &t26)]);
+    // a material that is not on the tape
+    assert!(api::wimsr(&t26, &WimsrOpts::new(9999, 1.0, &one), &o).is_err());
 }
 
 /// The 141 group bounds of `examples/fe-groupr/input`.

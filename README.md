@@ -31,11 +31,11 @@ It is a **drop-in replacement for NJOY**: give it your existing NJOY input
 deck and tapes, and it writes the same tapes and the same listing, byte for
 byte.
 
-**21 modules are ported**, each in full:
+**22 modules are ported**, each in full:
 
 `MODER` · `RECONR` · `BROADR` · `HEATR` · `THERMR` · `UNRESR` · `GASPR` ·
-`PURR` · `LEAPR` · `MIXR` · `RESXSR` · `MATXSR` · `DTFR` · `GAMINR` · `GROUPR` ·
-`POWR` · `ERRORR` · `COVR` · `PLOTR` · `VIEWR` · `ACER`
+`PURR` · `LEAPR` · `MIXR` · `RESXSR` · `MATXSR` · `WIMSR` · `DTFR` · `GAMINR` ·
+`GROUPR` · `POWR` · `ERRORR` · `COVR` · `PLOTR` · `VIEWR` · `ACER`
 
 ### Why rewrite NJOY in Rust?
 
@@ -44,7 +44,7 @@ it is a large Fortran program that is hard to build, embed and speed up.
 rustjoy keeps the results and changes the rest:
 
 * ⚡ **Faster.** On one thread, 2.8× faster than an optimised NJOY2016 build
-  in total over [2,736 cases](#speed), and not slower on any of them. More
+  in total over [3,197 cases](#speed), and not slower on any of them. More
   threads make it faster still, and never change a single output byte.
 * 📦 **Easy to install.** `pip install rustjoy` gives ready-made wheels for
   Linux, macOS and Windows. You do not need a Fortran compiler.
@@ -171,10 +171,10 @@ rustjoy < input
 
 `NJOY_THREADS=n` sets the number of threads (default: the number of CPUs;
 `1` turns them off). The output is the same for any value. A deck can use
-any of the 21 ported modules; for a module that is not ported, run it with
+any of the 22 ported modules; for a module that is not ported, run it with
 NJOY2016 on the same tapes.
 
-[`examples/`](examples) has 17 ready-to-run input decks with their ENDF files.
+[`examples/`](examples) has 18 ready-to-run input decks with their ENDF files.
 
 ### Rust library
 
@@ -238,6 +238,7 @@ options, data formats and error exits that the test suite does not use.
 | MIXR   | –   | 28  | ✅ 28 / 28   | 99.4% |
 | RESXSR | –   | 18  | ✅ 18 / 18   | 99.5% |
 | MATXSR | 3   | 341 | ✅ 344 / 344 | 92.8% |
+| WIMSR  | 2   | 459 | ✅ 461 / 461 | 99.3% |
 | DTFR   | 1   | 32  | ✅ 33 / 33   | 98.9% |
 | GAMINR | 3   | 33  | ✅ 36 / 36   | 99.0% |
 | GROUPR | 48  | 115 | ✅ 163 / 163 | 89.3% |
@@ -247,7 +248,7 @@ options, data formats and error exits that the test suite does not use.
 | PLOTR  | 2   | 44  | ✅ 46 / 46   | 92.4% |
 | VIEWR  | 113 | 83  | ✅ 196 / 196 | 99.4% |
 | ACER   | 182 | 198 | ✅ 380 / 380 | 86.1% |
-| **Total** | **1,062** | **1,662** | **✅ 2,724 / 2,724** | |
+| **Total** | **1,064** | **2,121** | **✅ 3,185 / 3,185** | |
 
 "–": no NJOY2016 test calls this module. Not in the totals: 6 RECONR cases
 with made-up Adler-Adler and hybrid data, where NJOY2016 reads an unset
@@ -273,7 +274,7 @@ checked](#how-equivalence-is-checked) describes the method.
 ## Speed
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/nuclidahq/rustjoy/main/docs/assets/speedup.svg" alt="On one thread, each rustjoy module is 1.6 to 7.1 times faster than an optimised NJOY2016 build" width="720">
+  <img src="https://raw.githubusercontent.com/nuclidahq/rustjoy/main/docs/assets/speedup.svg" alt="On one thread, each rustjoy module is 1.6 to 7.5 times faster than an optimised NJOY2016 build" width="720">
 </p>
 
 The benchmark is rustjoy on **one thread** against NJOY2016 built with `-O3`:
@@ -285,7 +286,7 @@ The benchmark is rustjoy on **one thread** against NJOY2016 built with `-O3`:
 | RECONR Pu-239 (test 27) | 8.3 s | **2.3 s** | **3.7×** | 1.0 s |
 | LEAPR, test 80 | 109 s | **46.8 s** | **2.3×** | 20.4 s |
 | BROADR U-235, ENDF/B-VIII.0 (test 65) | 9.0 s | **6.7 s** | **1.4×** | 3.0 s |
-| **All 21 modules, 2,736 cases** | 2,264 s | **816 s** | **2.8×** | 494 s |
+| **All 22 modules, 3,197 cases** | 2,277 s | **818 s** | **2.8×** | 496 s |
 
 Wall-clock time on one Linux machine (the best run of each program). NJOY2016
 is the Release build (`cmake -DCMAKE_BUILD_TYPE=Release`, gfortran 13 `-O3`).
@@ -295,8 +296,8 @@ The cases are those of the byte-for-byte comparison, the small ones too. With
 **No case is slower than NJOY2016** on one thread:
 
 * 329 cases of 1 s or more: at least 1.27× faster.
-* 1,998 cases of 10 ms or more: all are faster.
-* 738 shorter cases, of which many only start and stop with an error message
+* 2,126 cases of 10 ms or more: all are faster.
+* 1,071 shorter cases, of which many only start and stop with an error message
   (about 2 ms): faster, by a few per cent for the shortest.
 
 NJOY2016's own CMake default build has no optimisation (`-O0`). That build
@@ -395,7 +396,7 @@ The library has its own tests, in three groups:
 * **Integration tests** run the operations on real ENDF files
   (`tests/flow.rs` and `python/tests/integration/`).
 * **Example tests**: `python/tests/examples/` has one Python file for
-  each of the 17 decks (`test_NAME.py` for `examples/NAME/input`). Each
+  each of the 18 decks (`test_NAME.py` for `examples/NAME/input`). Each
   file does the work of its deck with the Python operations and compares the
   files with the same NJOY2016 checksums. The docs page "Validation of the
   examples" tells where an operation is not byte for byte the same as an NJOY
@@ -485,6 +486,11 @@ runs thousands of cases made from the NJOY2016 test suite.
    and limits that no evaluation here has, then MATXSR). 100 of them
    are for input with which NJOY2016 can give wrong data (the port must give
    the same wrong data), and 120 have a damaged tape.
+   **WIMSR corpus**: the one WIMSR call of the test suite (test 11), with a
+   binary and a text tape, and `tools/make_variants_wimsr.py` adds 459
+   variants (GENDF tapes from GROUPR by the Fortran, or written by the
+   script, then WIMSR). 30 of them are for input with which NJOY2016 can
+   give wrong data, and 279 have a damaged tape.
    **DTFR corpus**: the same for the one DTFR call (test 03), and
    `tools/make_variants_dtfr.py` adds 32 variants (the module chain of a
    test up to its GROUPR run, or RECONR, BROADR, GROUPR or GAMINR, by the
@@ -668,6 +674,32 @@ purpose:
 * MATXSR does not check some of its arrays (for example 3,000 vector and
   3,000 matrix names). The port has some space after the main array and
   then stops with a panic, where the Fortran writes over other data.
+* WIMSR with P1 matrices (`ip1opt=0`) uses its group number before it sets
+  it. GENDF tapes with two or more sigma zeros can then lose the P1 data of
+  the first section of File 6. GROUPR normally writes MT2 first, and that
+  loss does no harm, because WIMSR takes MT2 later. The number is what is on
+  the stack: with resonance tables `ires*nsigz+1`, else a part of a number
+  of the fission spectrum, or 0. The port uses the same number.
+* WIMSR writes a scattering band of only one group with its length (1) but
+  without its value, so a program that reads the file gets out of step. The
+  P1 blocks have the value.
+* WIMSR reads only the first 306 words of the group structure. With more than
+  about 300 groups, the highest group bounds are 0 (unset memory in
+  NJOY2016), and the slowing-down powers of those groups are wrong.
+* WIMSR makes wrong resonance tables from a record of more than 306 words (for
+  example 10 sigma zeros with 20 Legendre orders), because it takes the
+  numbers from the last page of the record.
+* WIMSR keeps the capture cross section of the temperature before if a
+  temperature has no MT102, and puts the correction of the resonance tables
+  for that one sigma zero too far.
+* WIMSR rounds the normalisation of the current spectrum in the listing down
+  to a whole number, because the variable is an integer. It is 0 if the flux
+  of the reference group is more than 1, and then the printed spectrum is 0.
+  The output tape does not have this spectrum.
+* WIMSR does not check some limits of NJOY2016: 10 temperatures, and 98
+  time-dependent isotopes (the check is at 100). The port stops with a panic
+  where the Fortran writes past its arrays. With damaged GENDF tapes, NJOY2016
+  can use memory that it did not set; the port uses zeros there.
 * DTFR with `nplot=0` writes its plot commands to unit 0, which is the
   listing (`nsyso` is `ERROR_UNIT`, connected to `output`). The port
   writes them to the listing too.

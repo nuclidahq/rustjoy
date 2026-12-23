@@ -24,7 +24,7 @@ use pyo3::types::{PyBytes, PyDict};
 use njoy::api::{
     self, AcerFast, AcerOpts, AcerOutput, AcerThermal, BroadrOpts, CovrLibrary, CovrOpts, DataKind, DtfrOpts, ErrorrOpts, ErrorrTapes, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts,
     LeaprOpts, LeaprSecondary, LeaprTemp, MatxsrOpts, MatxsrTapes, MixrOpts, PlotrAxes, PlotrCurve, PlotrData, PlotrOpts, PlotrPage, PlotrTapeData, PowrFast, PowrLib, PowrOpts, PowrThermal, PurrOpts, ReconrOpts,
-    ResxsrOpts, SelectOpts, TapeOutput, ThermrOpts, UnresrOpts,
+    ResxsrOpts, SelectOpts, TapeOutput, ThermrOpts, UnresrOpts, WimsrBurnup, WimsrGroups, WimsrOpts,
 };
 use njoy::deck::{self, Options};
 use njoy::tape::{self, Mode};
@@ -908,6 +908,100 @@ fn matxsr(
 }
 
 // ---------------------------------------------------------------------------
+// wimsr
+
+/// One material of a library for the reactor codes WIMS-D and WIMS-E, from a
+/// GROUPR tape. `glam` has the Goldstein lambda of each resonance group.
+/// `groups` is (number of groups, fast groups, resonance groups) with the
+/// reference group as an optional fourth number, or None for the 69 groups.
+/// `burnup` is None, "suppress", or (energy per fission, list): the list has
+/// (WIMS identifier, number) for the capture product (yield), the decay
+/// product (decay constant) and each fission product (yield).
+#[pyfunction]
+#[pyo3(signature = (gendf, *, mat, rdfid, glam, iverw=4, groups=None, burnup=None, ntemp=0, nsigz=0, sgref=1e10,
+                    ires=0, sigp=0.0, mti=0, mtc=0, ip1opt=1, inorf=0, isof=0, ifprod=0, p1flx=Vec::new(),
+                    iprint=0, threads=None))]
+#[allow(clippy::too_many_arguments)]
+fn wimsr(
+    py: Python<'_>,
+    gendf: &Bound<'_, Tape>,
+    mat: i32,
+    rdfid: f64,
+    glam: Vec<f64>,
+    iverw: i32,
+    groups: Option<Vec<i32>>,
+    burnup: Option<Bound<'_, PyAny>>,
+    ntemp: i32,
+    nsigz: i32,
+    sgref: f64,
+    ires: i32,
+    sigp: f64,
+    mti: i32,
+    mtc: i32,
+    ip1opt: i32,
+    inorf: i32,
+    isof: i32,
+    ifprod: i32,
+    p1flx: Vec<f64>,
+    iprint: i32,
+    threads: Option<i64>,
+) -> PyResult<Tape> {
+    let groups = match groups.as_deref() {
+        None => None,
+        Some(&[ngnd, nfg, nrg]) => Some(WimsrGroups { ngnd, nfg, nrg, igref: None }),
+        Some(&[ngnd, nfg, nrg, igref]) => Some(WimsrGroups { ngnd, nfg, nrg, igref: Some(igref) }),
+        Some(_) => return Err(PyValueError::new_err("wimsr: groups has 3 or 4 numbers")),
+    };
+    let (ngnd, nrg) = groups.map_or((69, 13), |g| (g.ngnd, g.nrg));
+    if glam.len() as i32 != nrg {
+        return Err(PyValueError::new_err(format!("wimsr: one lambda for each resonance group ({})", nrg)));
+    }
+    if p1flx.len() as i32 > ngnd {
+        return Err(PyValueError::new_err(format!("wimsr: more currents than groups ({})", ngnd)));
+    }
+    let burnup = match burnup {
+        None => WimsrBurnup::Empty,
+        Some(b) => match b.extract::<String>() {
+            Ok(s) if s == "suppress" => WimsrBurnup::Suppress,
+            Ok(s) => return Err(PyValueError::new_err(format!("wimsr: burnup {:?}", s))),
+            Err(_) => {
+                let (efiss, v) = b.extract::<(f64, Vec<(i32, f64)>)>()?;
+                match v.as_slice() {
+                    [capture, decay, fission @ ..] => {
+                        WimsrBurnup::Data { efiss, capture: *capture, decay: *decay, fission: fission.to_vec() }
+                    }
+                    _ => return Err(PyValueError::new_err("wimsr: burnup needs a capture and a decay product")),
+                }
+            }
+        },
+    };
+    let x = WimsrOpts {
+        iprint,
+        iverw,
+        groups,
+        mat,
+        rdfid,
+        burnup,
+        ntemp,
+        nsigz,
+        sgref,
+        ires,
+        sigp,
+        mti,
+        mtc,
+        ip1opt,
+        inorf,
+        isof,
+        ifprod,
+        glam,
+        p1flx,
+    };
+    let g = get(gendf);
+    let o = options(threads)?;
+    run(py, || api::wimsr(&g, &x, &o)).map(Tape::from_output)
+}
+
+// ---------------------------------------------------------------------------
 // dtfr, powr
 
 /// DTF format tables from a GENDF tape (`pendf` can be None). `edits` is a
@@ -1628,6 +1722,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(groupr, m)?)?;
     m.add_function(wrap_pyfunction!(dtfr, m)?)?;
     m.add_function(wrap_pyfunction!(matxsr, m)?)?;
+    m.add_function(wrap_pyfunction!(wimsr, m)?)?;
     m.add_function(wrap_pyfunction!(powr, m)?)?;
     m.add_function(wrap_pyfunction!(errorr, m)?)?;
     m.add_function(wrap_pyfunction!(covr, m)?)?;

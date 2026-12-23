@@ -1,6 +1,6 @@
 //! `rustjoy`: a Rust port of the MODER, RECONR, BROADR, HEATR, THERMR,
-//! UNRESR, GASPR, PURR, LEAPR, MIXR, RESXSR, MATXSR, DTFR, GAMINR, GROUPR,
-//! POWR, ERRORR, COVR, PLOTR, VIEWR and ACER modules of NJOY2016.
+//! UNRESR, GASPR, PURR, LEAPR, MIXR, RESXSR, MATXSR, WIMSR, DTFR, GAMINR,
+//! GROUPR, POWR, ERRORR, COVR, PLOTR, VIEWR and ACER modules of NJOY2016.
 //!
 //! Usage is the same as `njoy`: the input deck is read from standard input,
 //! the listing is written to the file `output`, terminal messages go to

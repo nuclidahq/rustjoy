@@ -1,6 +1,6 @@
 //! Rust port of the MODER, RECONR, BROADR, HEATR, THERMR, UNRESR, GASPR,
-//! PURR, LEAPR, MIXR, RESXSR, MATXSR, DTFR, GAMINR, GROUPR, POWR, ERRORR,
-//! COVR, PLOTR, VIEWR and ACER modules of NJOY2016, and of PREPRO.
+//! PURR, LEAPR, MIXR, RESXSR, MATXSR, WIMSR, DTFR, GAMINR, GROUPR, POWR,
+//! ERRORR, COVR, PLOTR, VIEWR and ACER modules of NJOY2016, and of PREPRO.
 
 /// The version of rustjoy.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -55,5 +55,6 @@ pub mod acer;
 pub mod plotr;
 pub mod prepro;
 pub mod viewr;
+pub mod wimsr;
 #[path = "../prustpro/mod.rs"]
 pub mod prustpro;

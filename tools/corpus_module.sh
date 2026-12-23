@@ -40,7 +40,7 @@ case $M in
   mixr|resxsr|powr)
     python3 "$R/tools/make_variants_$M.py" "$N" "$O/$M-var"
     ;;
-  heatr|moder|thermr|unresr|gaspr|purr|gaminr|groupr|errorr|covr|plotr|matxsr)
+  heatr|moder|thermr|unresr|gaspr|purr|gaminr|groupr|errorr|covr|plotr|matxsr|wimsr)
     python3 "$R/tools/build_corpus.py" "$N" "$O/$M" --module "$M"
     python3 "$R/tools/make_variants_$M.py" "$N" "$O/$M-var"
     ;;

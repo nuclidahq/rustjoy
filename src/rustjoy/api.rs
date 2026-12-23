@@ -1349,6 +1349,152 @@ pub fn matxsr(tapes: &MatxsrTapes, o: &MatxsrOpts, opts: &Options) -> Result<Tap
 }
 
 // ---------------------------------------------------------------------------
+// wimsr
+
+/// The group structure of [`wimsr`] (the NJOY input card 2a).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WimsrGroups {
+    /// The number of groups (`ngnd`).
+    pub ngnd: i32,
+    /// The number of fast groups (`nfg`).
+    pub nfg: i32,
+    /// The number of resonance groups (`nrg`).
+    pub nrg: i32,
+    /// The reference group (`igref`); `None` is the last fast group.
+    pub igref: Option<i32>,
+}
+
+/// The burnup data of [`wimsr`] (`iburn`, and the NJOY input cards 5 and 6).
+/// Each pair is the WIMS identifier of a nuclide and a number.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum WimsrBurnup {
+    /// No burnup data are given (`iburn` 0): the file has an empty set.
+    #[default]
+    Empty,
+    /// The file has no burnup data (`iburn` -1).
+    Suppress,
+    /// Burnup data (`iburn` 1).
+    Data {
+        /// The energy released per fission (`efiss`).
+        efiss: f64,
+        /// The product of capture, and its yield.
+        capture: (i32, f64),
+        /// The product of decay (0 if stable), and the decay constant in 1/s.
+        decay: (i32, f64),
+        /// The fission products, and their yields.
+        fission: Vec<(i32, f64)>,
+    },
+}
+
+/// Options for [`wimsr`] (the NJOY input cards 2 to 8).
+#[derive(Clone, Debug)]
+pub struct WimsrOpts {
+    /// The print option: 0 min, 1 regular, 2 also intermediate results.
+    pub iprint: i32,
+    /// The WIMS version (`iverw`): 4 WIMS-D, 5 WIMS-E.
+    pub iverw: i32,
+    /// The groups; `None` is the 69-group structure (14 fast groups and 13
+    /// resonance groups).
+    pub groups: Option<WimsrGroups>,
+    /// The MAT number of the material.
+    pub mat: i32,
+    /// The identification of the material in the WIMS library.
+    pub rdfid: f64,
+    /// The burnup data.
+    pub burnup: WimsrBurnup,
+    /// The number of temperatures; 0 is all on the tape.
+    pub ntemp: i32,
+    /// The number of sigma zeros; 0 is all on the tape.
+    pub nsigz: i32,
+    /// The reference sigma zero. With 1e10 or more, all the cross sections
+    /// are at infinite dilution, but the elastic matrix is fully shielded.
+    pub sgref: f64,
+    /// The number of temperatures of the resonance tables; 0 is no tables.
+    pub ires: i32,
+    /// The potential cross section; 0 is the elastic cross section.
+    pub sigp: f64,
+    /// The MT number of thermal inelastic scattering; 0 is none.
+    pub mti: i32,
+    /// The MT number of thermal elastic scattering; 0 is none.
+    pub mtc: i32,
+    /// The P1 matrices: 0 in the file, 1 not in the file, but the P0
+    /// in-group terms have the correction.
+    pub ip1opt: i32,
+    /// Resonance fission: 0 in the tables, 1 not in the tables.
+    pub inorf: i32,
+    /// The fission spectrum: 0 not in the file, 1 in the file.
+    pub isof: i32,
+    /// 1 for a fission product.
+    pub ifprod: i32,
+    /// The Goldstein lambdas, one for each resonance group.
+    pub glam: Vec<f64>,
+    /// The neutron current spectrum for the transport correction (`p1flx`),
+    /// from the first group on. The groups that are not given have the P1
+    /// flux of the tape.
+    pub p1flx: Vec<f64>,
+}
+
+impl WimsrOpts {
+    /// `mat`, `rdfid`, `glam`, and the NJOY default for each other option
+    /// (infinite dilution, no thermal data).
+    pub fn new(mat: i32, rdfid: f64, glam: &[f64]) -> WimsrOpts {
+        WimsrOpts {
+            iprint: 0,
+            iverw: 4,
+            groups: None,
+            mat,
+            rdfid,
+            burnup: WimsrBurnup::Empty,
+            ntemp: 0,
+            nsigz: 0,
+            sgref: 1e10,
+            ires: 0,
+            sigp: 0.0,
+            mti: 0,
+            mtc: 0,
+            ip1opt: 1,
+            inorf: 0,
+            isof: 0,
+            ifprod: 0,
+            glam: glam.to_vec(),
+            p1flx: Vec::new(),
+        }
+    }
+}
+
+/// One material of a library for the reactor codes WIMS-D and WIMS-E, from a
+/// GROUPR tape (unit 20). The output is a text tape (unit 21).
+pub fn wimsr(gendf: &Tape, o: &WimsrOpts, opts: &Options) -> Result<TapeOutput, NjoyError> {
+    let (ngnd, nrg) = o.groups.map_or((69, 13), |g| (g.ngnd, g.nrg));
+    assert!(o.glam.len() as i32 == nrg, "wimsr: one lambda for each resonance group ({})", nrg);
+    assert!(o.p1flx.len() as i32 <= ngnd, "wimsr: more currents than groups ({})", ngnd);
+    let mut cards = ints(&[unit(20, gendf.mode), 21]);
+    cards.push_str(&ints(&[o.iprint, o.iverw, if o.groups.is_some() { 9 } else { 0 }]));
+    if let Some(g) = o.groups {
+        cards.push_str(&ints(&[g.ngnd, g.nfg, g.nrg, g.igref.unwrap_or(0)]));
+    }
+    let iburn = match o.burnup {
+        WimsrBurnup::Empty => 0,
+        WimsrBurnup::Suppress => -1,
+        WimsrBurnup::Data { .. } => 1,
+    };
+    cards.push_str(&format!("{} 0 {} {}/\n", o.mat, real(o.rdfid), iburn));
+    cards.push_str(&format!("{} {} {} {} {} ", o.ntemp, o.nsigz, real(o.sgref), o.ires, real(o.sigp)));
+    cards.push_str(&ints(&[o.mti, o.mtc, o.ip1opt, o.inorf, o.isof, o.ifprod, o.p1flx.len() as i32]));
+    if let WimsrBurnup::Data { efiss, capture, decay, fission } = &o.burnup {
+        cards.push_str(&format!("{} {}/\n", fission.len() + 2, real(*efiss)));
+        for (id, x) in [capture, decay].into_iter().chain(fission) {
+            cards.push_str(&format!("{} {}/\n", id, real(*x)));
+        }
+    }
+    cards.push_str(&reals(&o.glam));
+    if !o.p1flx.is_empty() {
+        cards.push_str(&reals(&o.p1flx));
+    }
+    run("wimsr", &cards, &[gendf], 21, opts)
+}
+
+// ---------------------------------------------------------------------------
 // powr
 
 /// A material of the fast library of [`powr`] (lib 1; NJOY cards 3 to 5).
