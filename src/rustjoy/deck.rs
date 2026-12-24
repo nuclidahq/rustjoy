@@ -32,7 +32,7 @@ use crate::fio::{Exit, Io, Kind};
 use crate::samm::Samm;
 use crate::tape::{Tape, TapeStore};
 use crate::{
-    broadr, covr, dtfr, errorr, ffmt, gaminr, gaspr, groupr, heatr, leapr, mixr, moder, powr, purr, reconr, resxsr, thermr,
+    broadr, covr, dtfr, errorr, ffmt, gaminr, gaspr, groupr, heatr, leapr, matxsr, mixr, moder, powr, purr, reconr, resxsr, thermr,
     plotr, unresr, util, viewr, acer,
 };
 
@@ -195,6 +195,7 @@ pub struct DeckState {
     unresr: Lazy<unresr::Unresr>,
     purr: Lazy<purr::Purr>,
     leapr: Lazy<leapr::Leapr>,
+    matxsr: Lazy<matxsr::Matxsr>,
     mixr: Lazy<mixr::Mixr>,
     resxsr: Lazy<resxsr::Resxsr>,
     dtfr: Lazy<dtfr::Dtfr>,
@@ -227,6 +228,7 @@ impl DeckState {
             unresr: Lazy::new(unresr::Unresr::new),
             purr: Lazy::new(purr::Purr::new),
             leapr: Lazy::new(leapr::Leapr::new),
+            matxsr: Lazy::new(matxsr::Matxsr::new),
             mixr: Lazy::new(mixr::Mixr::new),
             resxsr: Lazy::new(resxsr::Resxsr::new),
             dtfr: Lazy::new(dtfr::Dtfr::new),
@@ -283,6 +285,7 @@ impl DeckState {
             "gaspr" => gaspr::gaspr(c),
             "purr" => self.purr.get().purr(c),
             "leapr" => self.leapr.get().leapr(c),
+            "matxsr" => self.matxsr.get().matxsr(c),
             "mixr" => self.mixr.get().mixr(c),
             "resxsr" => self.resxsr.get().resxsr(c),
             "dtfr" => self.dtfr.get().dtfr(c),

@@ -6,8 +6,8 @@
 # Usage: tools/ci_module.sh MODULE NJOY2016_DIR WORK_DIR
 #
 # MODULE        reconr, broadr, heatr, moder, thermr, unresr, gaspr, purr,
-#               leapr, mixr, resxsr, dtfr, gaminr, groupr, powr, errorr,
-#               covr, viewr, plotr or acer
+#               leapr, mixr, resxsr, matxsr, dtfr, gaminr, groupr, powr,
+#               errorr, covr, viewr, plotr or acer
 # NJOY2016_DIR  a checkout of https://github.com/njoy/NJOY2016 (commit ab27c64)
 # WORK_DIR      a new directory; it is created and nothing in it is deleted
 #
@@ -126,7 +126,7 @@ case $M in
     check "$M-var" "$F" "$RUST" "$W/corpus-var"
     case $M in thermr|purr) threads "$M" "$C"; threads "$M-var" "$W/corpus-var";; heatr|groupr|gaminr) threads "$M" "$C";; esac
     ;;
-  errorr|covr|plotr)
+  errorr|covr|plotr|matxsr)
     python3 "$R/tools/build_corpus.py" "$N" "$C" --module "$M"
     python3 "$R/tools/make_variants_$M.py" "$N" "$W/corpus-var"
     check "$M" "$F" "$RUST" "$C"

@@ -23,7 +23,7 @@ use pyo3::types::{PyBytes, PyDict};
 
 use njoy::api::{
     self, AcerFast, AcerOpts, AcerOutput, AcerThermal, BroadrOpts, CovrLibrary, CovrOpts, DataKind, DtfrOpts, ErrorrOpts, ErrorrTapes, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts,
-    LeaprOpts, LeaprSecondary, LeaprTemp, MixrOpts, PlotrAxes, PlotrCurve, PlotrData, PlotrOpts, PlotrPage, PlotrTapeData, PowrFast, PowrLib, PowrOpts, PowrThermal, PurrOpts, ReconrOpts,
+    LeaprOpts, LeaprSecondary, LeaprTemp, MatxsrOpts, MatxsrTapes, MixrOpts, PlotrAxes, PlotrCurve, PlotrData, PlotrOpts, PlotrPage, PlotrTapeData, PowrFast, PowrLib, PowrOpts, PowrThermal, PurrOpts, ReconrOpts,
     ResxsrOpts, SelectOpts, TapeOutput, ThermrOpts, UnresrOpts,
 };
 use njoy::deck::{self, Options};
@@ -842,6 +842,72 @@ fn groupr(
 }
 
 // ---------------------------------------------------------------------------
+// matxsr
+
+/// A MATXS file (the multigroup library that TRANSX reads). `neutron`,
+/// `proton`, ..., `photonuclear` are GROUPR tapes for these incident
+/// particles, `photoatomic` is a GAMINR tape. `particles` is a list of (name,
+/// number of groups), `data_types` of (name, input particle, output particle)
+/// with the names of the particles, and `materials` of (name, MAT) or (name,
+/// MAT, MAT of the photoatomic data).
+#[pyfunction]
+#[pyo3(signature = (neutron=None, *, particles, data_types, materials, photoatomic=None, proton=None,
+                    deuteron=None, triton=None, he3=None, alpha=None, photonuclear=None, version=0, user="",
+                    text=Vec::new(), output="binary", threads=None))]
+#[allow(clippy::too_many_arguments)]
+fn matxsr(
+    py: Python<'_>,
+    neutron: Option<Bound<'_, Tape>>,
+    particles: Vec<(String, i32)>,
+    data_types: Vec<(String, String, String)>,
+    materials: Vec<Bound<'_, PyAny>>,
+    photoatomic: Option<Bound<'_, Tape>>,
+    proton: Option<Bound<'_, Tape>>,
+    deuteron: Option<Bound<'_, Tape>>,
+    triton: Option<Bound<'_, Tape>>,
+    he3: Option<Bound<'_, Tape>>,
+    alpha: Option<Bound<'_, Tape>>,
+    photonuclear: Option<Bound<'_, Tape>>,
+    version: i32,
+    user: &str,
+    text: Vec<String>,
+    output: &str,
+    threads: Option<i64>,
+) -> PyResult<Tape> {
+    for (what, n, max) in
+        [("particles", particles.len(), 10), ("data types", data_types.len(), 10), ("materials", materials.len(), 250)]
+    {
+        if n < 1 || n > max {
+            return Err(PyValueError::new_err(format!("matxsr: 1 to {} {}", max, what)));
+        }
+    }
+    let index = |name: &str| {
+        particles
+            .iter()
+            .position(|p| p.0 == name)
+            .ok_or_else(|| PyValueError::new_err(format!("matxsr: no particle {:?}", name)))
+    };
+    let data_types =
+        data_types.iter().map(|(n, i, j)| Ok((n.clone(), index(i)?, index(j)?))).collect::<PyResult<Vec<_>>>()?;
+    let materials = materials
+        .iter()
+        .map(|m| match m.extract::<(String, i32)>() {
+            Ok((n, mat)) => Ok((n, mat, None)),
+            Err(_) => m.extract::<(String, i32, Option<i32>)>(),
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    let x = MatxsrOpts { version, user: user.to_string(), text, particles, data_types, materials, output: parse_mode(output)? };
+    let ts = [neutron, photoatomic, proton, deuteron, triton, he3, alpha, photonuclear].map(|t| t.as_ref().map(get));
+    let o = options(threads)?;
+    run(py, || {
+        let [neutron, photoatomic, proton, deuteron, triton, he3, alpha, photonuclear] = ts.each_ref().map(|t| t.as_ref());
+        let t = MatxsrTapes { neutron, photoatomic, proton, deuteron, triton, he3, alpha, photonuclear };
+        api::matxsr(&t, &x, &o)
+    })
+    .map(Tape::from_output)
+}
+
+// ---------------------------------------------------------------------------
 // dtfr, powr
 
 /// DTF format tables from a GENDF tape (`pendf` can be None). `edits` is a
@@ -1561,6 +1627,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(gaminr, m)?)?;
     m.add_function(wrap_pyfunction!(groupr, m)?)?;
     m.add_function(wrap_pyfunction!(dtfr, m)?)?;
+    m.add_function(wrap_pyfunction!(matxsr, m)?)?;
     m.add_function(wrap_pyfunction!(powr, m)?)?;
     m.add_function(wrap_pyfunction!(errorr, m)?)?;
     m.add_function(wrap_pyfunction!(covr, m)?)?;

@@ -6,6 +6,10 @@ The output of all the modules is the same as before.
 
 ### Added
 
+* MATXSR: the MATXS multigroup library for TRANSX. In decks, in Rust
+  (`rustjoy::api::matxsr`) and in Python (`rustjoy.njoy.matxsr`), with the
+  example `h2-matxsr`. 344 cases are byte for byte the same as NJOY2016, also where
+  NJOY2016 gives wrong data (see "Known limits" in the README).
 * `CancelToken` (`run(..., cancel=token)`; Rust: `rustjoy::cancel`, and
   `cancel` of `Runner` and `RecipeRunner`) stops a run from another thread,
   also in the middle of a module. The run raises `Cancelled`.

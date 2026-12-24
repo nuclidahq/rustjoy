@@ -25,6 +25,7 @@ virtual CPUs (Intel Xeon, 2.1 GHz):
 | LEAPR | 73 | 148 | 66.5 | **2.2x** | 35.4 | 4.2x |
 | MIXR | 28 | 33.0 | 4.94 | **6.7x** | 5.13 | 6.4x |
 | RESXSR | 18 | 18.7 | 6.19 | **3.0x** | 6.06 | 3.1x |
+| MATXSR | 344 | 25.8 | 4.94 | **5.2x** | 4.93 | 5.2x |
 | DTFR | 33 | 1.36 | 0.61 | **2.2x** | 0.59 | 2.3x |
 | GAMINR | 36 | 8.36 | 5.10 | **1.6x** | 5.16 | 1.6x |
 | GROUPR | 163 | 64.1 | 26.9 | **2.4x** | 26.1 | 2.5x |
@@ -34,7 +35,12 @@ virtual CPUs (Intel Xeon, 2.1 GHz):
 | PLOTR | 46 | 3.37 | 1.21 | **2.8x** | 1.25 | 2.7x |
 | VIEWR | 195 | 9.60 | 5.69 | **1.7x** | 5.69 | 1.7x |
 | ACER | 380 | 280 | 55.1 | **5.1x** | 55.8 | 5.0x |
-| **All** | 2,392 | 2,238 | 811 | **2.8x** | 489 | 4.6x |
+| **All** | 2,736 | 2,264 | 816 | **2.8x** | 494 | 4.6x |
+
+MATXSR was added later, so its row comes from a later run on a machine with
+the same type of processor. Almost a third of its time is one case (`s_big_a`,
+8.1 s with NJOY2016, 1.4 s with rustjoy): NJOY2016 searches the whole matrix
+again for each block, and rustjoy keeps the band positions.
 
 Two cases are not in the table: MODER `10_2_a`, whose input NJOY2016 cannot
 make, and VIEWR `v2_text2`, where the `-O3` build of NJOY2016 stopped with a

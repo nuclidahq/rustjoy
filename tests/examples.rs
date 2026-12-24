@@ -78,6 +78,7 @@ examples! {
     b10_plotr => "b10-plotr",
     h2_acer => "h2-acer",
     h2_reconr => "h2-reconr",
+    h2_matxsr => "h2-matxsr",
     mixr_h2_b10 => "mixr-h2-b10",
     parah_leapr => "parah-leapr",
     photon_gaminr => "photon-gaminr",

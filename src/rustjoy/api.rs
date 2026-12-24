@@ -1233,6 +1233,122 @@ pub fn dtfr(gendf: &Tape, pendf: Option<&Tape>, o: &DtfrOpts, opts: &Options) ->
 }
 
 // ---------------------------------------------------------------------------
+// matxsr
+
+/// The input tapes of [`matxsr`]. Each data type needs the tape of its
+/// input particle; give at least one tape.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MatxsrTapes<'a> {
+    /// GROUPR output for incident neutrons (`ngen1`).
+    pub neutron: Option<&'a Tape>,
+    /// GAMINR output (`ngen2`).
+    pub photoatomic: Option<&'a Tape>,
+    /// GROUPR output for incident protons (`ngen3`).
+    pub proton: Option<&'a Tape>,
+    /// GROUPR output for incident deuterons (`ngen4`).
+    pub deuteron: Option<&'a Tape>,
+    /// GROUPR output for incident tritons (`ngen5`).
+    pub triton: Option<&'a Tape>,
+    /// GROUPR output for incident He-3 (`ngen6`).
+    pub he3: Option<&'a Tape>,
+    /// GROUPR output for incident alphas (`ngen7`).
+    pub alpha: Option<&'a Tape>,
+    /// GROUPR output for photonuclear data (`ngen8`).
+    pub photonuclear: Option<&'a Tape>,
+}
+
+/// Options for [`matxsr`] (the NJOY input cards 2 to 10). There is no `new`:
+/// give all the fields (`output` can come from `Default`: binary).
+#[derive(Clone, Debug)]
+pub struct MatxsrOpts {
+    /// The file version number.
+    pub version: i32,
+    /// The user identification (16 characters).
+    pub user: String,
+    /// The lines of the identification of the set (72 characters each).
+    pub text: Vec<String>,
+    /// The particles (at most 10): (name, 8 characters; number of groups).
+    /// NJOY knows the names n, g, p, d, t, h and a. As in NJOY, the numbers
+    /// of groups are not compared with the tape, and the first particle gets
+    /// the first group structure of the tape: put `n` before `g`.
+    pub particles: Vec<(String, i32)>,
+    /// The data types (at most 10): (name, 8 characters; index in
+    /// `particles` of the input particle; the same for the output particle).
+    /// The indices start at 0 (in the NJOY cards they start at 1).
+    pub data_types: Vec<(String, usize, usize)>,
+    /// The materials (at most 250): (name, 8 characters; MAT; MAT of the
+    /// photoatomic data, or `None` for the NJOY default 100*(MAT/100)).
+    pub materials: Vec<(String, i32, Option<i32>)>,
+    /// The mode of the output tape.
+    pub output: Mode,
+}
+
+impl Default for MatxsrOpts {
+    fn default() -> MatxsrOpts {
+        MatxsrOpts {
+            version: 0,
+            user: String::new(),
+            text: Vec::new(),
+            particles: Vec::new(),
+            data_types: Vec::new(),
+            materials: Vec::new(),
+            output: Mode::Binary,
+        }
+    }
+}
+
+/// A MATXS file (the multigroup library that TRANSX reads) from GROUPR and
+/// GAMINR tapes. The tapes are on units 20 to 27, in the order of
+/// [`MatxsrTapes`]; the output is on unit 28.
+pub fn matxsr(tapes: &MatxsrTapes, o: &MatxsrOpts, opts: &Options) -> Result<TapeOutput, NjoyError> {
+    assert!((1..=10).contains(&o.particles.len()), "matxsr: 1 to 10 particles");
+    assert!((1..=10).contains(&o.data_types.len()), "matxsr: 1 to 10 data types");
+    assert!((1..=250).contains(&o.materials.len()), "matxsr: 1 to 250 materials");
+    assert!(
+        o.data_types.iter().all(|t| t.1.max(t.2) < o.particles.len()),
+        "matxsr: a data type has a particle that is not in the list"
+    );
+    let all = [
+        tapes.neutron,
+        tapes.photoatomic,
+        tapes.proton,
+        tapes.deuteron,
+        tapes.triton,
+        tapes.he3,
+        tapes.alpha,
+        tapes.photonuclear,
+    ];
+    let inputs: Vec<(i32, &Tape)> = (20..).zip(all).filter_map(|(u, t)| t.map(|t| (u, t))).collect();
+    let mut units: Vec<i32> = (20..).zip(all).map(|(u, t)| t.map_or(0, |t| unit(u, t.mode))).collect();
+    let out = unit(28, o.output);
+    units.insert(2, out);
+    let names = |v: Vec<&String>| format!("{}/\n", v.iter().map(|s| quoted(s)).collect::<Vec<_>>().join(" "));
+    let mut cards = ints(&units);
+    cards.push_str(&format!("{} {}/\n", o.version, quoted(&o.user)));
+    cards.push_str(&ints(&[
+        o.particles.len() as i32,
+        o.data_types.len() as i32,
+        o.text.len() as i32,
+        o.materials.len() as i32,
+    ]));
+    for t in &o.text {
+        cards.push_str(&format!("{}/\n", quoted(t)));
+    }
+    cards.push_str(&names(o.particles.iter().map(|p| &p.0).collect()));
+    cards.push_str(&ints(&o.particles.iter().map(|p| p.1).collect::<Vec<_>>()));
+    cards.push_str(&names(o.data_types.iter().map(|t| &t.0).collect()));
+    cards.push_str(&ints(&o.data_types.iter().map(|t| t.1 as i32 + 1).collect::<Vec<_>>()));
+    cards.push_str(&ints(&o.data_types.iter().map(|t| t.2 as i32 + 1).collect::<Vec<_>>()));
+    for (name, mat, matgg) in &o.materials {
+        let gg = matgg.map_or(String::new(), |m| format!(" {}", m));
+        cards.push_str(&format!("{} {}{}/\n", quoted(name), mat, gg));
+    }
+    let mut r = run_units("matxsr", &cards, &inputs, opts)?;
+    let tape = take(&mut r, out);
+    Ok(TapeOutput { tape, listing: r.listing, terminal: r.terminal })
+}
+
+// ---------------------------------------------------------------------------
 // powr
 
 /// A material of the fast library of [`powr`] (lib 1; NJOY cards 3 to 5).

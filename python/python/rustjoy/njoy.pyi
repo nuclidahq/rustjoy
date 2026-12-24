@@ -342,6 +342,33 @@ def dtfr(
 ) -> Tuple[Tape, Tape]:
     """Returns (output tape, plot tape)."""
 
+def matxsr(
+    neutron: Optional[Tape] = None,
+    *,
+    particles: Sequence[Tuple[str, int]],
+    data_types: Sequence[Tuple[str, str, str]],
+    materials: Sequence[Union[Tuple[str, int], Tuple[str, int, Optional[int]]]],
+    photoatomic: Optional[Tape] = None,
+    proton: Optional[Tape] = None,
+    deuteron: Optional[Tape] = None,
+    triton: Optional[Tape] = None,
+    he3: Optional[Tape] = None,
+    alpha: Optional[Tape] = None,
+    photonuclear: Optional[Tape] = None,
+    version: int = 0,
+    user: str = "",
+    text: Sequence[str] = (),
+    output: Mode = "binary",
+    threads: Optional[int] = None,
+) -> Tape:
+    """neutron, proton, ..., photonuclear: GROUPR tapes; photoatomic: a GAMINR
+    tape. particles: (name, number of groups). data_types: (name, input
+    particle, output particle), with names from particles. materials: (name,
+    MAT) or (name, MAT, MAT of the photoatomic data). As in NJOY, the numbers
+    of groups are not compared with the tape, and the first particle gets the
+    first group structure of the tape: put "n" before "g". Returns the MATXS
+    file."""
+
 class _PowrMat(TypedDict):
     mat: int
 
