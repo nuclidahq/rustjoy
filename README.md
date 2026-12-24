@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>The NJOY2016 nuclear data processing code, rewritten in Rust.</b><br>
-  Same input decks. Same output, byte for byte. 2.8× faster on one thread.
+  Same input decks. Same output, byte for byte. 2.7× faster on one thread.
 </p>
 
 <p align="center">
@@ -43,9 +43,10 @@ NJOY2016 is trusted and well tested, and we wanted to keep exactly that. But
 it is a large Fortran program that is hard to build, embed and speed up.
 rustjoy keeps the results and changes the rest:
 
-* ⚡ **Faster.** On one thread, 2.8× faster than an optimised NJOY2016 build
-  in total over [4,453 cases](#speed), and not slower on any of them. More
-  threads make it faster still, and never change a single output byte.
+* ⚡ **Faster.** On one thread, 2.7× faster than an optimised NJOY2016 build
+  in total over [4,249 cases](#speed). One of them takes the same time, and all
+  the others are faster. More threads make it faster still, and never change a
+  single output byte.
 * 📦 **Easy to install.** `pip install rustjoy` gives ready-made wheels for
   Linux, macOS and Windows. You do not need a Fortran compiler.
 * 🐍 **A library, not only a program.** Join operations with `|` in Python or
@@ -274,30 +275,34 @@ checked](#how-equivalence-is-checked) describes the method.
 ## Speed
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/nuclidahq/rustjoy/main/docs/assets/speedup.svg" alt="On one thread, each rustjoy module is 1.6 to 7.6 times faster than an optimised NJOY2016 build" width="720">
+  <img src="https://raw.githubusercontent.com/nuclidahq/rustjoy/main/docs/assets/speedup.svg" alt="On one thread, each rustjoy module is 1.4 to 7.6 times faster than an optimised NJOY2016 build" width="720">
 </p>
 
 The benchmark is rustjoy on **one thread** against NJOY2016 built with `-O3`:
 
 | Case | NJOY2016 `-O3` | rustjoy, 1 thread | Speed-up | (rustjoy, 4 threads) |
 | --- | ---: | ---: | ---: | ---: |
-| RECONR U-235, JENDL-3.3 (test 17) | 37.0 s | **7.9 s** | **4.7×** | 3.0 s |
-| RECONR U-235, ENDF/B-VIII.0 (test 65) | 29.8 s | **7.4 s** | **4.0×** | 3.0 s |
-| RECONR Pu-239 (test 27) | 8.3 s | **2.3 s** | **3.7×** | 1.0 s |
-| LEAPR, test 80 | 109 s | **46.8 s** | **2.3×** | 20.4 s |
-| BROADR U-235, ENDF/B-VIII.0 (test 65) | 9.0 s | **6.7 s** | **1.4×** | 3.0 s |
-| **All 22 modules, 4,453 cases** | 2,362 s | **843 s** | **2.8×** | 521 s |
+| RECONR U-235, JENDL-3.3 (test 17) | 79.7 s | **17.3 s** | **4.6×** | 7.1 s |
+| RECONR U-235, ENDF/B-VIII.0 (test 65) | 71.3 s | **13.9 s** | **5.1×** | 5.6 s |
+| RECONR Pu-239 (test 27) | 10.5 s | **3.6 s** | **3.0×** | 1.5 s |
+| LEAPR, test 80 | 209 s | **107 s** | **1.9×** | 48.0 s |
+| BROADR U-235, ENDF/B-VIII.0 (test 65) | 18.7 s | **12.4 s** | **1.5×** | 6.5 s |
+| **All 22 modules, 4,249 cases** | 4,024 s | **1,492 s** | **2.7×** | 970 s |
 
 Wall-clock time on one Linux machine (the best run of each program). NJOY2016
 is the Release build (`cmake -DCMAKE_BUILD_TYPE=Release`, gfortran 13 `-O3`).
-The cases are those of the byte-for-byte comparison, the small ones too. With
-4 threads on 4 virtual CPUs, the total is 4.6× faster than NJOY2016.
+The cases are those of the byte-for-byte comparison, the small ones too, but
+without the 205 cases where NJOY2016 stops with a Fortran run-time error: it
+then uses most of its time to print the traceback. With 4 threads on 4 virtual
+CPUs, the total is 4.1× faster than NJOY2016.
 
-**No case is slower than NJOY2016** on one thread:
+On one thread:
 
-* 338 cases of 1 s or more: at least 1.27× faster.
-* 2,886 cases of 10 ms or more: all are faster.
-* 1,567 shorter cases, of which many only start and stop with an error message
+* 434 cases of 1 s or more: all are faster. The smallest gain is 1.04×, and
+  half of them are more than 3.4× faster.
+* 2,853 cases of 10 ms or more: all are faster but one. RECONR for Sr-88 of
+  ENDF/B-VIII.1 (0.5 s) takes the same time, within 2%.
+* 1,396 shorter cases, of which many only start and stop with an error message
   (about 2 ms): faster, by a few per cent for the shortest.
 
 NJOY2016's own CMake default build has no optimisation (`-O0`). That build

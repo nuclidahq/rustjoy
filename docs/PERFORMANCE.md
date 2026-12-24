@@ -10,54 +10,73 @@ NJOY2016 built with `-O3`. The times with 4 threads are there for information.
 
 `tools/speed.py` runs all the cases of the byte-for-byte comparison, one at a
 time. Wall-clock seconds, the sum of the best runs, on one Linux machine with 4
-virtual CPUs (Intel Xeon, 2.1 GHz):
+virtual CPUs (Intel Xeon, 2.8 GHz):
 
 | Module | Cases | NJOY2016 `-O3` | rustjoy, 1 thread | Speed-up, 1 thread | (4 threads) | (speed-up, 4 threads) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| MODER | 594 | 105 | 14.9 | **7.0x** | 14.6 | 7.2x |
-| RECONR | 177 | 297 | 73.8 | **4.0x** | 38.1 | 7.8x |
-| BROADR | 166 | 210 | 111 | **1.9x** | 49.7 | 4.2x |
-| HEATR | 404 | 136 | 48.6 | **2.8x** | 48.6 | 2.8x |
-| THERMR | 63 | 341 | 100 | **3.4x** | 32.1 | 10.6x |
-| UNRESR | 40 | 5.90 | 2.61 | **2.3x** | 2.51 | 2.3x |
-| GASPR | 109 | 47.8 | 13.9 | **3.4x** | 13.9 | 3.4x |
-| PURR | 120 | 69.2 | 43.0 | **1.6x** | 21.8 | 3.2x |
-| LEAPR | 73 | 148 | 66.5 | **2.2x** | 35.4 | 4.2x |
-| MIXR | 28 | 33.0 | 4.94 | **6.7x** | 5.13 | 6.4x |
-| RESXSR | 18 | 18.7 | 6.19 | **3.0x** | 6.06 | 3.1x |
-| MATXSR | 344 | 25.8 | 4.94 | **5.2x** | 4.93 | 5.2x |
-| WIMSR | 511 | 14.2 | 1.88 | **7.6x** | 1.84 | 7.7x |
-| DTFR | 33 | 1.36 | 0.61 | **2.2x** | 0.59 | 2.3x |
-| GAMINR | 36 | 8.36 | 5.10 | **1.6x** | 5.16 | 1.6x |
-| GROUPR | 484 | 91.9 | 42.4 | **2.2x** | 41.6 | 2.2x |
-| POWR | 44 | 0.62 | 0.10 | **6.1x** | 0.10 | 6.3x |
-| ERRORR | 329 | 478 | 236 | **2.0x** | 132 | 3.6x |
-| COVR | 73 | 9.09 | 2.50 | **3.6x** | 2.42 | 3.8x |
-| PLOTR | 46 | 3.37 | 1.21 | **2.8x** | 1.25 | 2.7x |
-| VIEWR | 195 | 9.60 | 5.69 | **1.7x** | 5.69 | 1.7x |
-| ACER | 566 | 309 | 56.9 | **5.4x** | 57.6 | 5.4x |
-| **All** | 4,453 | 2,362 | 843 | **2.8x** | 521 | 4.5x |
+| MODER | 594 | 184 | 24.9 | **7.4x** | 24.7 | 7.5x |
+| RECONR | 176 | 616 | 141 | **4.4x** | 82.0 | 7.5x |
+| BROADR | 166 | 374 | 199 | **1.9x** | 101 | 3.7x |
+| HEATR | 404 | 219 | 79.8 | **2.7x** | 83.4 | 2.6x |
+| THERMR | 63 | 488 | 136 | **3.6x** | 59.6 | 8.2x |
+| UNRESR | 40 | 13.7 | 5.14 | **2.7x** | 5.10 | 2.7x |
+| GASPR | 109 | 91.2 | 25.3 | **3.6x** | 22.0 | 4.2x |
+| PURR | 119 | 113 | 80.0 | **1.4x** | 45.4 | 2.5x |
+| LEAPR | 72 | 275 | 141 | **1.9x** | 75.4 | 3.6x |
+| MIXR | 28 | 66.9 | 8.78 | **7.6x** | 9.84 | 6.8x |
+| RESXSR | 16 | 30.8 | 8.22 | **3.8x** | 8.12 | 3.8x |
+| MATXSR | 302 | 25.9 | 6.27 | **4.1x** | 6.16 | 4.2x |
+| WIMSR | 411 | 4.44 | 2.35 | **1.9x** | 2.33 | 1.9x |
+| DTFR | 33 | 2.59 | 1.04 | **2.5x** | 1.03 | 2.5x |
+| GAMINR | 35 | 17.6 | 9.83 | **1.8x** | 9.62 | 1.8x |
+| GROUPR | 483 | 125 | 57.0 | **2.2x** | 56.6 | 2.2x |
+| POWR | 39 | 0.25 | 0.14 | **1.9x** | 0.14 | 1.9x |
+| ERRORR | 327 | 864 | 456 | **1.9x** | 267 | 3.2x |
+| COVR | 72 | 16.0 | 4.00 | **4.0x** | 4.02 | 4.0x |
+| PLOTR | 46 | 6.71 | 2.18 | **3.1x** | 2.10 | 3.2x |
+| VIEWR | 195 | 19.5 | 9.44 | **2.1x** | 9.54 | 2.0x |
+| ACER | 519 | 472 | 96.2 | **4.9x** | 95.0 | 5.0x |
+| **All** | 4,249 | 4,024 | 1,492 | **2.7x** | 970 | 4.1x |
 
-MATXSR and WIMSR were added later, so their rows come from later runs on a
-machine with the same type of processor. The WIMSR cases are short: the
-longest takes 0.15 s with NJOY2016. Almost a third of the time of MATXSR is one case (`s_big_a`,
-8.1 s with NJOY2016, 1.4 s with rustjoy): NJOY2016 searches the whole matrix
-again for each block, and rustjoy keeps the band positions.
+All the times are from one version of rustjoy and one machine. The older table
+was from another processor, on which both programs were about 1.7x faster, so
+compare only the speed-ups.
 
-Two cases are not in the table: MODER `10_2_a`, whose input NJOY2016 cannot
-make, and VIEWR `v2_text2`, where the `-O3` build of NJOY2016 stopped with a
-segmentation fault in one of its runs.
+Almost a third of the time of MATXSR is one case (`s_big_a`, 8.6 s with
+NJOY2016, 1.5 s with rustjoy): NJOY2016 searches the whole matrix again for
+each block, and rustjoy keeps the band positions.
+
+These cases are not in the table:
+
+* 205 cases where the `-O3` build of NJOY2016 crashes (203 Fortran run-time
+  errors and 2 segmentation faults; 100 of them are WIMSR cases, 47 ACER, 42
+  MATXSR). NJOY2016 then uses about 0.12 s to print the traceback, and rustjoy
+  does not print one. Earlier versions of this table had these cases, which
+  made the speed-ups of the modules with short cases much too large: WIMSR was
+  7.6x, POWR 6.1x and MATXSR 5.2x. In 11 of the 205 cases, only the `-O3`
+  build crashes.
+* MODER `10_2_a`, whose input NJOY2016 cannot make.
+
+The cases with the smallest gain ran again, in turns with NJOY2016 in random
+order. In RECONR `81_1` (Sr-88 of ENDF/B-VIII.1, R-matrix limited resonances,
+0.5 s), rustjoy takes the same time as NJOY2016 or up to 2% more on this
+processor, although it does 20% fewer instructions. All the others are faster:
+the LEAPR cases `coh_4` and `coh_5` and ERRORR `syn_c0_high` by 4% to 10%,
+GROUPR `f6_fis` by 3%, and the runs that only start and stop by 5% to 12%.
+PURR `19_1`, the smallest gain of the cases of 1 s or more (1.04x), was 1.35x
+faster in the second measurement.
+
+Each run had a new, empty directory. If a run writes over an `output` file that
+exists, rustjoy needs about 0.5 ms more on the ext4 file system.
 
 The last 1,206 cases came later. The first run of them showed that 23 cases of
 ERRORR (unresolved resonance covariances, MF=34) and the Madland-Nix cases of
 GROUPR were up to 2x slower than NJOY2016 `-O3`. The gamma functions now
 calculate their constants once, the three fluctuation integrals share their
-divisors, and small arrays are not cleared for each call. The times of the
-older cases in the table are from before this change.
+divisors, and small arrays are not cleared for each call.
 
-No case is slower than NJOY2016, but that was not so before this round. The
-first four rounds looked at the large cases. A run of all the cases showed that
-these were slower than NJOY2016 `-O3`:
+Before this round, more cases were slower than NJOY2016. The first four rounds
+looked at the large cases. A run of all the cases showed that these were slower than NJOY2016 `-O3`:
 
 * short BROADR runs (up to 8x), because work arrays were cleared for each run;
 * the resonance covariances of ERRORR (up to 2.6x);

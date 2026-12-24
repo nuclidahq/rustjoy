@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="734" viewBox="0 0 720 734" role="img" aria-labelledby="ct cd">
   <title id="ct">rustjoy speed-up over NJOY2016 (optimised build), on one thread</title>
-  <desc id="cd">All 4,453 cases: 2.8 times faster; WIMSR (511): 7.6 times faster; MODER (594): 7.0 times faster; MIXR (28): 6.7 times faster; POWR (44): 6.1 times faster; ACER (566): 5.4 times faster; MATXSR (344): 5.2 times faster; RECONR (177): 4.0 times faster; COVR (73): 3.6 times faster; GASPR (109): 3.4 times faster; THERMR (63): 3.4 times faster; RESXSR (18): 3.0 times faster; HEATR (404): 2.8 times faster; PLOTR (46): 2.8 times faster; UNRESR (40): 2.3 times faster; DTFR (33): 2.2 times faster; LEAPR (73): 2.2 times faster; GROUPR (484): 2.2 times faster; ERRORR (329): 2.0 times faster; BROADR (166): 1.9 times faster; VIEWR (195): 1.7 times faster; GAMINR (36): 1.6 times faster; PURR (120): 1.6 times faster</desc>
+  <desc id="cd">All 4,249 cases: 2.7 times faster; MIXR (28): 7.6 times faster; MODER (594): 7.4 times faster; ACER (519): 4.9 times faster; RECONR (176): 4.4 times faster; MATXSR (302): 4.1 times faster; COVR (72): 4.0 times faster; RESXSR (16): 3.8 times faster; GASPR (109): 3.6 times faster; THERMR (63): 3.6 times faster; PLOTR (46): 3.1 times faster; HEATR (404): 2.7 times faster; UNRESR (40): 2.7 times faster; DTFR (33): 2.5 times faster; GROUPR (483): 2.2 times faster; VIEWR (195): 2.1 times faster; LEAPR (72): 1.9 times faster; ERRORR (327): 1.9 times faster; WIMSR (411): 1.9 times faster; BROADR (166): 1.9 times faster; POWR (39): 1.9 times faster; GAMINR (35): 1.8 times faster; PURR (119): 1.4 times faster</desc>
   <style>
     text { font-family: ui-sans-serif, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
     .bg { fill: #ffffff; }
@@ -40,74 +40,74 @@
   <text class="t2" x="595.8" y="718" font-size="11.5" text-anchor="middle">7×</text>
   <line class="grid" x1="648.0" y1="60" x2="648.0" y2="702"/>
   <text class="t2" x="648.0" y="718" font-size="11.5" text-anchor="middle">8×</text>
-  <text class="t1" x="218" y="78" font-size="13" text-anchor="end">All 4,453 cases</text>
-  <path class="bar" d="M230,63 H372.5 a4,4 0 0 1 4,4 V81 a4,4 0 0 1 -4,4 H230 Z"><title>All 4,453 cases: 2.36e+03 s → 843 s (2.8× faster)</title></path>
-  <text class="t1 val" x="384.5" y="78" font-size="13" font-weight="700">2.8×</text>
-  <text class="t1" x="218" y="106" font-size="13" text-anchor="end">WIMSR (511)</text>
-  <path class="bar" d="M230,91 H620.7 a4,4 0 0 1 4,4 V109 a4,4 0 0 1 -4,4 H230 Z"><title>WIMSR (511): 14.2 s → 1.88 s (7.6× faster)</title></path>
-  <text class="t1 val" x="632.7" y="106" font-size="13" font-weight="700">7.6×</text>
+  <text class="t1" x="218" y="78" font-size="13" text-anchor="end">All 4,249 cases</text>
+  <path class="bar" d="M230,63 H366.9 a4,4 0 0 1 4,4 V81 a4,4 0 0 1 -4,4 H230 Z"><title>All 4,249 cases: 4,024 s → 1,492 s (2.7× faster)</title></path>
+  <text class="t1 val" x="378.9" y="78" font-size="13" font-weight="700">2.7×</text>
+  <text class="t1" x="218" y="106" font-size="13" text-anchor="end">MIXR (28)</text>
+  <path class="bar" d="M230,91 H624.5 a4,4 0 0 1 4,4 V109 a4,4 0 0 1 -4,4 H230 Z"><title>MIXR (28): 66.9 s → 8.78 s (7.6× faster)</title></path>
+  <text class="t1 val" x="636.5" y="106" font-size="13" font-weight="700">7.6×</text>
   <text class="t1" x="218" y="134" font-size="13" text-anchor="end">MODER (594)</text>
-  <path class="bar" d="M230,119 H593.0 a4,4 0 0 1 4,4 V137 a4,4 0 0 1 -4,4 H230 Z"><title>MODER (594): 105 s → 14.9 s (7.0× faster)</title></path>
-  <text class="t1 val" x="605.0" y="134" font-size="13" font-weight="700">7.0×</text>
-  <text class="t1" x="218" y="162" font-size="13" text-anchor="end">MIXR (28)</text>
-  <path class="bar" d="M230,147 H575.0 a4,4 0 0 1 4,4 V165 a4,4 0 0 1 -4,4 H230 Z"><title>MIXR (28): 33 s → 4.94 s (6.7× faster)</title></path>
-  <text class="t1 val" x="587.0" y="162" font-size="13" font-weight="700">6.7×</text>
-  <text class="t1" x="218" y="190" font-size="13" text-anchor="end">POWR (44)</text>
-  <path class="bar" d="M230,175 H543.1 a4,4 0 0 1 4,4 V193 a4,4 0 0 1 -4,4 H230 Z"><title>POWR (44): 0.625 s → 0.103 s (6.1× faster)</title></path>
-  <text class="t1 val" x="555.1" y="190" font-size="13" font-weight="700">6.1×</text>
-  <text class="t1" x="218" y="218" font-size="13" text-anchor="end">ACER (566)</text>
-  <path class="bar" d="M230,203 H509.9 a4,4 0 0 1 4,4 V221 a4,4 0 0 1 -4,4 H230 Z"><title>ACER (566): 309 s → 56.9 s (5.4× faster)</title></path>
-  <text class="t1 val" x="521.9" y="218" font-size="13" font-weight="700">5.4×</text>
-  <text class="t1" x="218" y="246" font-size="13" text-anchor="end">MATXSR (344)</text>
-  <path class="bar" d="M230,231 H498.9 a4,4 0 0 1 4,4 V249 a4,4 0 0 1 -4,4 H230 Z"><title>MATXSR (344): 25.8 s → 4.94 s (5.2× faster)</title></path>
-  <text class="t1 val" x="510.9" y="246" font-size="13" font-weight="700">5.2×</text>
-  <text class="t1" x="218" y="274" font-size="13" text-anchor="end">RECONR (177)</text>
-  <path class="bar" d="M230,259 H436.3 a4,4 0 0 1 4,4 V277 a4,4 0 0 1 -4,4 H230 Z"><title>RECONR (177): 297 s → 73.8 s (4.0× faster)</title></path>
-  <text class="t1 val" x="448.3" y="274" font-size="13" font-weight="700">4.0×</text>
-  <text class="t1" x="218" y="302" font-size="13" text-anchor="end">COVR (73)</text>
-  <path class="bar" d="M230,287 H416.0 a4,4 0 0 1 4,4 V305 a4,4 0 0 1 -4,4 H230 Z"><title>COVR (73): 9.09 s → 2.5 s (3.6× faster)</title></path>
-  <text class="t1 val" x="428.0" y="302" font-size="13" font-weight="700">3.6×</text>
-  <text class="t1" x="218" y="330" font-size="13" text-anchor="end">GASPR (109)</text>
-  <path class="bar" d="M230,315 H405.9 a4,4 0 0 1 4,4 V333 a4,4 0 0 1 -4,4 H230 Z"><title>GASPR (109): 47.8 s → 13.9 s (3.4× faster)</title></path>
-  <text class="t1 val" x="417.9" y="330" font-size="13" font-weight="700">3.4×</text>
-  <text class="t1" x="218" y="358" font-size="13" text-anchor="end">THERMR (63)</text>
-  <path class="bar" d="M230,343 H404.2 a4,4 0 0 1 4,4 V361 a4,4 0 0 1 -4,4 H230 Z"><title>THERMR (63): 341 s → 100 s (3.4× faster)</title></path>
-  <text class="t1 val" x="416.2" y="358" font-size="13" font-weight="700">3.4×</text>
-  <text class="t1" x="218" y="386" font-size="13" text-anchor="end">RESXSR (18)</text>
-  <path class="bar" d="M230,371 H383.8 a4,4 0 0 1 4,4 V389 a4,4 0 0 1 -4,4 H230 Z"><title>RESXSR (18): 18.7 s → 6.19 s (3.0× faster)</title></path>
-  <text class="t1 val" x="395.8" y="386" font-size="13" font-weight="700">3.0×</text>
-  <text class="t1" x="218" y="414" font-size="13" text-anchor="end">HEATR (404)</text>
-  <path class="bar" d="M230,399 H371.9 a4,4 0 0 1 4,4 V417 a4,4 0 0 1 -4,4 H230 Z"><title>HEATR (404): 136 s → 48.6 s (2.8× faster)</title></path>
-  <text class="t1 val" x="383.9" y="414" font-size="13" font-weight="700">2.8×</text>
-  <text class="t1" x="218" y="442" font-size="13" text-anchor="end">PLOTR (46)</text>
-  <path class="bar" d="M230,427 H371.5 a4,4 0 0 1 4,4 V445 a4,4 0 0 1 -4,4 H230 Z"><title>PLOTR (46): 3.37 s → 1.21 s (2.8× faster)</title></path>
-  <text class="t1 val" x="383.5" y="442" font-size="13" font-weight="700">2.8×</text>
-  <text class="t1" x="218" y="470" font-size="13" text-anchor="end">UNRESR (40)</text>
-  <path class="bar" d="M230,455 H344.1 a4,4 0 0 1 4,4 V473 a4,4 0 0 1 -4,4 H230 Z"><title>UNRESR (40): 5.9 s → 2.61 s (2.3× faster)</title></path>
-  <text class="t1 val" x="356.1" y="470" font-size="13" font-weight="700">2.3×</text>
-  <text class="t1" x="218" y="498" font-size="13" text-anchor="end">DTFR (33)</text>
-  <path class="bar" d="M230,483 H342.9 a4,4 0 0 1 4,4 V501 a4,4 0 0 1 -4,4 H230 Z"><title>DTFR (33): 1.36 s → 0.608 s (2.2× faster)</title></path>
-  <text class="t1 val" x="354.9" y="498" font-size="13" font-weight="700">2.2×</text>
-  <text class="t1" x="218" y="526" font-size="13" text-anchor="end">LEAPR (73)</text>
-  <path class="bar" d="M230,511 H342.3 a4,4 0 0 1 4,4 V529 a4,4 0 0 1 -4,4 H230 Z"><title>LEAPR (73): 148 s → 66.5 s (2.2× faster)</title></path>
-  <text class="t1 val" x="354.3" y="526" font-size="13" font-weight="700">2.2×</text>
-  <text class="t1" x="218" y="554" font-size="13" text-anchor="end">GROUPR (484)</text>
-  <path class="bar" d="M230,539 H339.2 a4,4 0 0 1 4,4 V557 a4,4 0 0 1 -4,4 H230 Z"><title>GROUPR (484): 91.9 s → 42.4 s (2.2× faster)</title></path>
-  <text class="t1 val" x="351.2" y="554" font-size="13" font-weight="700">2.2×</text>
-  <text class="t1" x="218" y="582" font-size="13" text-anchor="end">ERRORR (329)</text>
-  <path class="bar" d="M230,567 H331.8 a4,4 0 0 1 4,4 V585 a4,4 0 0 1 -4,4 H230 Z"><title>ERRORR (329): 478 s → 236 s (2.0× faster)</title></path>
-  <text class="t1 val" x="343.8" y="582" font-size="13" font-weight="700">2.0×</text>
+  <path class="bar" d="M230,119 H612.5 a4,4 0 0 1 4,4 V137 a4,4 0 0 1 -4,4 H230 Z"><title>MODER (594): 184 s → 24.9 s (7.4× faster)</title></path>
+  <text class="t1 val" x="624.5" y="134" font-size="13" font-weight="700">7.4×</text>
+  <text class="t1" x="218" y="162" font-size="13" text-anchor="end">ACER (519)</text>
+  <path class="bar" d="M230,147 H482.6 a4,4 0 0 1 4,4 V165 a4,4 0 0 1 -4,4 H230 Z"><title>ACER (519): 472 s → 96.2 s (4.9× faster)</title></path>
+  <text class="t1 val" x="494.6" y="162" font-size="13" font-weight="700">4.9×</text>
+  <text class="t1" x="218" y="190" font-size="13" text-anchor="end">RECONR (176)</text>
+  <path class="bar" d="M230,175 H454.9 a4,4 0 0 1 4,4 V193 a4,4 0 0 1 -4,4 H230 Z"><title>RECONR (176): 616 s → 141 s (4.4× faster)</title></path>
+  <text class="t1 val" x="466.9" y="190" font-size="13" font-weight="700">4.4×</text>
+  <text class="t1" x="218" y="218" font-size="13" text-anchor="end">MATXSR (302)</text>
+  <path class="bar" d="M230,203 H441.9 a4,4 0 0 1 4,4 V221 a4,4 0 0 1 -4,4 H230 Z"><title>MATXSR (302): 25.9 s → 6.27 s (4.1× faster)</title></path>
+  <text class="t1 val" x="453.9" y="218" font-size="13" font-weight="700">4.1×</text>
+  <text class="t1" x="218" y="246" font-size="13" text-anchor="end">COVR (72)</text>
+  <path class="bar" d="M230,231 H435.5 a4,4 0 0 1 4,4 V249 a4,4 0 0 1 -4,4 H230 Z"><title>COVR (72): 16 s → 4 s (4.0× faster)</title></path>
+  <text class="t1 val" x="447.5" y="246" font-size="13" font-weight="700">4.0×</text>
+  <text class="t1" x="218" y="274" font-size="13" text-anchor="end">RESXSR (16)</text>
+  <path class="bar" d="M230,259 H422.1 a4,4 0 0 1 4,4 V277 a4,4 0 0 1 -4,4 H230 Z"><title>RESXSR (16): 30.8 s → 8.22 s (3.8× faster)</title></path>
+  <text class="t1 val" x="434.1" y="274" font-size="13" font-weight="700">3.8×</text>
+  <text class="t1" x="218" y="302" font-size="13" text-anchor="end">GASPR (109)</text>
+  <path class="bar" d="M230,287 H414.7 a4,4 0 0 1 4,4 V305 a4,4 0 0 1 -4,4 H230 Z"><title>GASPR (109): 91.2 s → 25.3 s (3.6× faster)</title></path>
+  <text class="t1 val" x="426.7" y="302" font-size="13" font-weight="700">3.6×</text>
+  <text class="t1" x="218" y="330" font-size="13" text-anchor="end">THERMR (63)</text>
+  <path class="bar" d="M230,315 H413.9 a4,4 0 0 1 4,4 V333 a4,4 0 0 1 -4,4 H230 Z"><title>THERMR (63): 488 s → 136 s (3.6× faster)</title></path>
+  <text class="t1 val" x="425.9" y="330" font-size="13" font-weight="700">3.6×</text>
+  <text class="t1" x="218" y="358" font-size="13" text-anchor="end">PLOTR (46)</text>
+  <path class="bar" d="M230,343 H387.0 a4,4 0 0 1 4,4 V361 a4,4 0 0 1 -4,4 H230 Z"><title>PLOTR (46): 6.71 s → 2.18 s (3.1× faster)</title></path>
+  <text class="t1 val" x="399.0" y="358" font-size="13" font-weight="700">3.1×</text>
+  <text class="t1" x="218" y="386" font-size="13" text-anchor="end">HEATR (404)</text>
+  <path class="bar" d="M230,371 H369.5 a4,4 0 0 1 4,4 V389 a4,4 0 0 1 -4,4 H230 Z"><title>HEATR (404): 219 s → 79.8 s (2.7× faster)</title></path>
+  <text class="t1 val" x="381.5" y="386" font-size="13" font-weight="700">2.7×</text>
+  <text class="t1" x="218" y="414" font-size="13" text-anchor="end">UNRESR (40)</text>
+  <path class="bar" d="M230,399 H365.8 a4,4 0 0 1 4,4 V417 a4,4 0 0 1 -4,4 H230 Z"><title>UNRESR (40): 13.7 s → 5.14 s (2.7× faster)</title></path>
+  <text class="t1 val" x="377.8" y="414" font-size="13" font-weight="700">2.7×</text>
+  <text class="t1" x="218" y="442" font-size="13" text-anchor="end">DTFR (33)</text>
+  <path class="bar" d="M230,427 H355.5 a4,4 0 0 1 4,4 V445 a4,4 0 0 1 -4,4 H230 Z"><title>DTFR (33): 2.59 s → 1.04 s (2.5× faster)</title></path>
+  <text class="t1 val" x="367.5" y="442" font-size="13" font-weight="700">2.5×</text>
+  <text class="t1" x="218" y="470" font-size="13" text-anchor="end">GROUPR (483)</text>
+  <path class="bar" d="M230,455 H340.5 a4,4 0 0 1 4,4 V473 a4,4 0 0 1 -4,4 H230 Z"><title>GROUPR (483): 125 s → 57 s (2.2× faster)</title></path>
+  <text class="t1 val" x="352.5" y="470" font-size="13" font-weight="700">2.2×</text>
+  <text class="t1" x="218" y="498" font-size="13" text-anchor="end">VIEWR (195)</text>
+  <path class="bar" d="M230,483 H333.9 a4,4 0 0 1 4,4 V501 a4,4 0 0 1 -4,4 H230 Z"><title>VIEWR (195): 19.5 s → 9.44 s (2.1× faster)</title></path>
+  <text class="t1 val" x="345.9" y="498" font-size="13" font-weight="700">2.1×</text>
+  <text class="t1" x="218" y="526" font-size="13" text-anchor="end">LEAPR (72)</text>
+  <path class="bar" d="M230,511 H327.7 a4,4 0 0 1 4,4 V529 a4,4 0 0 1 -4,4 H230 Z"><title>LEAPR (72): 275 s → 141 s (1.9× faster)</title></path>
+  <text class="t1 val" x="339.7" y="526" font-size="13" font-weight="700">1.9×</text>
+  <text class="t1" x="218" y="554" font-size="13" text-anchor="end">ERRORR (327)</text>
+  <path class="bar" d="M230,539 H325.0 a4,4 0 0 1 4,4 V557 a4,4 0 0 1 -4,4 H230 Z"><title>ERRORR (327): 864 s → 456 s (1.9× faster)</title></path>
+  <text class="t1 val" x="337.0" y="554" font-size="13" font-weight="700">1.9×</text>
+  <text class="t1" x="218" y="582" font-size="13" text-anchor="end">WIMSR (411)</text>
+  <path class="bar" d="M230,567 H324.9 a4,4 0 0 1 4,4 V585 a4,4 0 0 1 -4,4 H230 Z"><title>WIMSR (411): 4.44 s → 2.35 s (1.9× faster)</title></path>
+  <text class="t1 val" x="336.9" y="582" font-size="13" font-weight="700">1.9×</text>
   <text class="t1" x="218" y="610" font-size="13" text-anchor="end">BROADR (166)</text>
-  <path class="bar" d="M230,595 H324.9 a4,4 0 0 1 4,4 V613 a4,4 0 0 1 -4,4 H230 Z"><title>BROADR (166): 210 s → 111 s (1.9× faster)</title></path>
-  <text class="t1 val" x="336.9" y="610" font-size="13" font-weight="700">1.9×</text>
-  <text class="t1" x="218" y="638" font-size="13" text-anchor="end">VIEWR (195)</text>
-  <path class="bar" d="M230,623 H314.2 a4,4 0 0 1 4,4 V641 a4,4 0 0 1 -4,4 H230 Z"><title>VIEWR (195): 9.6 s → 5.69 s (1.7× faster)</title></path>
-  <text class="t1 val" x="326.2" y="638" font-size="13" font-weight="700">1.7×</text>
-  <text class="t1" x="218" y="666" font-size="13" text-anchor="end">GAMINR (36)</text>
-  <path class="bar" d="M230,651 H311.6 a4,4 0 0 1 4,4 V669 a4,4 0 0 1 -4,4 H230 Z"><title>GAMINR (36): 8.36 s → 5.1 s (1.6× faster)</title></path>
-  <text class="t1 val" x="323.6" y="666" font-size="13" font-weight="700">1.6×</text>
-  <text class="t1" x="218" y="694" font-size="13" text-anchor="end">PURR (120)</text>
-  <path class="bar" d="M230,679 H310.1 a4,4 0 0 1 4,4 V697 a4,4 0 0 1 -4,4 H230 Z"><title>PURR (120): 69.2 s → 43 s (1.6× faster)</title></path>
-  <text class="t1 val" x="322.1" y="694" font-size="13" font-weight="700">1.6×</text>
+  <path class="bar" d="M230,595 H324.2 a4,4 0 0 1 4,4 V613 a4,4 0 0 1 -4,4 H230 Z"><title>BROADR (166): 374 s → 199 s (1.9× faster)</title></path>
+  <text class="t1 val" x="336.2" y="610" font-size="13" font-weight="700">1.9×</text>
+  <text class="t1" x="218" y="638" font-size="13" text-anchor="end">POWR (39)</text>
+  <path class="bar" d="M230,623 H323.1 a4,4 0 0 1 4,4 V641 a4,4 0 0 1 -4,4 H230 Z"><title>POWR (39): 0.255 s → 0.137 s (1.9× faster)</title></path>
+  <text class="t1 val" x="335.1" y="638" font-size="13" font-weight="700">1.9×</text>
+  <text class="t1" x="218" y="666" font-size="13" text-anchor="end">GAMINR (35)</text>
+  <path class="bar" d="M230,651 H319.3 a4,4 0 0 1 4,4 V669 a4,4 0 0 1 -4,4 H230 Z"><title>GAMINR (35): 17.6 s → 9.83 s (1.8× faster)</title></path>
+  <text class="t1 val" x="331.3" y="666" font-size="13" font-weight="700">1.8×</text>
+  <text class="t1" x="218" y="694" font-size="13" text-anchor="end">PURR (119)</text>
+  <path class="bar" d="M230,679 H299.7 a4,4 0 0 1 4,4 V697 a4,4 0 0 1 -4,4 H230 Z"><title>PURR (119): 113 s → 80 s (1.4× faster)</title></path>
+  <text class="t1 val" x="311.7" y="694" font-size="13" font-weight="700">1.4×</text>
   <line class="base" x1="230" y1="60" x2="230" y2="702"/>
 </svg>
