@@ -124,10 +124,11 @@ NJOY2016 behaviour that is copied.
 | Real materials from Be-9 to Am-242m at two temperatures and three sigma zeros | 14 | **14** |
 | GENDF tapes that `tools/make_variants_wimsr.py` writes, binary and text: each absorption, (n,2n) and fission reaction, constant spectra, delayed data, upscatter, 1 to 3 temperatures, 1 to 10 sigma zeros, bounds without an exponent, 17 title words | 57 | **57** |
 | Input with which NJOY2016 can give wrong data (see [Known limits](../README.md#known-limits)) | 30 | **30** |
+| Input at and past the limits: MT2 as the thermal reaction, 10 to 12 temperatures on the tape, 98 to 100 isotopes, a reference group of 0 or more than the number of groups, no fast or no resonance groups | 50 | **50** |
 | GENDF tapes with one damaged line (cut, removed, exchanged, or with a wrong number); always the same ones | 279 | **279** |
 | Error exits (missing tape, material or card, wrong group structure, no P1 or thermal data, storage limits) | 18 | **18** |
 
-Fortran line coverage of the 461 cases: `wimsr.f90` 1,253 of 1,262
+Fortran line coverage of the 511 cases: `wimsr.f90` 1,253 of 1,262
 executable lines run (**99.3%**). Of the 9 lines not run, two are `go to`
 lines that cannot be reached, two are the storage limits of `resint` and
 `p1scat` (`xsecs` stops first), and five are the branch of `p1scat` for a
@@ -137,7 +138,7 @@ not set.
 The tests find small changes. With the group number of `p1scat` set to 0 at
 the start in NJOY2016, 8 variants differ; with a real number for the
 normalisation of the printed current spectrum, 47 differ. NJOY2016 does not
-depend on heap memory that it did not set in 457 of the 459 variants: they
+depend on heap memory that it did not set in 507 of the 509 variants: they
 are the same with `MALLOC_PERTURB_=165`. The other two are for more than 300
 groups. 21 damaged tapes are not in the set, because the results of NJOY2016
 itself change there.

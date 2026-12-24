@@ -15,6 +15,7 @@ runs).
            data that is missing at a higher temperature
   bug_*    input with which NJOY2016 can give wrong data: the port must give
            the same wrong data
+  lim_*    input at and past the limits of the arrays of NJOY2016
   err_*    error exits
   x_*      synthetic tapes with one damaged line, always the same ones
 
@@ -363,6 +364,41 @@ def main():
                                             later=([CAP, (18, 1.0, {})], []), temps=T2, nz=2)),
              c4=C1(ires, nt=(2, 1)[isof], nz=2, ip1=0, isof=isof))
     both("bug_first6_nz4", swap(syn([CAP], [(6, 16, .5, dict(first=5))], nz=4)), c4=C1(2, nz=4, ip1=0))
+
+    # ------------------------------------------- at and past the limits --
+    # mt2 as the thermal reaction: only its thermal groups are special
+    th2 = syn([CAP] + FIS, [(6, 51, .5, dict(first=5))], later=([CAP, (18, 1.0, {})], []), temps=T2, nz=2)
+    both("lim_mtc2", th2, c4="2 2 1e10 1 7. 221 2")
+    both("lim_mtc2sg", th2, c4="2 2 1000. 2 0. 221 2 1 0 0", c2="1 5 9")
+    both("lim_mti2", th2, c4="1 2 1e10 0 7. 2 221 1 0 0", c2="2 5 9")
+    both("lim_mti2t", th2, c4="2 2 1e10 0 7. 2 0")
+    # more than 10 temperatures on the tape (NJOY2016 crashes with 13)
+    for k in (10, 11, 12):
+        many = syn([CAP], later=L, temps=[300.0 + 100 * i for i in range(k)], nz=2)
+        both("lim_temp%d" % k, many, c4="0 2 1e10 0 7. 221 0", c2="1 5 9")
+        both("lim_temp%dr" % k, many, c4="0 2 1e10 %d 7. 221 0 0" % k)
+        both("lim_temp%du" % k, many, c4="2 2 1e10 1 7. 221 0")
+    # a reference group that is not in the arrays: NJOY2016 reads the memory
+    # next to them for the listing (farther away than here, or with more
+    # temperatures, that memory changes with MALLOC_PERTURB_)
+    for k in (0, 9):
+        both("lim_ref%d" % k, syn([CAP], later=L, temps=T2, nz=2), groups="8 %d %d" % ((0, 3) if k == 0 else (3, 2)) + " %d" % k,
+             lam="1. .5 .2" if k == 0 else L2, c4=C1(1, nt=2, nz=2))
+    both("lim_nfg0", syn([CAP] + FIS), groups="8 0 3", lam="1. .5 .2", c4=C1(0, ip1=0, isof=1), c2="1 5 9")
+    both("lim_nrg0", syn([CAP] + FIS), groups="8 0 0", lam="", c4=C1(0, isof=1))
+    for k in (0, 70, 71, 72, 75):
+        case("lim_pu_ref%d" % k, pu, wimsr(-26, 28, card2="2 %d 9" % (4 + k % 2), groups="69 %s %d" % ("0 27" if k == 0 else "14 13", k),
+                                           lam="27*1." if k == 0 else "13*1."), t404)
+    # up to 100 isotopes: the numbers 99 and 100 go past the arrays, to the
+    # fission flag and to the fission product flag
+    for k, last in ((98, 7), (99, 7), (100, 7), (100, 1), (100, 2)):
+        ids = ["%d %.3f" % (1000 + i, .001 * i) for i in range(k - 1)] + ["%d .5" % last]
+        for ires, fp in ((1, 0), (0, 1)):
+            deck = run(24, 31, mat=MS + " 1", burn=" %d 3.2e-11/\n" % k + "".join(" %s/\n" % x for x in ids), c4=C1(ires) + " %d" % fp)
+            case("lim_burn%d_%d%d" % (k, last, fp), "", deck, text=[(24, syn([CAP] + FIS).text())])
+    # the second run has no numbers of its own
+    again = "wimsr\n 24 32/\n 1 4 9/\n/\n 9228 5 9228.1 1/\n/\n 100 1./\n" + "/\n" * 100 + " 1. .5/\n"
+    case("lim_burn_again", "", deck + again, text=[(24, syn([CAP] + FIS).text())])
 
     # --------------------------------------------------------- error exits --
     P = syn([CAP])

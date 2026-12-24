@@ -12,7 +12,7 @@ The output of all the modules is the same as before.
   NJOY2016 gives wrong data (see "Known limits" in the README).
 * WIMSR: data for the WIMS-D and WIMS-E reactor codes. In decks, in Rust
   (`rustjoy::api::wimsr`) and in Python (`rustjoy.njoy.wimsr`), with the
-  example `pu241-wimsr`. 461 cases are byte for byte the same as NJOY2016, also
+  example `pu241-wimsr`. 511 cases are byte for byte the same as NJOY2016, also
   where NJOY2016 gives wrong data.
 * `CancelToken` (`run(..., cancel=token)`; Rust: `rustjoy::cancel`, and
   `cancel` of `Runner` and `RecipeRunner`) stops a run from another thread,

@@ -44,7 +44,7 @@ it is a large Fortran program that is hard to build, embed and speed up.
 rustjoy keeps the results and changes the rest:
 
 * ⚡ **Faster.** On one thread, 2.8× faster than an optimised NJOY2016 build
-  in total over [3,197 cases](#speed), and not slower on any of them. More
+  in total over [3,247 cases](#speed), and not slower on any of them. More
   threads make it faster still, and never change a single output byte.
 * 📦 **Easy to install.** `pip install rustjoy` gives ready-made wheels for
   Linux, macOS and Windows. You do not need a Fortran compiler.
@@ -238,7 +238,7 @@ options, data formats and error exits that the test suite does not use.
 | MIXR   | –   | 28  | ✅ 28 / 28   | 99.4% |
 | RESXSR | –   | 18  | ✅ 18 / 18   | 99.5% |
 | MATXSR | 3   | 341 | ✅ 344 / 344 | 92.8% |
-| WIMSR  | 2   | 459 | ✅ 461 / 461 | 99.3% |
+| WIMSR  | 2   | 509 | ✅ 511 / 511 | 99.3% |
 | DTFR   | 1   | 32  | ✅ 33 / 33   | 98.9% |
 | GAMINR | 3   | 33  | ✅ 36 / 36   | 99.0% |
 | GROUPR | 48  | 115 | ✅ 163 / 163 | 89.3% |
@@ -248,7 +248,7 @@ options, data formats and error exits that the test suite does not use.
 | PLOTR  | 2   | 44  | ✅ 46 / 46   | 92.4% |
 | VIEWR  | 113 | 83  | ✅ 196 / 196 | 99.4% |
 | ACER   | 182 | 198 | ✅ 380 / 380 | 86.1% |
-| **Total** | **1,064** | **2,121** | **✅ 3,185 / 3,185** | |
+| **Total** | **1,064** | **2,171** | **✅ 3,235 / 3,235** | |
 
 "–": no NJOY2016 test calls this module. Not in the totals: 6 RECONR cases
 with made-up Adler-Adler and hybrid data, where NJOY2016 reads an unset
@@ -274,7 +274,7 @@ checked](#how-equivalence-is-checked) describes the method.
 ## Speed
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/nuclidahq/rustjoy/main/docs/assets/speedup.svg" alt="On one thread, each rustjoy module is 1.6 to 7.5 times faster than an optimised NJOY2016 build" width="720">
+  <img src="https://raw.githubusercontent.com/nuclidahq/rustjoy/main/docs/assets/speedup.svg" alt="On one thread, each rustjoy module is 1.6 to 7.6 times faster than an optimised NJOY2016 build" width="720">
 </p>
 
 The benchmark is rustjoy on **one thread** against NJOY2016 built with `-O3`:
@@ -286,7 +286,7 @@ The benchmark is rustjoy on **one thread** against NJOY2016 built with `-O3`:
 | RECONR Pu-239 (test 27) | 8.3 s | **2.3 s** | **3.7×** | 1.0 s |
 | LEAPR, test 80 | 109 s | **46.8 s** | **2.3×** | 20.4 s |
 | BROADR U-235, ENDF/B-VIII.0 (test 65) | 9.0 s | **6.7 s** | **1.4×** | 3.0 s |
-| **All 22 modules, 3,197 cases** | 2,277 s | **818 s** | **2.8×** | 496 s |
+| **All 22 modules, 3,247 cases** | 2,278 s | **818 s** | **2.8×** | 496 s |
 
 Wall-clock time on one Linux machine (the best run of each program). NJOY2016
 is the Release build (`cmake -DCMAKE_BUILD_TYPE=Release`, gfortran 13 `-O3`).
@@ -296,8 +296,8 @@ The cases are those of the byte-for-byte comparison, the small ones too. With
 **No case is slower than NJOY2016** on one thread:
 
 * 329 cases of 1 s or more: at least 1.27× faster.
-* 2,126 cases of 10 ms or more: all are faster.
-* 1,071 shorter cases, of which many only start and stop with an error message
+* 2,144 cases of 10 ms or more: all are faster.
+* 1,103 shorter cases, of which many only start and stop with an error message
   (about 2 ms): faster, by a few per cent for the shortest.
 
 NJOY2016's own CMake default build has no optimisation (`-O0`). That build
@@ -487,10 +487,11 @@ runs thousands of cases made from the NJOY2016 test suite.
    are for input with which NJOY2016 can give wrong data (the port must give
    the same wrong data), and 120 have a damaged tape.
    **WIMSR corpus**: the one WIMSR call of the test suite (test 11), with a
-   binary and a text tape, and `tools/make_variants_wimsr.py` adds 459
+   binary and a text tape, and `tools/make_variants_wimsr.py` adds 509
    variants (GENDF tapes from GROUPR by the Fortran, or written by the
    script, then WIMSR). 30 of them are for input with which NJOY2016 can
-   give wrong data, and 279 have a damaged tape.
+   give wrong data, 50 are at or past the limits of its arrays, and 279 have
+   a damaged tape.
    **DTFR corpus**: the same for the one DTFR call (test 03), and
    `tools/make_variants_dtfr.py` adds 32 variants (the module chain of a
    test up to its GROUPR run, or RECONR, BROADR, GROUPR or GAMINR, by the
@@ -696,10 +697,22 @@ purpose:
   to a whole number, because the variable is an integer. It is 0 if the flux
   of the reference group is more than 1, and then the printed spectrum is 0.
   The output tape does not have this spectrum.
-* WIMSR does not check some limits of NJOY2016: 10 temperatures, and 98
-  time-dependent isotopes (the check is at 100). The port stops with a panic
-  where the Fortran writes past its arrays. With damaged GENDF tapes, NJOY2016
-  can use memory that it did not set; the port uses zeros there.
+* WIMSR does not check the number of temperatures on the GENDF tape. It has
+  space for 10. 11 and 12 also give good results, and the port gives the same
+  ones. With 13 or more, NJOY2016 crashes and the port stops with a panic.
+* WIMSR accepts 100 time-dependent isotopes but has space for 98. With 99 or
+  100, one identifier in the output is the fission flag. With 100, an
+  identifier of 1 or 2 at the end also makes the material a fission product.
+  The port does the same.
+* WIMSR does not check the reference group (`igref`). If it is 0 (also if
+  there are no fast groups) or more than the number of groups, the current
+  spectrum and the flux in the listing are not real (for example
+  `-Infinity`). The output tape does not change. The port gives the same
+  listing for 0 and for one group too many. Farther away, NJOY2016 reads other
+  data in its memory, and the listing can be different.
+* WIMSR can write outside its arrays for other input that is not correct; the
+  port then stops with a panic. With damaged GENDF tapes, NJOY2016 can use
+  memory that it did not set; the port uses zeros there.
 * DTFR with `nplot=0` writes its plot commands to unit 0, which is the
   listing (`nsyso` is `ERROR_UNIT`, connected to `output`). The port
   writes them to the listing too.

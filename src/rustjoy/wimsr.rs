@@ -19,7 +19,9 @@ use crate::fio::{geti, getr, Kind, RecW};
 use crate::fmath::{int, log, nint};
 use crate::util::physics::AMASSN;
 
-const NTMAX: usize = 10;
+/// The Fortran has 10 temperatures and no check. The next two words are not
+/// used in the reference build, so 11 and 12 are good too; it crashes with 13.
+const NTMAX: usize = 12;
 const NYMAX: i32 = 100;
 const NWSCR: i32 = 30000;
 /// Extra words past the Fortran array sizes.
@@ -62,6 +64,23 @@ fn part(a: &RV, from: i32, to: i32) -> &[f64] {
 /// `write(nsyso,'(1p,6e12.4)') (a(i),i=from,to)`.
 fn list6(c: &mut Ctx, a: &RV, from: i32, to: i32) {
     c.io.so(&lines(part(a, from, to), 6, 12, 4, ""));
+}
+
+/// `a(i)` of an allocated array of `n` words, also for a reference group that
+/// is not in the array. The Fortran then reads the memory next to it: the
+/// size of the block (as an integer, so a very small real) just before it, the
+/// size of the next block just after it, and other data, here 0, farther away.
+fn beside(a: &RV, n: i32, i: i32) -> f64 {
+    if i >= 1 && i <= n {
+        return a[i];
+    }
+    // (glibc, 64 bits: the size is a multiple of 16 with 8 bytes for itself,
+    // and the lowest bit is set)
+    let bytes = ((8 * i64::from(n.max(0)) + 8 + 15) / 16 * 16).max(32);
+    if i == 0 || i64::from(i) == bytes / 8 {
+        return f64::from_bits(bytes as u64 | 1);
+    }
+    ZERO
 }
 
 /// Module variables of `wimsm`.
@@ -141,7 +160,7 @@ impl Default for Wimsr {
             nout: 0,
             awr: 0.0,
             iznum: 0,
-            yld: RV::new(NYMAX as usize),
+            yld: RV::new(NYMAX as usize + 2),
             ifisp: IV::new(NYMAX as usize),
             ifiss: 0,
             nfiss: 0,
@@ -313,7 +332,8 @@ impl Wimsr {
                     ij = ij + 1;
                 }
                 let v = c.io.input.read(&[Kind::Int, Kind::Real]);
-                self.ifisp[ij] = geti(&v[0], self.ifisp[ij]);
+                let old = self.fisp(ij);
+                *self.fisp_mut(ij) = geti(&v[0], old);
                 self.yld[ij] = getr(&v[1], self.yld[ij]);
                 ij = ij + 1;
             }
@@ -364,6 +384,20 @@ impl Wimsr {
         }
         let sec = c.timer();
         c.io.so(&format!("{}{}s\n {}*******", " ".repeat(69), ffmt::f(sec, 8, 1), "**********".repeat(7)));
+    }
+
+    /// `ifisp(i)`. The check of the number of isotopes is two too high, and the
+    /// two words after the array are `ifiss` and `ifprod`.
+    fn fisp_mut(&mut self, i: i32) -> &mut i32 {
+        match i - NYMAX {
+            1 => &mut self.ifiss,
+            2 => &mut self.ifprod,
+            _ => &mut self.ifisp[i],
+        }
+    }
+
+    fn fisp(&mut self, i: i32) -> i32 {
+        *self.fisp_mut(i)
     }
 
     /// Read a list record of the input tape into `scr` from word 1; the
@@ -807,12 +841,13 @@ impl Wimsr {
                 under(m)
             ));
             let mut v = vec![0.0; nsigz.max(0) as usize];
+            let n = self.ngnd + 1;
             for ig in 1..=nrg {
                 for it in 1..=ires {
                     let locf = nsigz * (it - 1 + ires * (ig - 1));
                     let locr = nsigz * (it - 1);
                     for jz in 1..=nsigz {
-                        let refflx = flxr[jz + locr] / log(self.egb[self.igref] / self.egb[self.igref + 1]);
+                        let refflx = flxr[jz + locr] / log(beside(&self.egb, n, self.igref) / beside(&self.egb, n, self.igref + 1));
                         let mut x = self.flux[jz + locf] / log(self.egb[nfg + ig] / self.egb[nfg + ig + 1]);
                         x = x / refflx;
                         v[(jz - 1) as usize] = x;
@@ -1100,8 +1135,10 @@ impl Wimsr {
                         Go::Group
                     } else if mfh != 6 {
                         Go::Section
-                    } else if mth == self.mti || mth == self.mtc || (mth == 2 && jg >= nth) {
+                    } else if mth != 2 && (mth == self.mti || mth == self.mtc) || (mth == 2 && jg >= nth) {
                         //--temperature-dependent file 6 matrices
+                        // (mt2 is never here as mti or mtc: the Fortran takes its
+                        // groups above the thermal ones at label 301)
                         if mth != 2 {
                             jic = true;
                             let mut max = 0;
@@ -1372,7 +1409,7 @@ impl Wimsr {
                 // (an integer in the Fortran, so 1/flux loses its fraction)
                 let mut p1nrm = 1;
                 if self.igref <= nnt {
-                    p1nrm = int(1.0 / self.p1flx[self.igref]);
+                    p1nrm = int(1.0 / beside(&self.p1flx, ngnd, self.igref));
                 }
                 c.io.so(&format!(
                     "\n neutron current spectrum  (groups 1-{})\n ---------------------------------------",
@@ -1872,7 +1909,7 @@ impl Wimsr {
             }
             c.io.write_line(nout, &format!("{}{}", i15(999999999), i15(3)));
             c.io.write_line(nout, &i15(jcc));
-            let pairs: Vec<String> = (1..=jcc / 2).map(|i| e15(self.yld[i]) + &i6(self.ifisp[i])).collect();
+            let pairs: Vec<String> = (1..=jcc / 2).map(|i| e15(self.yld[i]) + &i6(self.fisp(i))).collect();
             let rows: Vec<String> = pairs.chunks(3).map(|r| r.concat()).collect();
             c.io.write_line(nout, &rows.join("\n"));
             c.io.write_line(nout, &format!("{}{}", i15(999999999), i15(4)));
@@ -2013,5 +2050,36 @@ fn suppress_upscatter(ngnd: i32, nthr: i32, l1: &mut IV, xs: &mut RV) {
             jg2 = jg2 + 1;
             l1[jg] = jg2;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn words_beside_an_array() {
+        let a = RV(vec![1.0; 9]);
+        assert_eq!(beside(&a, 9, 1), 1.0);
+        assert_eq!(beside(&a, 9, 9), 1.0);
+        // 9 words: a block of 80 bytes, and the size of the next one is word 10
+        assert_eq!(beside(&a, 9, 0).to_bits(), 81);
+        assert_eq!(beside(&a, 9, 10).to_bits(), 81);
+        assert_eq!(beside(&a, 9, 11), 0.0);
+        assert_eq!(beside(&a, 9, -1), 0.0);
+        // 70 words: a free word, then the size
+        let a = RV(vec![1.0; 70]);
+        assert_eq!(beside(&a, 70, 71), 0.0);
+        assert_eq!(beside(&a, 70, 72).to_bits(), 577);
+    }
+
+    #[test]
+    fn isotopes_after_the_array_are_the_next_variables() {
+        let mut w = Wimsr::new();
+        for i in [100, 101, 102] {
+            *w.fisp_mut(i) = i;
+        }
+        assert_eq!((w.ifisp[100], w.ifiss, w.ifprod), (100, 101, 102));
+        assert_eq!(w.fisp(102), 102);
     }
 }
