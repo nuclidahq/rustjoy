@@ -8,8 +8,8 @@
 
 use std::ops::{Index, IndexMut};
 
-/// Arrays from this number of values on (1 MB) are cleared by the system.
-const LARGE: usize = 1 << 17;
+/// Arrays from this number of values on (0.5 MB) are cleared by the system.
+const LARGE: usize = 1 << 16;
 
 /// `vec![0.0; n]` for a large n, without a write to each value: memory that
 /// was in use before goes back to the system, which gives zeros at the first

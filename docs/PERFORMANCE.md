@@ -14,13 +14,13 @@ virtual CPUs (Intel Xeon, 2.1 GHz):
 
 | Module | Cases | NJOY2016 `-O3` | rustjoy, 1 thread | Speed-up, 1 thread | (4 threads) | (speed-up, 4 threads) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| MODER | 428 | 104 | 14.5 | **7.1x** | 14.2 | 7.3x |
+| MODER | 594 | 105 | 14.9 | **7.0x** | 14.6 | 7.2x |
 | RECONR | 177 | 297 | 73.8 | **4.0x** | 38.1 | 7.8x |
 | BROADR | 166 | 210 | 111 | **1.9x** | 49.7 | 4.2x |
-| HEATR | 119 | 132 | 46.8 | **2.8x** | 46.8 | 2.8x |
+| HEATR | 404 | 136 | 48.6 | **2.8x** | 48.6 | 2.8x |
 | THERMR | 63 | 341 | 100 | **3.4x** | 32.1 | 10.6x |
 | UNRESR | 40 | 5.90 | 2.61 | **2.3x** | 2.51 | 2.3x |
-| GASPR | 69 | 41.3 | 11.8 | **3.5x** | 11.8 | 3.5x |
+| GASPR | 109 | 47.8 | 13.9 | **3.4x** | 13.9 | 3.4x |
 | PURR | 120 | 69.2 | 43.0 | **1.6x** | 21.8 | 3.2x |
 | LEAPR | 73 | 148 | 66.5 | **2.2x** | 35.4 | 4.2x |
 | MIXR | 28 | 33.0 | 4.94 | **6.7x** | 5.13 | 6.4x |
@@ -29,14 +29,14 @@ virtual CPUs (Intel Xeon, 2.1 GHz):
 | WIMSR | 511 | 14.2 | 1.88 | **7.6x** | 1.84 | 7.7x |
 | DTFR | 33 | 1.36 | 0.61 | **2.2x** | 0.59 | 2.3x |
 | GAMINR | 36 | 8.36 | 5.10 | **1.6x** | 5.16 | 1.6x |
-| GROUPR | 163 | 64.1 | 26.9 | **2.4x** | 26.1 | 2.5x |
+| GROUPR | 484 | 91.9 | 42.4 | **2.2x** | 41.6 | 2.2x |
 | POWR | 44 | 0.62 | 0.10 | **6.1x** | 0.10 | 6.3x |
-| ERRORR | 121 | 461 | 232 | **2.0x** | 128 | 3.6x |
+| ERRORR | 329 | 478 | 236 | **2.0x** | 132 | 3.6x |
 | COVR | 73 | 9.09 | 2.50 | **3.6x** | 2.42 | 3.8x |
 | PLOTR | 46 | 3.37 | 1.21 | **2.8x** | 1.25 | 2.7x |
 | VIEWR | 195 | 9.60 | 5.69 | **1.7x** | 5.69 | 1.7x |
-| ACER | 380 | 280 | 55.1 | **5.1x** | 55.8 | 5.0x |
-| **All** | 3,247 | 2,278 | 818 | **2.8x** | 496 | 4.6x |
+| ACER | 566 | 309 | 56.9 | **5.4x** | 57.6 | 5.4x |
+| **All** | 4,453 | 2,362 | 843 | **2.8x** | 521 | 4.5x |
 
 MATXSR and WIMSR were added later, so their rows come from later runs on a
 machine with the same type of processor. The WIMSR cases are short: the
@@ -47,6 +47,13 @@ again for each block, and rustjoy keeps the band positions.
 Two cases are not in the table: MODER `10_2_a`, whose input NJOY2016 cannot
 make, and VIEWR `v2_text2`, where the `-O3` build of NJOY2016 stopped with a
 segmentation fault in one of its runs.
+
+The last 1,206 cases came later. The first run of them showed that 23 cases of
+ERRORR (unresolved resonance covariances, MF=34) and the Madland-Nix cases of
+GROUPR were up to 2x slower than NJOY2016 `-O3`. The gamma functions now
+calculate their constants once, the three fluctuation integrals share their
+divisors, and small arrays are not cleared for each call. The times of the
+older cases in the table are from before this change.
 
 No case is slower than NJOY2016, but that was not so before this round. The
 first four rounds looked at the large cases. A run of all the cases showed that

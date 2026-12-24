@@ -388,11 +388,19 @@ impl Errorr {
                             let mut matstd = c.l1h;
                             let mut mtstd = c.l2h;
                             if self.nstan == 0 {
-                                let s = format!(
-                                    "\n ***error in gridd***cannot calculate covariances of reaction mt={} with\n    mt1={} because nstan=0.  to proceed, mount an endf tape containing\n    the standard reaction (matstd=,i4,8h, mtstd=,i3,16h) on unit nstan.\n    if necessary matstd and mtstd can be redefined on input card 11.",
-                                    ffmt::i(c.mth, 3),
-                                    ffmt::i(mt1, 3)
-                                );
+                                // Four values for two i3 fields (the other two are inside the
+                                // quotes): the Fortran repeats the format with matstd and mtstd.
+                                let s: String = [(c.mth, mt1), (matstd, mtstd)]
+                                    .iter()
+                                    .map(|&(a, b)| {
+                                        format!(
+                                            "\n ***error in gridd***cannot calculate covariances of reaction mt={} with\n    mt1={} because nstan=0.  to proceed, mount an endf tape containing\n    the standard reaction (matstd=,i4,8h, mtstd=,i3,16h) on unit nstan.\n    if necessary matstd and mtstd can be redefined on input card 11.",
+                                            ffmt::i(a, 3),
+                                            ffmt::i(b, 3)
+                                        )
+                                    })
+                                    .collect::<Vec<_>>()
+                                    .join("\n");
                                 c.io.so(&s);
                                 c.io.se(&s);
                                 c.error("gridd", " ", " ");

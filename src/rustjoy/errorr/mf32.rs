@@ -1390,6 +1390,7 @@ impl Errorr {
                 }
             }
             // 860
+            self.unr_fluct.pass(lp == 1);
             let mut e1 = self.elg;
             let mut ii = 0i32;
             let mut first = true;

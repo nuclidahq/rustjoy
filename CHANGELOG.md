@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-The output of all the modules is the same as before.
+The output of all the modules is the same as before, but for the two cases under
+"Fixed".
 
 ### Added
 
@@ -14,6 +15,8 @@ The output of all the modules is the same as before.
   (`rustjoy::api::wimsr`) and in Python (`rustjoy.njoy.wimsr`), with the
   example `pu241-wimsr`. 511 cases are byte for byte the same as NJOY2016, also
   where NJOY2016 gives wrong data.
+* GROUPR: the Madland-Nix fission spectrum (MF5 LF=12). Before, the module
+  stopped with a message. The result is byte for byte the same as NJOY2016.
 * `CancelToken` (`run(..., cancel=token)`; Rust: `rustjoy::cancel`, and
   `cancel` of `Runner` and `RecipeRunner`) stops a run from another thread,
   also in the middle of a module. The run raises `Cancelled`.
@@ -34,10 +37,17 @@ The output of all the modules is the same as before.
   thread, GAMINR, the Bragg edges of LEAPR, the MF=6 data of GROUPR, the
   resonance covariances of ERRORR, and the multilevel Breit-Wigner and
   R-matrix limited resonances of RECONR.
+* Faster: the unresolved resonance covariances of ERRORR (File 32) and its
+  Legendre covariances (File 34), and small File 6 data and photon matrices in
+  GROUPR.
 * The Linux programs `rustjoy` and `prustpro` are linked at a fixed address
   (`build.rs`), so that they start faster. The library and the Python package
   are linked as before.
 * `tools/speed.py` measures all the cases against an NJOY2016 build.
+* 1,206 more cases for the comparison with NJOY2016 (4,441 now), most from small
+  ENDF tapes with data forms that no evaluation here has. The Fortran lines
+  that the cases run: MODER 77.8% to 97.5%, HEATR 90.5% to 94.2%, GASPR 82.7%
+  to 98.2%, GROUPR 89.3% to 96.0%, ERRORR 77.2% to 92.0%, ACER 86.1% to 87.4%.
 * When a branch of a recipe fails, the other branches stop at once, also in
   the middle of a module. Before, they stopped at the end of the module.
 * `describe()` of `Linear`, `Recent`, `Sigma1` and `Spectra` shows the
@@ -45,6 +55,10 @@ The output of all the modules is the same as before.
 
 ### Fixed
 
+* GROUPR stopped with a panic for some File 6 data (law 1 in the
+  centre-of-mass system, 5 or more coefficients, first energy above zero).
+* ERRORR: the listing for a missing standards tape is now the same as that of
+  NJOY2016.
 * When a branch of a recipe fails, the error is always that of this branch.
   Sometimes it was "the run was cancelled", if the stop came while another
   branch changed a tape between text and binary. A run that is cancelled at

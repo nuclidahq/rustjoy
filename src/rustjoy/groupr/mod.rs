@@ -317,6 +317,7 @@ pub struct Groupr {
     gs_mt: i32,
     gs_nsig: i32,
     ff_ifirst: i32,
+    ff_bounds: (Vec<f64>, bool),
     ff_nyl: i32,
     ff_igmin: i32,
     /// main-program local `ig1` (kept from reaction to reaction)
@@ -477,6 +478,7 @@ impl Default for Groupr {
             gs_mt: 0,
             gs_nsig: 0,
             ff_ifirst: 0,
+            ff_bounds: Default::default(),
             ff_nyl: 0,
             ff_igmin: 0,
             m_ig1: 0,

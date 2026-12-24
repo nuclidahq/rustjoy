@@ -328,7 +328,6 @@ impl Errorr {
     pub(super) fn egtlgc(&mut self, c: &mut Ctx, e: f64, enext: &mut f64, idis: &mut i32, al: &mut [f64; 11]) {
         let (mut nb, mut nw) = (0i32, 0i32);
         let zero = 0.0f64;
-        let mut alg = RV::new(70 + SLACK);
 
         //--initialize
         *idis = 0;
@@ -338,6 +337,7 @@ impl Errorr {
             let mf = 4;
             let mt = self.mtd;
             let mut alnr = RV::new(46 + SLACK);
+            let mut alg = RV::new(70 + SLACK);
             c.findf(self.matd, mf, mt, nsig);
             c.contio(nsig, 0, 0, &mut alnr.at(1), &mut nb, &mut nw);
             let aww = c.c2h;
@@ -421,6 +421,7 @@ impl Errorr {
                 }
                 self.lg_nl1 = self.lg_nl2;
                 self.lg_e1 = self.lg_e2;
+                let mut alg = RV::new(70 + SLACK);
                 c.listio(self.lg_nsig, 0, 0, &mut alg.at(1), &mut nb, &mut nw);
                 self.lg_e2 = c.c2h;
                 self.lg_nl2 = c.n1h;

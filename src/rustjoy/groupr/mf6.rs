@@ -1124,7 +1124,7 @@ impl Groupr {
         x[2] = 0.0;
         let mut epnext = 0.0f64;
         let iu = (inow - 1) as usize;
-        self.f6cm(c, x[2], &mut epnext, &mut term[1..], nl, lang, lep, &cc.0[iu..]);
+        self.f6cm(c, x[2], &mut epnext, &mut term[1..], nl, lang, lep, &cc.0, iu);
         for l in 1..=nlu {
             y[2][l] = term[l];
         }
@@ -1133,7 +1133,7 @@ impl Groupr {
         let mut xm = 0.0f64;
         while epnext < emax * (1.0 - small) {
             x[1] = epnext;
-            self.f6cm(c, x[1], &mut epnext, &mut term[1..], nl, lang, lep, &cc.0[iu..]);
+            self.f6cm(c, x[1], &mut epnext, &mut term[1..], nl, lang, lep, &cc.0, iu);
             for l in 1..=nlu {
                 y[1][l] = term[l];
             }
@@ -1154,7 +1154,7 @@ impl Groupr {
                             xm = (x[i - 1] + x[i]) / 2.0;
                             if xm != x[i - 1] && xm != x[i] {
                                 let mut epn = x[i];
-                                self.f6cm(c, xm, &mut epn, &mut term[1..], nl, lang, lep, &cc.0[iu..]);
+                                self.f6cm(c, xm, &mut epn, &mut term[1..], nl, lang, lep, &cc.0, iu);
                                 for l in 1..=nlu {
                                     let ym = (y[i - 1][l] + y[i][l]) / 2.0;
                                     let test = l as f64 * tol * (ym.abs());
@@ -1231,7 +1231,8 @@ impl Groupr {
         nl: i32,
         lang: i32,
         lep: i32,
-        cnow: &[f64],
+        cc_all: &[f64],
+        iu: usize,
     ) {
         const IMAX: usize = 10;
         let tol = 0.005e0f64;
@@ -1248,6 +1249,7 @@ impl Groupr {
         let tiny = 1.0e-4f64;
         let small = 1.0e-10f64;
         let zero = 0.0f64;
+        let cnow = &cc_all[iu..];
         let cn = |i: i32| cnow[(i - 1) as usize];
         let nlu = nl as usize;
         // term is 0-based here: term[l-1] is term(l)
@@ -1275,7 +1277,7 @@ impl Groupr {
             let xc = self.sv.cm_xc;
             if self.sv.cm_npnow != self.sv.cm_ndnow {
                 if lang > 0 {
-                    self.f6ddx(c, ep, &mut epn, &mut epm, w, cnow, lang, lep);
+                    self.f6ddx(c, ep, &mut epn, &mut epm, w, cc_all, iu, lang, lep);
                 }
                 if lang == 0 {
                     self.f6psp(c, ep, &mut epn, &mut epm, w, e, cnow);
@@ -1427,7 +1429,7 @@ impl Groupr {
                     let epp = yy * ep;
                     w = (u - cv) / sqrt(yy);
                     if lang > 0 {
-                        s = self.f6ddx(c, epp, &mut epn, &mut epm, w, cnow, lang, lep);
+                        s = self.f6ddx(c, epp, &mut epn, &mut epm, w, cc_all, iu, lang, lep);
                     }
                     if lang == 0 {
                         s = self.f6psp(c, epp, &mut epn, &mut epm, w, e, cnow);
@@ -1468,18 +1470,18 @@ impl Groupr {
                                 let epp = yy * ep;
                                 w = (u - cv) / sqrt(yy);
                                 if lang > 0 {
-                                    s = self.f6ddx(c, epp, &mut epn, &mut epm, w, cnow, lang, lep);
+                                    s = self.f6ddx(c, epp, &mut epn, &mut epm, w, cc_all, iu, lang, lep);
                                 }
                                 if lang == 0 {
                                     s = self.f6psp(c, epp, &mut epn, &mut epm, w, e, cnow);
                                 }
                                 legndr(u, &mut p, na);
-                                for l in 1..=nlu {
-                                    yt[l] = p[l - 1] * s / sqrt(yy);
-                                }
-                                for l in 1..=nlu {
-                                    let ym = (y[i - 1][l] + y[i][l]) / 2.0;
-                                    let dy = (yt[l] - ym).abs();
+                                let root = sqrt(yy);
+                                let pair = y[i - 1][1..=nlu].iter().zip(&y[i][1..=nlu]);
+                                for (l, ((yt, &p), (&lo, &hi))) in (1..).zip(yt[1..=nlu].iter_mut().zip(&p).zip(pair)) {
+                                    *yt = p * s / root;
+                                    let ym = (lo + hi) / 2.0;
+                                    let dy = (*yt - ym).abs();
                                     if dy > l as f64 * tol * ym.abs() + eps {
                                         iflag = 1;
                                     }
@@ -1492,17 +1494,17 @@ impl Groupr {
                         //--fails test. add midpoint to stack.
                         i += 1;
                         x[i] = x[i - 1];
-                        for l in 1..=nlu {
-                            y[i][l] = y[i - 1][l];
-                        }
                         x[i - 1] = u;
-                        for l in 1..=nlu {
-                            y[i - 1][l] = yt[l];
+                        let (lo, hi) = y.split_at_mut(i);
+                        for ((lo, hi), &yt) in lo[i - 1][1..=nlu].iter_mut().zip(&mut hi[0][1..=nlu]).zip(&yt[1..=nlu]) {
+                            *hi = *lo;
+                            *lo = yt;
                         }
                     } else {
                         //--passes test. take top point off of stack.
-                        for l in 1..=nlu {
-                            term[l - 1] = term[l - 1] + (x[i] - x[i - 1]) * (y[i][l] + y[i - 1][l]) / 2.0;
+                        let dx = x[i] - x[i - 1];
+                        for ((t, &hi), &lo) in term[..nlu].iter_mut().zip(&y[i][1..=nlu]).zip(&y[i - 1][1..=nlu]) {
+                            *t = *t + dx * (hi + lo) / 2.0;
                         }
                         i -= 1;
                     }
@@ -1561,7 +1563,8 @@ impl Groupr {
         epnext: &mut f64,
         epmax: &mut f64,
         w: f64,
-        cnow: &[f64],
+        cc: &[f64],
+        iu: usize,
         lang: i32,
         lep: i32,
     ) -> f64 {
@@ -1572,7 +1575,16 @@ impl Groupr {
         let step = 0.05e0f64;
         let small = 1.0e-10f64;
         let zero = 0.0f64;
-        let cn = |i: i32| cnow[(i - 1) as usize];
+        // Below the first point NJOY2016 reads the words before the record
+        // (they have an effect only for LANG=11 to 15).
+        let cn = |i: i32| {
+            let k = iu as i32 + i - 1;
+            if k >= 0 {
+                cc[k as usize]
+            } else {
+                0.0
+            }
+        };
 
         //--initialize
         if ep == zero {
@@ -1635,23 +1647,42 @@ impl Groupr {
 
             if lang == 1 {
                 //--legendre coefficients
-                let mut p = [0.0f64; MXLG + 1];
-                legndr(w, &mut p, na);
+                // (most distributions have a small order: clear only that part)
+                let (mut few, mut many);
+                let p: &mut [f64] = if na < 8 {
+                    few = [0.0f64; 8];
+                    &mut few
+                } else {
+                    many = [0.0f64; MXLG + 1];
+                    &mut many
+                };
+                legndr(w, p, na);
                 t = 0.0;
-                for l in 1..=nl {
-                    if l <= ncnow - 1 && ep >= cn(inow) * (1.0 - small) && ep <= cn(mnow) * (1.0 + small) {
-                        let lll = lnow + l;
-                        let x1 = cn(lnow - ncnow);
-                        let x2 = cn(lnow);
-                        let y1 = cn(lll - ncnow);
-                        let y2 = cn(lll);
+                if nl > 0 && ep >= cn(inow) * (1.0 - small) && ep <= cn(mnow) * (1.0 + small) {
+                    let x1 = cn(lnow - ncnow);
+                    let x2 = cn(lnow);
+                    let mut add = |l: usize, y1: f64, y2: f64, p: f64| {
                         let mut tt = 0.0f64;
                         if x1 == x2 {
                             tt = y1;
+                        } else if lep == 2 {
+                            tt = if y2 == y1 || ep == x1 { y1 } else { y1 + (ep - x1) * (y2 - y1) / (x2 - x1) };
                         } else {
                             c.terp1(x1, y1, x2, y2, ep, &mut tt, lep);
                         }
-                        t = t + (2 * l - 1) as f64 * tt * p[(l - 1) as usize] / 2.0;
+                        t = t + (2 * l as i32 - 1) as f64 * tt * p / 2.0;
+                    };
+                    let (lo, hi) = (iu as i32 + lnow - ncnow, iu as i32 + lnow);
+                    if lo >= 0 {
+                        let n = nl as usize;
+                        let (y1, y2) = (&cc[lo as usize..][..n], &cc[hi as usize..][..n]);
+                        for (l, ((&y1, &y2), &p)) in (1..).zip(y1.iter().zip(y2).zip(&p[..n])) {
+                            add(l, y1, y2, p);
+                        }
+                    } else {
+                        for l in 1..=nl {
+                            add(l as usize, cn(lnow + l - ncnow), cn(lnow + l), p[(l - 1) as usize]);
+                        }
                     }
                 }
                 if t < zero {
@@ -1780,6 +1811,13 @@ impl Groupr {
             *epmax = cn(s.ds_mnow);
             s.ds_nl = s.ds_ncnow - 1;
             s.ds_na = s.ds_nl - 1;
+            // NJOY2016 bug: below the first point of the continuum, LANG=2
+            // in f6ddx uses x1 and x2 before they are set. They hold the
+            // values of the call before; but after a call of f6dis they hold
+            // two addresses (as f64 very small numbers, x2 the larger), and
+            // with NA=2 the slope a is infinite and the result is NaN.
+            s.dx_x1 = f64::from_bits(0x5623_5a5a_5000);
+            s.dx_x2 = f64::from_bits(0x7fff_5a5a_5000);
             return 0.0;
         }
 
@@ -2159,7 +2197,13 @@ impl Groupr {
         if lang == 1 {
             let (eplo, ephi) = (ep * xlo / xend, ep * xhi / xend);
             let mut done = 0;
-            if (int < 11 || int > 15) && (lep == 1 || lep == 2) && intt == 2 && ehi != elo {
+            if nlu == 1 && (int < 11 || int > 15) && (lep == 1 || lep == 2) && intt == 2 && ehi != elo {
+                // one coefficient: the same operations as below
+                let y1 = one_side(llo != ilo && llo <= mlo, clo, llo, nclo, eplo, lep) * xlo;
+                let y2 = one_side(lhi != ihi && lhi <= mhi, chi, lhi, nchi, ephi, lep) * xhi;
+                term[0] = (y1 + (e - elo) * (y2 - y1) / (ehi - elo)) / xend;
+                done = 1;
+            } else if (int < 11 || int > 15) && (lep == 1 || lep == 2) && intt == 2 && ehi != elo {
                 // histogram (lep=1) or linear interpolation in the outgoing
                 // energy, for two coefficients at a time: the
                 // operations of terp1. (Its result y1 for y2=y1 and for x=x1
@@ -2441,6 +2485,20 @@ impl Groupr {
     }
 }
 
+/// The first coefficient at x, between the points at-nc and at of a.
+#[inline(always)]
+fn one_side(on: bool, a: &[f64], at: i32, nc: i32, x: f64, lep: i32) -> f64 {
+    if !on || nc < 2 {
+        return 0.0;
+    }
+    let (p, q) = (&a[(at - nc - 1) as usize..][..2], &a[(at - 1) as usize..][..2]);
+    if q[0] == p[0] || lep == 1 {
+        p[1]
+    } else {
+        p[1] + (x - p[0]) * (q[1] - p[1]) / (q[0] - p[0])
+    }
+}
+
 /// f6lab: the coefficients at two outgoing energies, for one incident energy.
 struct Side<'a> {
     y1: &'a [f64],
@@ -2646,4 +2704,29 @@ pub(super) fn bach(c: &mut Ctx, known: &mut Option<Bach>, iza1i: i32, iza2: i32,
     }
     let _ = (ipow(1, 1), powi(1.0, 1));
     bb
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A continuum that starts above zero, with so many coefficients that the
+    /// word NJOY2016 reads below the first point is before the record.
+    #[test]
+    fn f6ddx_below_the_first_point() {
+        let mut c = Ctx::new(crate::fio::Io::detached());
+        let mut groupr = Groupr::new();
+        let mut cc = vec![0.0, 1.0e6, 0.0, 6.0, 16.0, 2.0];
+        for ep in [1.0e4, 1.0e6] {
+            cc.extend([ep, 1.0e-6]);
+            cc.extend([0.0; 6]);
+        }
+        let (mut epnext, mut epmax) = (0.0, 0.0);
+        groupr.f6ddx(&mut c, 0.0, &mut epnext, &mut epmax, 0.0, &cc, 0, 1, 2);
+        assert_eq!(epmax, 1.0e6);
+        groupr.f6ddx(&mut c, 1.0e2, &mut epnext, &mut epmax, 0.0, &cc, 0, 1, 2);
+        assert_eq!(epnext, 1.0e4);
+        let t = groupr.f6ddx(&mut c, 1.0e5, &mut epnext, &mut epmax, 0.0, &cc, 0, 1, 2);
+        assert_eq!((t, epnext), (0.5e-6, 1.0e6));
+    }
 }

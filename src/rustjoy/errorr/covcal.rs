@@ -373,8 +373,12 @@ impl Errorr {
                         }
 
                         //--generate covariance matrix using specified laws.
+                        // The interval of eg in subsection i (0: not known yet, -1: none).
+                        // It is the same for each jh.
+                        let mut keg = vec![0i32; ni.max(0) as usize + 1];
                         for jg in 1..=nunion {
                             let eg = un[jg];
+                            keg.fill(0);
                             for jh in 1..=nunion {
                                 let ehr = un[jh];
                                 self.ehr = ehr;
@@ -537,15 +541,22 @@ impl Errorr {
 
                                         if lb == 5 {
                                             //--separate treatment for lb=5.
-                                            let mut k = 0;
-                                            loop {
-                                                k += 1;
-                                                if eg >= scr[locip6 + k - 1] && eg < scr[locip6 + k] {
-                                                    break;
-                                                }
-                                                if k >= nk1 {
-                                                    break 'l510;
-                                                }
+                                            let known = &mut keg[i as usize];
+                                            if *known == 0 {
+                                                let mut k = 0;
+                                                *known = loop {
+                                                    k += 1;
+                                                    if eg >= scr[locip6 + k - 1] && eg < scr[locip6 + k] {
+                                                        break k;
+                                                    }
+                                                    if k >= nk1 {
+                                                        break -1;
+                                                    }
+                                                };
+                                            }
+                                            let k = *known;
+                                            if k < 0 {
+                                                break 'l510;
                                             }
                                             let mut l = 0;
                                             loop {
@@ -581,18 +592,25 @@ impl Errorr {
                                         let nk = np - nlt;
                                         nk1 = nk - 1;
                                         let nlt1 = nlt - 1;
-                                        let mut k = 0;
-                                        let k2 = loop {
-                                            k += 1;
-                                            let k2 = k * 2;
-                                            if !(eg < scr[locip4 + k2] || eg >= scr[locip6 + k2]) {
-                                                break k2;
-                                            }
-                                            // 430
-                                            if k >= nk1 {
-                                                break 'l510;
-                                            }
-                                        };
+                                        let known = &mut keg[i as usize];
+                                        if *known == 0 {
+                                            let mut k = 0;
+                                            *known = loop {
+                                                k += 1;
+                                                let k2 = k * 2;
+                                                if !(eg < scr[locip4 + k2] || eg >= scr[locip6 + k2]) {
+                                                    break k;
+                                                }
+                                                // 430
+                                                if k >= nk1 {
+                                                    break -1;
+                                                }
+                                            };
+                                        }
+                                        if *known < 0 {
+                                            break 'l510;
+                                        }
+                                        let k2 = *known * 2;
                                         let (locl, lend);
                                         if lb == 2 || lb == 3 {
                                             // 440
