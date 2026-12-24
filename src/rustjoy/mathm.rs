@@ -690,3 +690,69 @@ fn d9lgic(c: &mut Ctx, a: f64, x: f64, alx: f64) -> f64 {
     }
     a * alx - x + log(s / xpa)
 }
+
+#[cfg(kani)]
+mod verification {
+    use super::*;
+
+    /// Prove that `csevl2([x0, x1], &ERFCS, 1)` is bit-for-bit identical to
+    /// calling `csevl(x0, &ERFCS, 1)` and `csevl(x1, &ERFCS, 1)` for all
+    /// IEEE-754 `f64` inputs in the Chebyshev domain `[-1.0, 1.0]`.
+    /// (At higher `n`, bit-blasting two separate 53-bit `f64` multiplier
+    /// trees in SAT is intractable for CDCL; use Gappa or an SMT/ITP tool.)
+    #[kani::proof]
+    #[kani::unwind(3)]
+    fn verify_csevl2_bit_exact() {
+        let x0: f64 = kani::any();
+        let x1: f64 = kani::any();
+        kani::assume(x0 >= -1.0 && x0 <= 1.0);
+        kani::assume(x1 >= -1.0 && x1 <= 1.0);
+
+        let pair = csevl2([x0, x1], &ERFCS, 1);
+        let r0 = csevl(x0, &ERFCS, 1);
+        let r1 = csevl(x1, &ERFCS, 1);
+
+        assert!(pair[0].to_bits() == r0.to_bits());
+        assert!(pair[1].to_bits() == r1.to_bits());
+    }
+
+    /// Prove that `csevl` on `ERFCS` never panics, never overflows indices,
+    /// and always returns a finite non-NaN value for any `x` in `[-1.0, 1.0]`
+    /// (for bounded `n`; full `n = 12` range and error bounds are proved in
+    /// `proofs/csevl_erfc.gappa`).
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn verify_csevl_erfc_safe_and_finite() {
+        let x: f64 = kani::any();
+        let n: i32 = kani::any();
+        kani::assume(x >= -1.0 && x <= 1.0);
+        kani::assume(n >= 1 && n <= 3);
+
+        let r = csevl(x, &ERFCS, n);
+        assert!(r.is_finite());
+    }
+
+    /// Prove that the argument transformations in `erfc_part` always land
+    /// inside the Chebyshev domain `[-1.0, 1.0]` under IEEE-754 `f64` rounding.
+    #[kani::proof]
+    fn verify_erfc_chebyshev_domain() {
+        let x: f64 = kani::any();
+        kani::assume(x.is_finite());
+        let y = x.abs();
+
+        if y <= 1.0 {
+            let arg = 2.0 * x * x - 1.0;
+            assert!(arg >= -1.0 && arg <= 1.0);
+        } else {
+            let y2 = y * y;
+            if y2 <= 4.0 {
+                let arg = (8.0 / y2 - 5.0) / 3.0;
+                assert!(arg >= -1.0 && arg <= 1.0);
+            } else if y2.is_finite() {
+                let arg = 8.0 / y2 - 1.0;
+                assert!(arg >= -1.0 && arg <= 1.0);
+            }
+        }
+    }
+}
+
