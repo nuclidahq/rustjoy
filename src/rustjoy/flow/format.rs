@@ -81,7 +81,13 @@ pub(crate) fn in_mode(tape: &Tape, mode: Mode) -> Result<Tape> {
         Mode::Text => api::to_text(tape, &opts),
         Mode::Binary => api::to_binary(tape, &opts),
     };
-    r.map(|o| o.tape).map_err(|e| FlowError::Format(format!("mode change failed: {}", e)))
+    r.map(|o| o.tape).map_err(|e| {
+        if e.exit_code == crate::cancel::STOPPED {
+            // a stop is not an error of the format
+            return FlowError::Data(crate::cancel::MESSAGE.into());
+        }
+        FlowError::Format(format!("mode change failed: {}", e))
+    })
 }
 
 /// ENDF-6 text.
@@ -319,5 +325,23 @@ mod tests {
     fn the_text_format_cannot_hold_a_product() {
         let t = Tape::from_bytes(Mode::Text, TEXT);
         assert!(matches!(write_bytes(&t, DataKind::Product, Some("endf")), Err(FlowError::Format(_))));
+    }
+
+    /// A stop during a mode change is a stop, not an error of the format.
+    #[test]
+    fn a_stop_during_a_mode_change_is_known_as_a_stop() {
+        use crate::flow::operation::Failure;
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/h2-reconr/tape20");
+        let tape = Tape::from_file(path, Mode::Text).unwrap();
+        assert!(in_mode(&tape, Mode::Binary).is_ok());
+        let token = crate::cancel::CancelToken::new();
+        token.cancel();
+        let e = token.scope(|| in_mode(&tape, Mode::Binary)).unwrap_err();
+        assert!(matches!(&e, FlowError::Data(m) if m == crate::cancel::MESSAGE), "{}", e);
+        assert!(crate::flow::recipe::is_stop(&Failure::from(e)));
+        // another error is still an error of the format
+        let e = in_mode(&Tape::from_bytes(Mode::Text, b"not a tape\n"), Mode::Binary).unwrap_err();
+        assert!(matches!(&e, FlowError::Format(m) if m.starts_with("mode change failed: ")), "{}", e);
+        assert!(!crate::flow::recipe::is_stop(&Failure::from(e)));
     }
 }

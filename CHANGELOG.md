@@ -45,6 +45,10 @@ The output of all the modules is the same as before.
 
 ### Fixed
 
+* When a branch of a recipe fails, the error is always that of this branch.
+  Sometimes it was "the run was cancelled", if the stop came while another
+  branch changed a tape between text and binary. A run that is cancelled at
+  that point now also raises `Cancelled` in Python.
 * `threads` less than 1 gives a `ValueError` with a clear message. A negative
   number gave an `OverflowError`.
 * The `log` of a hook event is empty for an operation that gives its input on
