@@ -797,10 +797,7 @@ impl Errorr {
                 let terf = temp * gfx;
 
                 //--calculate fluctuation integrals
-                let (mut gs, mut gc, mut gff) = (0.0, 0.0, 0.0);
-                egnrl(gnx, gfx, ggx, mu, nu, lamda, &mut gs, self.diff, 1);
-                egnrl(gnx, gfx, ggx, mu, nu, lamda, &mut gc, self.diff, 2);
-                egnrl(gnx, gfx, ggx, mu, nu, lamda, &mut gff, self.diff, 3);
+                let [mut gs, mut gc, mut gff] = self.unr_fluct.get([gnx, gfx, ggx, self.diff], [mu, nu, lamda]);
                 gc = gc * terg;
                 gff = gff * terf;
                 gs = gs * ters;
@@ -940,134 +937,124 @@ const QP: [f64; 40] = [
 ];
 
 #[inline]
+#[cfg(test)]
 fn qw(j: i32, m: i32) -> f64 {
     QW[(j - 1) as usize + 10 * (m - 1) as usize]
 }
 #[inline]
+#[cfg(test)]
 fn qp(j: i32, m: i32) -> f64 {
     QP[(j - 1) as usize + 10 * (m - 1) as usize]
 }
 
-/// Fluctuation integrals for unresolved resonances.
-pub(super) fn egnrl(
-    galpha: f64,
-    gbeta: f64,
-    gamma: f64,
-    mu: i32,
-    nu: i32,
-    lamda: i32,
-    s: &mut f64,
-    df: f64,
-    id: i32,
-) {
+/// The fluctuation integrals of the unresolved range that `ggunr1` needs.
+/// `rpxunr` calculates the cross sections on the same energies again and
+/// again, each time with another parameter changed. Only the integrals of
+/// one spin group are then new, so those of the first pass are kept.
+#[derive(Default)]
+pub(super) struct Fluct {
+    seen: Vec<([u64; 4], [i32; 3], [f64; 3])>,
+    next: usize,
+    first: bool,
+}
+
+impl Fluct {
+    /// Start a pass; the values of the first one are kept.
+    pub(super) fn pass(&mut self, first: bool) {
+        if first {
+            self.seen.clear();
+        }
+        (self.next, self.first) = (0, first);
+    }
+
+    fn get(&mut self, x: [f64; 4], free: [i32; 3]) -> [f64; 3] {
+        let bits = x.map(f64::to_bits);
+        let n = self.next;
+        self.next += 1;
+        if !self.first {
+            if let Some((b, f, v)) = self.seen.get(n) {
+                if *b == bits && *f == free {
+                    return *v;
+                }
+            }
+        }
+        let v = egnrl(x[0], x[1], x[2], free[0], free[1], free[2], x[3]);
+        if self.first {
+            self.seen.push((bits, free, v));
+        }
+        v
+    }
+}
+
+/// Fluctuation integrals for unresolved resonances: the Fortran routine with
+/// id = 1, 2 and 3 (elastic, capture and fission), which have the same
+/// divisors. The terms of each sum are added in the order of the Fortran.
+fn egnrl(galpha: f64, gbeta: f64, gamma: f64, mu: i32, nu: i32, lamda: i32, df: f64) -> [f64; 3] {
     let zero = 0.0f64;
-    *s = 0.0;
-    if galpha <= zero {
-        return;
+    let mut s = [0.0f64; 3];
+    if galpha <= zero || gamma <= zero || gbeta < zero || (gbeta > zero && df < zero) {
+        return s;
     }
-    if gamma <= zero {
-        return;
-    }
-    if gbeta < zero {
-        return;
-    }
-    if gbeta > zero && df < zero {
-        return;
-    }
+    // the 10 weights and points for m degrees of freedom
+    let col = |t: &'static [f64], m: i32| -> &'static [f64; 10] {
+        let o = 10 * (m - 1) as usize;
+        t[o..o + 10].try_into().unwrap()
+    };
 
     if gbeta == zero && df == zero {
-        if id == 1 {
-            for j in 1..=10 {
-                *s = *s + qw(j, mu) * qp(j, mu) * qp(j, mu) / (galpha * qp(j, mu) + gamma);
-            }
-        } else if id == 2 {
-            for j in 1..=10 {
-                *s = *s + qw(j, mu) * qp(j, mu) / (galpha * qp(j, mu) + gamma);
-            }
+        let (w, x) = (col(&QW, mu), col(&QP, mu));
+        for j in 0..10 {
+            let d = galpha * x[j] + gamma;
+            s[0] = s[0] + w[j] * x[j] * x[j] / d;
+            s[1] = s[1] + w[j] * x[j] / d;
         }
-        return;
-    }
-
-    if gbeta == zero && df > zero {
-        if id == 1 {
-            for j in 1..=10 {
-                let xj = qp(j, mu);
-                for k in 1..=10 {
-                    *s = *s + qw(j, mu) * qw(k, lamda) * xj * xj / (galpha * xj + gamma + df * qp(k, lamda));
-                }
+    } else if (gbeta == zero && df > zero) || (gbeta > zero && df == 0.0) {
+        let fission = gbeta > zero;
+        let (w, x) = (col(&QW, mu), col(&QP, mu));
+        let second = if fission { nu } else { lamda };
+        let (wk, xk) = (col(&QW, second), col(&QP, second));
+        for j in 0..10 {
+            let mut t = [[0.0f64; 10]; 3];
+            for k in 0..10 {
+                let d = if fission { galpha * x[j] + gbeta * xk[k] + gamma } else { galpha * x[j] + gamma + df * xk[k] };
+                let a = w[j] * wk[k] * x[j];
+                t[0][k] = a * x[j] / d;
+                t[1][k] = a / d;
+                t[2][k] = a * xk[k] / d;
             }
-        } else if id == 2 {
-            for j in 1..=10 {
-                let xj = qp(j, mu);
-                for k in 1..=10 {
-                    *s = *s + qw(j, mu) * qw(k, lamda) * xj / (galpha * xj + gamma + df * qp(k, lamda));
-                }
-            }
-        }
-        return;
-    }
-
-    if gbeta > zero && df == 0.0 {
-        if id == 1 {
-            for j in 1..=10 {
-                let xj = qp(j, mu);
-                for k in 1..=10 {
-                    *s = *s + qw(j, mu) * qw(k, nu) * xj * xj / (galpha * xj + gbeta * qp(k, nu) + gamma);
-                }
-            }
-        } else if id == 2 {
-            for j in 1..=10 {
-                let xj = qp(j, mu);
-                for k in 1..=10 {
-                    *s = *s + qw(j, mu) * qw(k, nu) * xj / (galpha * xj + gbeta * qp(k, nu) + gamma);
-                }
-            }
-        } else if id == 3 {
-            for j in 1..=10 {
-                for k in 1..=10 {
-                    *s = *s
-                        + qw(j, mu) * qw(k, nu) * qp(j, mu) * qp(k, nu)
-                            / (galpha * qp(j, mu) + gbeta * qp(k, nu) + gamma);
+            for k in 0..10 {
+                s[0] = s[0] + t[0][k];
+                s[1] = s[1] + t[1][k];
+                if fission {
+                    s[2] = s[2] + t[2][k];
                 }
             }
         }
-        return;
-    }
-
-    if gbeta > zero && df > zero {
-        if id == 1 {
-            for j in 1..=10 {
-                let xj = qp(j, mu);
-                for k in 1..=10 {
-                    for l in 1..=10 {
-                        *s = *s
-                            + qw(j, mu) * qw(k, nu) * qw(l, lamda) * xj * xj
-                                / (galpha * xj + gbeta * qp(k, nu) + gamma + df * qp(l, lamda));
-                    }
+    } else if gbeta > zero && df > zero {
+        let (w, x) = (col(&QW, mu), col(&QP, mu));
+        let (wk, xk) = (col(&QW, nu), col(&QP, nu));
+        let (wl, xl) = (col(&QW, lamda), col(&QP, lamda));
+        for j in 0..10 {
+            for k in 0..10 {
+                let wjk = w[j] * wk[k];
+                let base = galpha * x[j] + gbeta * xk[k] + gamma;
+                let mut t = [[0.0f64; 10]; 3];
+                for l in 0..10 {
+                    let d = base + df * xl[l];
+                    let a = wjk * wl[l] * x[j];
+                    t[0][l] = a * x[j] / d;
+                    t[1][l] = a / d;
+                    t[2][l] = a * xk[k] / d;
                 }
-            }
-        } else if id == 2 {
-            for j in 1..=10 {
-                for k in 1..=10 {
-                    for l in 1..=10 {
-                        *s = *s
-                            + qw(j, mu) * qw(k, nu) * qw(l, lamda) * qp(j, mu)
-                                / (galpha * qp(j, mu) + gbeta * qp(k, nu) + gamma + df * qp(l, lamda));
-                    }
-                }
-            }
-        } else if id == 3 {
-            for j in 1..=10 {
-                for k in 1..=10 {
-                    for l in 1..=10 {
-                        *s = *s
-                            + qw(j, mu) * qw(k, nu) * qw(l, lamda) * qp(j, mu) * qp(k, nu)
-                                / (galpha * qp(j, mu) + gbeta * qp(k, nu) + gamma + df * qp(l, lamda));
-                    }
+                for l in 0..10 {
+                    s[0] = s[0] + t[0][l];
+                    s[1] = s[1] + t[1][l];
+                    s[2] = s[2] + t[2][l];
                 }
             }
         }
     }
+    s
 }
 
 /// Invert the complex matrix a+ib (Frobenius-Schur): c+id is the
@@ -1155,6 +1142,60 @@ pub(super) fn eabcmat(a: &M3, b: &M3, c: &mut M3) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `egnrl` as the Fortran has it, one integral at a time.
+    fn egnrl_fortran(ga: f64, gb: f64, g: f64, mu: i32, nu: i32, la: i32, df: f64, id: i32) -> f64 {
+        let mut s = 0.0;
+        if ga <= 0.0 || g <= 0.0 || gb < 0.0 || (gb > 0.0 && df < 0.0) || df < 0.0 || (gb == 0.0 && id == 3) {
+            return s;
+        }
+        let one = |t: f64| if t > 0.0 { 1..=10 } else { 1..=1 };
+        for j in 1..=10 {
+            let xj = qp(j, mu);
+            for k in one(gb) {
+                for l in one(df) {
+                    let mut w = qw(j, mu);
+                    let mut d = ga * xj;
+                    if gb > 0.0 {
+                        w = w * qw(k, nu);
+                        d = d + gb * qp(k, nu);
+                    }
+                    d = d + g;
+                    if df > 0.0 {
+                        w = w * qw(l, la);
+                        d = d + df * qp(l, la);
+                    }
+                    s = s + match id {
+                        1 => w * xj * xj / d,
+                        2 => w * xj / d,
+                        _ => w * xj * qp(k, nu) / d,
+                    };
+                }
+            }
+        }
+        s
+    }
+
+    #[test]
+    fn egnrl_gives_the_bits_of_the_three_integrals() {
+        for (ga, gb, g, df) in [
+            (0.013, 0.21, 0.037, 0.0071),
+            (1.3e-4, 0.0, 0.031, 0.022),
+            (0.7, 1.9, 0.04, 0.0),
+            (2.2e-3, 0.0, 0.05, 0.0),
+            (0.013, 0.21, 0.037, -1.0),
+            (0.013, 0.0, 0.037, -1.0),
+            (0.0, 0.21, 0.037, 0.1),
+        ] {
+            for (mu, nu, la) in [(1, 2, 3), (4, 1, 2), (3, 4, 1)] {
+                let s = egnrl(ga, gb, g, mu, nu, la, df);
+                for id in 1..=3 {
+                    let f = egnrl_fortran(ga, gb, g, mu, nu, la, df, id);
+                    assert_eq!(s[id as usize - 1].to_bits(), f.to_bits(), "{ga} {gb} {g} {df} {mu} {nu} {la} {id}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn efacts_l0_l1() {

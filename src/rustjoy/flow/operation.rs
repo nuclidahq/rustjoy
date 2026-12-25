@@ -144,7 +144,11 @@ impl From<crate::prustpro::PreproError> for Failure {
 
 impl From<FlowError> for Failure {
     fn from(e: FlowError) -> Failure {
-        Failure::Data(e.to_string())
+        match e {
+            // (as it is, so that the runner knows that the run was stopped)
+            FlowError::Data(m) if m.starts_with(super::recipe::STOPPED) => Failure::Data(m),
+            e => Failure::Data(e.to_string()),
+        }
     }
 }
 

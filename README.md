@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>The NJOY2016 nuclear data processing code, rewritten in Rust.</b><br>
-  Same input decks. Same output, byte for byte. 2.8× faster on one thread.
+  Same input decks. Same output, byte for byte. 2.7× faster on one thread.
 </p>
 
 <p align="center">
@@ -43,9 +43,10 @@ NJOY2016 is trusted and well tested, and we wanted to keep exactly that. But
 it is a large Fortran program that is hard to build, embed and speed up.
 rustjoy keeps the results and changes the rest:
 
-* ⚡ **Faster.** On one thread, 2.8× faster than an optimised NJOY2016 build
-  in total over [3,247 cases](#speed), and not slower on any of them. More
-  threads make it faster still, and never change a single output byte.
+* ⚡ **Faster.** On one thread, 2.7× faster than an optimised NJOY2016 build
+  in total over [4,249 cases](#speed). One of them takes the same time, and all
+  the others are faster. More threads make it faster still, and never change a
+  single output byte.
 * 📦 **Easy to install.** `pip install rustjoy` gives ready-made wheels for
   Linux, macOS and Windows. You do not need a Fortran compiler.
 * 🐍 **A library, not only a program.** Join operations with `|` in Python or
@@ -226,13 +227,13 @@ options, data formats and error exits that the test suite does not use.
 
 | Module | NJOY2016 test suite | Extra variants | Identical | Fortran lines run |
 | --- | ---: | ---: | :---: | ---: |
-| MODER  | 286 | 142 | ✅ 428 / 428 | 77.8% |
+| MODER  | 286 | 308 | ✅ 594 / 594 | 97.5% |
 | RECONR | 144 | 27  | ✅ 171 / 171 | 90.4% |
 | BROADR | 108 | 51  | ✅ 159 / 159 | 94.5% |
-| HEATR  | 27  | 92  | ✅ 119 / 119 | 90.5% |
+| HEATR  | 27  | 377 | ✅ 404 / 404 | 94.2% |
 | THERMR | 30  | 33  | ✅ 63 / 63   | 92.1% |
 | UNRESR | 10  | 30  | ✅ 40 / 40   | 94.3% |
-| GASPR  | 9   | 60  | ✅ 69 / 69   | 82.7% |
+| GASPR  | 9   | 100 | ✅ 109 / 109 | 98.2% |
 | PURR   | 27  | 93  | ✅ 120 / 120 | 94.8% |
 | LEAPR  | 7   | 66  | ✅ 73 / 73   | 97.6% |
 | MIXR   | –   | 28  | ✅ 28 / 28   | 99.4% |
@@ -241,14 +242,14 @@ options, data formats and error exits that the test suite does not use.
 | WIMSR  | 2   | 509 | ✅ 511 / 511 | 99.3% |
 | DTFR   | 1   | 32  | ✅ 33 / 33   | 98.9% |
 | GAMINR | 3   | 33  | ✅ 36 / 36   | 99.0% |
-| GROUPR | 48  | 115 | ✅ 163 / 163 | 89.3% |
+| GROUPR | 48  | 436 | ✅ 484 / 484 | 96.0% |
 | POWR   | –   | 44  | ✅ 44 / 44   | 88.0% |
-| ERRORR | 35  | 86  | ✅ 121 / 121 | 77.2% |
+| ERRORR | 35  | 294 | ✅ 329 / 329 | 92.0% |
 | COVR   | 27  | 46  | ✅ 73 / 73   | 94.1% |
 | PLOTR  | 2   | 44  | ✅ 46 / 46   | 92.4% |
 | VIEWR  | 113 | 83  | ✅ 196 / 196 | 99.4% |
-| ACER   | 182 | 198 | ✅ 380 / 380 | 86.1% |
-| **Total** | **1,064** | **2,171** | **✅ 3,235 / 3,235** | |
+| ACER   | 182 | 384 | ✅ 566 / 566 | 87.4% |
+| **Total** | **1,064** | **3,377** | **✅ 4,441 / 4,441** | |
 
 "–": no NJOY2016 test calls this module. Not in the totals: 6 RECONR cases
 with made-up Adler-Adler and hybrid data, where NJOY2016 reads an unset
@@ -274,30 +275,34 @@ checked](#how-equivalence-is-checked) describes the method.
 ## Speed
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/nuclidahq/rustjoy/main/docs/assets/speedup.svg" alt="On one thread, each rustjoy module is 1.6 to 7.6 times faster than an optimised NJOY2016 build" width="720">
+  <img src="https://raw.githubusercontent.com/nuclidahq/rustjoy/main/docs/assets/speedup.svg" alt="On one thread, each rustjoy module is 1.4 to 7.6 times faster than an optimised NJOY2016 build" width="720">
 </p>
 
 The benchmark is rustjoy on **one thread** against NJOY2016 built with `-O3`:
 
 | Case | NJOY2016 `-O3` | rustjoy, 1 thread | Speed-up | (rustjoy, 4 threads) |
 | --- | ---: | ---: | ---: | ---: |
-| RECONR U-235, JENDL-3.3 (test 17) | 37.0 s | **7.9 s** | **4.7×** | 3.0 s |
-| RECONR U-235, ENDF/B-VIII.0 (test 65) | 29.8 s | **7.4 s** | **4.0×** | 3.0 s |
-| RECONR Pu-239 (test 27) | 8.3 s | **2.3 s** | **3.7×** | 1.0 s |
-| LEAPR, test 80 | 109 s | **46.8 s** | **2.3×** | 20.4 s |
-| BROADR U-235, ENDF/B-VIII.0 (test 65) | 9.0 s | **6.7 s** | **1.4×** | 3.0 s |
-| **All 22 modules, 3,247 cases** | 2,278 s | **818 s** | **2.8×** | 496 s |
+| RECONR U-235, JENDL-3.3 (test 17) | 79.7 s | **17.3 s** | **4.6×** | 7.1 s |
+| RECONR U-235, ENDF/B-VIII.0 (test 65) | 71.3 s | **13.9 s** | **5.1×** | 5.6 s |
+| RECONR Pu-239 (test 27) | 10.5 s | **3.6 s** | **3.0×** | 1.5 s |
+| LEAPR, test 80 | 209 s | **107 s** | **1.9×** | 48.0 s |
+| BROADR U-235, ENDF/B-VIII.0 (test 65) | 18.7 s | **12.4 s** | **1.5×** | 6.5 s |
+| **All 22 modules, 4,249 cases** | 4,024 s | **1,492 s** | **2.7×** | 970 s |
 
 Wall-clock time on one Linux machine (the best run of each program). NJOY2016
 is the Release build (`cmake -DCMAKE_BUILD_TYPE=Release`, gfortran 13 `-O3`).
-The cases are those of the byte-for-byte comparison, the small ones too. With
-4 threads on 4 virtual CPUs, the total is 4.6× faster than NJOY2016.
+The cases are those of the byte-for-byte comparison, the small ones too, but
+without the 205 cases where NJOY2016 stops with a Fortran run-time error: it
+then uses most of its time to print the traceback. With 4 threads on 4 virtual
+CPUs, the total is 4.1× faster than NJOY2016.
 
-**No case is slower than NJOY2016** on one thread:
+On one thread:
 
-* 329 cases of 1 s or more: at least 1.27× faster.
-* 2,144 cases of 10 ms or more: all are faster.
-* 1,103 shorter cases, of which many only start and stop with an error message
+* 434 cases of 1 s or more: all are faster. The smallest gain is 1.04×, and
+  half of them are more than 3.4× faster.
+* 2,853 cases of 10 ms or more: all are faster but one. RECONR for Sr-88 of
+  ENDF/B-VIII.1 (0.5 s) takes the same time, within 2%.
+* 1,396 shorter cases, of which many only start and stop with an error message
   (about 2 ms): faster, by a few per cent for the shortest.
 
 NJOY2016's own CMake default build has no optimisation (`-O0`). That build
@@ -454,11 +459,11 @@ runs thousands of cases made from the NJOY2016 test suite.
    `_a` form makes the whole chain ASCII. 108 cases.
    `tools/make_variants_broadr.py` adds the 51 option variants.
    **HEATR corpus**: the same for every HEATR call (27 cases), and
-   `tools/make_variants_heatr.py` adds 92 variants (RECONR by the Fortran,
+   `tools/make_variants_heatr.py` adds 377 variants (RECONR by the Fortran,
    then HEATR with one of five option sets).
    **MODER corpus**: the same for every MODER call (286 cases), and
-   `tools/make_variants_moder.py` adds 142 variants (every resource file in
-   both directions, and material selection).
+   `tools/make_variants_moder.py` adds 308 variants (every resource file in
+   both directions, material selection, and records of each ENDF format).
    **THERMR corpus**: the same for every THERMR call (30 cases), and
    `tools/make_variants_thermr.py` adds 33 variants (RECONR and BROADR by
    the Fortran, then THERMR with S(α,β), free-gas or built-in data).
@@ -466,7 +471,7 @@ runs thousands of cases made from the NJOY2016 test suite.
    `tools/make_variants_unresr.py` adds 30 variants (RECONR and BROADR by
    the Fortran, then UNRESR on 15 materials).
    **GASPR corpus**: the same for every GASPR call (9 cases), and
-   `tools/make_variants_gaspr.py` adds 60 variants (RECONR and other
+   `tools/make_variants_gaspr.py` adds 100 variants (RECONR and other
    modules by the Fortran, then GASPR).
    **PURR corpus**: the same for every PURR call (27 cases), and
    `tools/make_variants_purr.py` adds 93 variants (RECONR, BROADR and
@@ -501,7 +506,7 @@ runs thousands of cases made from the NJOY2016 test suite.
    input-tape cases a first GAMINR run, by the Fortran, then GAMINR).
    **GROUPR corpus**: the GROUPR calls of the test suite (the module
    chain up to each call is run by the Fortran), and
-   `tools/make_variants_groupr.py` adds 115 variants (MODER, RECONR,
+   `tools/make_variants_groupr.py` adds 436 variants (MODER, RECONR,
    BROADR and sometimes UNRESR, THERMR or a first GROUPR run by the
    Fortran, then GROUPR).
    **POWR corpus**: no test calls POWR, so `tools/make_variants_powr.py`
@@ -510,7 +515,7 @@ runs thousands of cases made from the NJOY2016 test suite.
    the Fortran, then POWR). With `--cards` it makes the 13 lib=3 cases
    for the patched Fortran and the `powr-cards` build.
    **ERRORR corpus**: the same for every ERRORR call (35 cases), and
-   `tools/make_variants_errorr.py` adds 86 variants (MODER, RECONR,
+   `tools/make_variants_errorr.py` adds 294 variants (MODER, RECONR,
    BROADR and sometimes GROUPR by the Fortran, then ERRORR).
    `tools/make_lcomp1.py` makes one of them: it converts the MF32
    LRF=7 LCOMP=2 data of Mo-95 to LCOMP=1, because no evaluation in
@@ -524,7 +529,7 @@ runs thousands of cases made from the NJOY2016 test suite.
    PLOTR).
    **ACER corpus**: the same for every ACER call (182 cases; the
    modules before ACER by the Fortran), and
-   `tools/make_variants_acer.py` adds 198 variants (input options,
+   `tools/make_variants_acer.py` adds 384 variants (input options,
    error exits, binary ACE files, print, check and fix runs of each
    ACE type, other projectiles, recoils, Madland-Nix spectra and
    nu-bar that is not linear).
@@ -532,6 +537,12 @@ runs thousands of cases made from the NJOY2016 test suite.
    modules before VIEWR, often ACER, by the Fortran), and
    `tools/make_variants_viewr.py` adds 83 plot files written by hand
    (VIEWR alone).
+   **Made ENDF tapes**: many variants of MODER, HEATR, GASPR, GROUPR,
+   ERRORR and ACER use small ENDF tapes that `tools/endftext.py`,
+   `tools/groupr_tapes.py` and `tools/errorr_tapes.py` write. They have
+   data forms that no evaluation here has. A case is left out if the
+   result of NJOY2016 itself changes with the contents of unset memory
+   (`MALLOC_PERTURB_` 0, 90, 165 and 255).
 5. **Comparison** (`tools/compare.py`): each case is run with the Fortran
    `njoy` and with `rustjoy` in separate directories. Every tape written,
    the listing `output`, standard output and the exit status are compared
@@ -737,13 +748,32 @@ purpose:
   bounds. The port stops the search at the end of the array. The value is
   used only for an upscatter correction that does not apply to these
   cases.
-* GROUPR reads three locals that are not set on every path: `ehigh` in
-  `panel` (a jump to label 115 from the lower boundary), `lcd` in the
-  normal entry of `getgfl`, and `x1`, `x2` in the Kalbach branch of
-  `f6ddx` outside the tabulated range. The port uses the value of the last
-  call, 1, and the last value. No case here shows a difference.
-* GROUPR's Madland-Nix fission spectrum (MF5 LF=12) is not ported (no
-  test file has it); the port stops with a message there.
+* GROUPR reads two locals that are not set on every path: `ehigh` in
+  `panel` (a jump to label 115 from the lower boundary) and `lcd` in the
+  normal entry of `getgfl`. The port uses the value of the last call and 1.
+  No case here shows a difference.
+* GROUPR's Madland-Nix fission spectrum (MF5 LF=12) writes over `beta`, a
+  parameter of the flux calculator (`iwt<0`), so the flux of the next
+  temperature or material is wrong. If a group bound is equal to the energy
+  of a fission fragment (EFL or EFH), NJOY2016 stops (`x is 0` in `e1`). If
+  the bound is almost equal, the value of the first fragment is used for the
+  second one too. The port does the same.
+* GROUPR with File 6 law 1 in the centre-of-mass system uses the words before
+  the record below the first point of the continuum (LANG 11 to 15), and
+  gives NaN there for LANG=2, NA=2 data that also have discrete lines. The
+  port gives the same results.
+* ERRORR writes the message for a missing standards tape (`nstan=0`) two
+  times, the second time with `mt=***`. The port does the same.
+* ERRORR's area method for resonance covariances (`irespr=0`) does not work
+  for ENDF-6 data (the number of energy ranges is read from the wrong word).
+  For older data it steps wrongly after the first resonance of each l, and it
+  stops for unresolved ranges. The port does the same.
+* ERRORR, MF32 with LRF=1 and LCOMP=1 or 2, and LCOMP=0 with a correlation
+  between 1.0001 and 2; GROUPR, File 15 with two subsections, and File 6 with
+  one discrete line and no continuum; HEATR, File 6 in the centre-of-mass
+  system with only discrete lines, or LANG 11 to 15 below the first point:
+  NJOY2016 uses memory that is not set here. The result changes from run to
+  run, so it cannot be copied.
 * POWR lib=1: a negative `matd` (absorption read from the input) ends the
   material loop, because the loop test `matd.gt.0` comes before the sign
   is used. The absorption-only code is ported but never runs, in both

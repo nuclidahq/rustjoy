@@ -2091,6 +2091,10 @@ impl Groupr {
                     self.econst = 0.0;
                 }
             }
+            // the photon groups, for the normal entries
+            let bounds: Vec<f64> = (1..=self.ngg + 1).map(|ig| self.egg[ig] * (1.0 - small)).collect();
+            let sorted = bounds.is_sorted();
+            self.ff_bounds = (bounds, sorted);
             self.ff_ifirst = 0;
             return;
         }
@@ -2140,13 +2144,12 @@ impl Groupr {
         // (the loop over the photons is outside here: each element of ff gets
         // its terms in the same order)
         let (nlu, ngg) = ((*nl).max(0) as usize, self.ngg);
-        for ig in 1..=ngg {
-            for il in 1..=*nl {
-                ff[(il, ig)] = 0.0;
+        for ig in 0..ngg.max(0) as usize {
+            for f in &mut ff.v[ig * ff.ld..][..nlu] {
+                *f = 0.0;
             }
         }
-        let bounds: Vec<f64> = (1..=ngg + 1).map(|ig| self.egg[ig] * (1.0 - small)).collect();
-        let sorted = bounds.is_sorted();
+        let (bounds, sorted) = (&self.ff_bounds.0, self.ff_bounds.1);
         for ik in 1..=nyl {
             let (gy, ey) = (self.gyle[ik], self.eyle[ik]);
             if gy == zero {
@@ -2169,8 +2172,8 @@ impl Groupr {
                 if ey == zero {
                     tempo = tempo * self.sede[ig];
                 }
-                for (il, g) in (1..).zip(gfle) {
-                    ff[(il, ig)] = ff[(il, ig)] + tempo * g;
+                for (f, g) in ff.v[(ig - 1) as usize * ff.ld..][..nlu].iter_mut().zip(gfle) {
+                    *f = *f + tempo * g;
                 }
                 if nlu > 0 && ig > ighi {
                     ighi = ig;

@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::fmath::{cos, ipow, powi, sin};
-use crate::mathm::{erfc, legndr, legndr2};
+use crate::mathm::{e1, erfc, gami, legndr, legndr2};
 use crate::simd2::F2;
 
 /// Module variables that getco reads.
@@ -2411,8 +2411,58 @@ impl Groupr {
             *g = top / bot;
         } else if lf == 12 {
             //--law 12.  madland-nix fission spectrum
-            let _ = (c, &mut *g);
-            crate::fio::fatal_runtime("groupr: anased law 12 (Madland-Nix) is not ported");
+            let thrhaf = 1.5e0f64;
+            let fivhaf = 2.5e0f64;
+            let alpha = sqrt(theta);
+            let sa = sqrt(epl);
+            let sb = sqrt(eph);
+            // (ans keeps the value of the light fragment if a group bound is
+            // the same as the energy of the heavy one, as in the Fortran)
+            let mut ans = 0.0f64;
+            for i in 1..=2 {
+                let ef = av(a, loct + i);
+                // (the Fortran has no local beta: this is the heterogeneity
+                // parameter of the flux calculator)
+                self.beta = sqrt(ef);
+                let beta = self.beta;
+                let aa = (sa + beta) * (sa + beta) / theta;
+                let bb = (sb + beta) * (sb + beta) / theta;
+                let ab = alpha * beta;
+                let fact = 1.0 / (3.0 * ab);
+                let ap = (sa - beta) * (sa - beta) / theta;
+                let bp = (sb - beta) * (sb - beta) / theta;
+                // the sign of ab for bp and for ap, and of their exponentials
+                let (sbp, sap, ebp, eap, end) = if epl >= ef * (1.0 + small) && eph > ef * (1.0 + small) {
+                    // region i
+                    (1.0, 1.0, 1.0, -1.0, 0.0)
+                } else if epl < ef * (1.0 - small) && eph <= ef * (1.0 + small) {
+                    // region ii
+                    (-1.0, -1.0, -1.0, 1.0, 0.0)
+                } else if epl < ef * (1.0 - small) && eph > ef * (1.0 + small) {
+                    // region iii
+                    (1.0, -1.0, 1.0, 1.0, 2.0)
+                } else {
+                    *g = *g + ans;
+                    continue;
+                };
+                let mut te = |x: f64, sg: f64| {
+                    (4.0 * theta * pow(x, fivhaf) / 10.0 + sg * (ab * x * x / 2.0)) * e1(c, x)
+                };
+                let t1 = te(bb, -1.0) - te(aa, -1.0);
+                let t2 = te(bp, sbp) - te(ap, sap);
+                let mut tg = |x: f64, sg: f64| (theta * x + sg * (2.0 * ab * sqrt(x))) * gami(c, thrhaf, x);
+                let t3 = tg(bb, -1.0) - tg(aa, -1.0);
+                let t4 = tg(bp, sbp) - tg(ap, sap);
+                let t5 = 6.0
+                    * theta
+                    * (gami(c, fivhaf, bb) - gami(c, fivhaf, aa) - gami(c, fivhaf, bp) + gami(c, fivhaf, ap))
+                    / 10.0;
+                let ex = |x: f64| exp(-x) * (1.0 + x);
+                let t6 = thrhaf * ab * (ex(bb) - ex(aa) + ebp * ex(bp) + eap * ex(ap) - end);
+                ans = fact * (t1 - t2 + t3 - t4 - t5 - t6);
+                *g = *g + ans;
+            }
+            *g = *g / 2.0;
         } else {
             c.error("anased", "illegal lf.", " ");
         }
@@ -2969,7 +3019,56 @@ fn _unused() -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::EGrid;
+    use super::*;
+
+    /// Section data of File 5, LF=12: EFL, EFH and one constant TM.
+    fn law12(efl: f64, efh: f64, tm: f64) -> Vec<f64> {
+        let mut a = vec![0.0, 0.0, 0.0, 12.0, 1.0, 2.0, 2.0, 2.0, 1.0e-5, 1.0, 2.0e7, 1.0];
+        a.extend([efl, efh, 0.0, 0.0, 1.0, 2.0, 2.0, 2.0, 1.0e-5, tm, 2.0e7, tm]);
+        a
+    }
+
+    /// The Madland-Nix spectrum of each group, and beta after the last call.
+    fn madland_nix(bounds: &[f64], mut a: Vec<f64>) -> (Vec<f64>, f64) {
+        let mut c = Ctx::new(crate::fio::Io::detached());
+        let mut groupr = Groupr::new();
+        let (mut enext, mut idis, mut ip, mut ir) = (0.0, 0, 2, 1);
+        let g = bounds
+            .windows(2)
+            .map(|b| {
+                let mut g = 0.0;
+                groupr.anased(&mut c, &mut g, 1.0e6, &mut enext, &mut idis, b[0], b[1], &mut a, &mut ip, &mut ir);
+                g
+            })
+            .collect();
+        (g, groupr.beta)
+    }
+
+    /// The groups of a Madland-Nix spectrum add up to 1, and a group is the
+    /// sum of its parts below, across and above the two fragment energies.
+    #[test]
+    fn madland_nix_is_normalised() {
+        let (efl, efh, tm) = (1.029979e6, 5.467297e5, 1.3843e6);
+        let bounds = [1.0e-5, 1.0e3, 1.0e5, 5.0e5, 6.0e5, 1.0e6, 1.1e6, 3.0e6, 1.0e7, 6.0e7];
+        let (g, beta) = madland_nix(&bounds, law12(efl, efh, tm));
+        assert!(g.iter().all(|x| *x > 0.0), "{g:?}");
+        assert!((g.iter().sum::<f64>() - 1.0).abs() < 1.0e-6, "{g:?}");
+        let (whole, _) = madland_nix(&[1.0e-5, 6.0e7], law12(efl, efh, tm));
+        assert!((g.iter().sum::<f64>() - whole[0]).abs() < 1.0e-9);
+        // NJOY2016 bug: the law writes over beta of the flux calculator
+        assert_eq!(beta, sqrt(efh));
+    }
+
+    /// The mean energy of the spectrum is (EFL+EFH)/2 + 4 TM/3.
+    #[test]
+    fn madland_nix_mean_energy() {
+        let (efl, efh, tm) = (1.0e6, 5.0e5, 1.2e6);
+        let bounds: Vec<f64> = std::iter::once(1.0e-5).chain((1..=2000).map(|i| 3.01e4 * i as f64)).collect();
+        let (g, _) = madland_nix(&bounds, law12(efl, efh, tm));
+        let mean: f64 = g.iter().zip(bounds.windows(2)).map(|(g, b)| g * (b[0] + b[1]) / 2.0).sum();
+        let exact = (efl + efh) / 2.0 + 4.0 * tm / 3.0;
+        assert!((mean / exact - 1.0).abs() < 1.0e-3, "{mean} {exact}");
+    }
 
     /// The search gives the first point after the first one with ee <= energy.
     #[test]

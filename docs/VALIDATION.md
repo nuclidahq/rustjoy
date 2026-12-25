@@ -40,12 +40,12 @@ complex probability function.
 | --- | --- | --- |
 | Every GASPR run in the NJOY2016 test suite, binary and ASCII forms | 9 | **9** |
 | Variants: every neutron ENDF file of the test resources and 6 more evaluations (JENDL-3.3, ENDF/B-IV and ENDF/B-V tapes), 28 of them with MF6/MT5 yields; for 6 materials also three temperatures, blocked-binary tapes, and a second GASPR on a tape that has gas data; 1 error exit | 60 | **60** |
+| Variants on made ENDF tapes: every reaction that GASPR knows (MT5 to 200) and the levels with a flag LR, for light and heavy targets and incident neutrons, protons and alphas; ENDF-4 to ENDF-6 formats; File 6 yields for MT5 with each law | 40 | **40** |
 
-Fortran line coverage of the 69 cases: `gaspr.f90` 790 of 955 executable
-lines run (**82.7%**). Most lines not run are entries of the reaction
-tables (MT152-200 and rare LR values) that no test file has; a script
-wrote those Rust lines directly from the Fortran. Also not run: MF6 laws 6
-and 7, and the gas production listing (`iprint` is fixed at 0).
+Fortran line coverage of the 109 cases: `gaspr.f90` 938 of 955 executable
+lines run (**98.2%**). What is not run can not run in NJOY2016: the gas
+production listing (`iprint` is fixed at 0) and the residual nuclides of
+MT152, 153, 160 and 161, which an earlier test already takes.
 
 ## Results: LEAPR
 
@@ -175,15 +175,22 @@ panel loop, and code that is not reachable (6-point quadrature in
 | --- | --- | --- |
 | Every GROUPR run that `build_corpus.py` finds in the NJOY2016 test suite (20 tests), binary and ASCII forms | 48 | **48** |
 | Variants: all 35 built-in neutron group structures and all 10 gamma structures (two read in), all 12 weight functions, the flux calculator (iwt<0, with admixed and external moderators) and a flux read back from `ninwt` (iwt=0), Legendre orders 0 to 8, both print and smoothing options, two temperatures, sigma zeroes with and without unresolved data, the automatic lists (`3/`, `6/`, `10/`, `13/`, `16/`, `21/` to `26/`, `31/`, `35/`), extended nuclide production cards (`-1/`), MT251-253 and MT257-259, fission spectra, nubar and delayed neutrons (U-235 ENDF/B-V and the test 76 deck), File 6 laws 1, 2, 3, 6 and 7 and the discrete capture gamma of H-1, particle and nuclide production (Be, H-2, B-10, Al, Ca, Fe, Co, Ni, Pu-241), thermal MF6 data from THERMR (H in ZrH, Al), incident protons, deuterons and alphas, incident photons, gout tapes (replace a material, add MTs, a material below the first one on the tape, two materials); 12 error exits, and 8 runs that stop part way with the same error in both programs (data that GROUPR cannot handle, a wrong MT range, and the gout-tape options of Known limits) | 115 | **115** |
+| The Madland-Nix fission spectrum (MF5 LF=12) on made tapes: one and two subsections, TM(E) with different interpolation laws, group bounds below, between, above, equal and almost equal to the fragment energies, many group structures and weight functions, several temperatures and sigma zeros, the flux calculator after it, delayed neutrons, Pu-241 and U-235 data; 6 with values that are not correct | 53 | **53** |
+| Other made ENDF tapes: File 4 (LTT 0 to 3, both systems, a transformation matrix, long lists), File 5 (LF 1, 5, 7, 9, 11 with each interpolation law), File 6 (laws 1 to 7; LANG 1, 2 and 11 to 15; discrete lines; the first point above zero; both systems), Files 12 to 15 (discrete, primary and continuum photons, transition probabilities), unresolved sigma-zero warnings, the flux at a second temperature | 268 | **268** |
 
-Fortran line coverage of the 163 cases: `groupr.f90` 5,571 of 6,236 executable
-lines run (**89.3%**). What is not run: most error exits; the Madland-Nix
-spectrum (not ported, see above); discrete lines in centre-of-mass File 6
-data (`f6dis`) and tabulated angular distributions in File 6 law 1
-(LANG=11-15); the Coulomb amplitude expansion of charged-particle elastic
-data in `getco`; ENDF-5 charged-particle MT numbers; the temperature
-search of `getfwt` for a second temperature; the recoil branch of
-`gam102`; and the unresolved sigma-zero warnings.
+Fortran line coverage of the 484 cases: `groupr.f90` 5,988 of 6,236 executable
+lines run (**96.0%**). What is not run: most error exits; the copy of an old
+material when MTs are added to it (it cannot work, see Known limits); the
+Coulomb amplitude expansion of charged-particle elastic data in `getco`; and
+the recoil branch of `gam102`, which uses memory that is not set.
+
+The made tapes found one error in the port: it stopped with a panic for
+centre-of-mass File 6 data with 5 or more coefficients and a first energy
+above zero. NJOY2016 reads the words before the record there. The port now
+reads the same words.
+
+The Madland-Nix spectrum is also checked on its own (`cargo test`): the groups
+add up to 1, and the mean energy is (EFL + EFH)/2 + 4 TM/3.
 
 ## Results: POWR
 
@@ -225,17 +232,18 @@ has none of them and matches stock NJOY2016.
 | --- | --- | --- |
 | Every ERRORR run that `build_corpus.py` finds in the NJOY2016 test suite (12 tests: MF31, MF33 with MF32 LRF=3 and LRF=7, MF34, MF35, the `999` option, `iread=2`), binary and ASCII forms | 35 | **35** |
 | Variants: the built-in group structures, read-in structures (`ign=1` and `-1`), all weight functions, the print options, absolute covariances, `mfcov=-33` and 333, `iread=1` with and without derived cross sections, binary and ASCII tapes, two runs in one deck, a GENDF input tape, all defaults; MF32 MLBW LCOMP=2, Reich-Moore LCOMP=1, the area method, `dap`, SAMMY LRF=7 LCOMP=2 and (made with `tools/make_lcomp1.py`) LCOMP=1; MF31, MF34, MF35 (the `ifissp` and `efmean` options), MF40; 8 error exits, and 5 runs that stop part way with the same error in both programs (data that ERRORR cannot process, or no MF33 for the MT list) | 86 | **86** |
+| Variants on made ENDF tapes: MF31, MF33, MF34, MF35 and MF40 with each LB and LTY, standards tapes, lumped reactions (MT851 to 870), MF32 (Breit-Wigner and Reich-Moore, LCOMP 0 to 2), unresolved ranges, the area method, GENDF input, ENDF-4 to ENDF-6 formats; error exits | 208 | **208** |
 
-Fortran line coverage of the 121 cases: `errorr.f90` 5,178 of 6,709
-executable lines run (**77.2%**); `samm.f90` 1,955 of 3,979 (49.1%, with
-the RECONR runs that make the PENDF tapes). What is not run: most error
-exits; `resprp`, the area method (`irespr=0`), after its first records
-(for ENDF-6 data it reads the number of energy ranges from the wrong word,
-which is 0, so the range loop never runs) with `ssslbw` and `ssmlbw`;
-`rpxlc0` (MF32 LCOMP=0); the ratio-to-standard tape (`stand`, `grist`);
-most of the unresolved fluctuation integrals (`egnrl`); lumped MTs (851 to 870);
-the ENDF-IV cards; `derext` in `samm.f90` (no data has R-external
+Fortran line coverage of the 329 cases: `errorr.f90` 6,173 of 6,709
+executable lines run (**92.0%**); `samm.f90` 1,953 of 3,979 (49.1%, with
+the RECONR runs that make the PENDF tapes). What is not run: about 210 lines of
+the area method (`irespr=0`) that NJOY2016 cannot reach, because it reads the
+number of energy ranges from the wrong word or stops for an unresolved range;
+most error exits; and `derext` in `samm.f90` (no data has R-external
 parameters). ERRORR uses no worker threads.
+
+The made tapes found one difference: NJOY2016 writes the message for a missing
+standards tape two times. The port now does the same.
 
 ## Results: COVR
 
@@ -293,13 +301,14 @@ not on the tape. PLOTR uses no worker threads.
 | --- | --- | --- |
 | Every ACER run that `build_corpus.py` finds in the NJOY2016 test suite (fast neutron and charged-particle data, thermal, dosimetry, photoatomic and photonuclear data, check and plot runs; one run stops with the same error in both programs) | 182 | **182** |
 | Variants (`tools/make_variants_acer.py`, the modules before ACER by the Fortran): dosimetry (also a binary fix); input options and 9 error exits; photoatomic data of other materials, an old format tape, fix runs of thermal files; thermal options; photonuclear options with fix runs; fast data with `newfor=0`, MCNPX format with a fix, binary ACE files with a binary fix (`iopt=8`), text fixes of the charged-particle files, triton and He-3 projectiles, thinning, `iopp=0`, a Madland-Nix fission spectrum (MF5 LF=12), nu-bar that is not linear, He-3 and H-1 data, proton and deuteron projectiles with recoils (MF6 law 4) | 198 | **198** |
+| Variants on made ENDF tapes (those of HEATR): Files 4, 5, 6 and 12 to 15 in forms that no evaluation here has, with a check run and its plots; 18 of them stop with an error | 186 | **186** |
 
-Fortran line coverage of the 380 cases: `acer.f90` 155 of 156
+Fortran line coverage of the 566 cases: `acer.f90` 155 of 156
 executable lines run (99.4%), `acecm.f90` 280 of 324 (86.4%),
 `acedo.f90` 272 of 334 (81.4%), `acepa.f90` 559 of 590 (94.7%),
 `aceth.f90` 1,522 of 1,631 (93.3%), `acepn.f90` 2,163 of 2,564 (84.4%)
-and `acefc.f90` 11,633 of 13,654 (85.2%); in total 16,584 of 19,253
-(**86.1%**). What is not run:
+and `acefc.f90` 11,877 of 13,654 (87.0%); in total 16,828 of 19,253
+(**87.4%**). What is not run:
 
 * code that NJOY2016 cannot reach: the type 2 branch of each fix
   routine (a binary fix stops with a runtime error before it) and the
@@ -338,16 +347,14 @@ are the same.
 | --- | --- | --- |
 | Every MODER run in the NJOY2016 test suite, binary and ASCII forms | 286 | **286** |
 | Variants: every ENDF file of the test resources text→binary and binary→text (neutron, photonuclear, charged-particle, thermal scattering, photo-atomic, atomic relaxation, decay and covariance data, ENDF/B-III to VIII), and material selection from several text or binary tapes, a blank tape id, and the wrong-order error | 142 | **142** |
+| Variants on made ENDF tapes, text→binary→text and text→text: most with records longer than one page; File 1 (nubar, MT453, 458 and 460), Files 2 and 32 for each resonance formalism, Files 3 to 9, 12, 14, 15, 23 and 33, ENDF-4 to ENDF-6 formats; values that MODER refuses; material selection from GENDF and ERRORR tapes | 166 | **166** |
 
 One more case of the test suite cannot be compared: in the all-ASCII form of
 test 10 (`10_2_a`) a later Fortran module of the chain stops, so there is no
 input tape for the MODER call (the binary form `10_2` is compared).
 
-Fortran line coverage of the 428 cases: `moder.f90` 753 of 968 executable
-lines run (**77.8%**). What is not run: error exits, the continuation
-records of record types that no test file has longer than one page, and a
-few rare formats (File 7 MT451, File 15 LF=2, tabulated File 14, some
-File 32 forms). These use the same record routines as the rest.
+Fortran line coverage of the 594 cases: `moder.f90` 944 of 968 executable
+lines run (**97.5%**). What is not run: error exits and a few rare formats.
 
 MODER also needed `intgio` (INTG records of File 32), added to
 `src/rustjoy/endf.rs`.
@@ -358,16 +365,15 @@ MODER also needed `intgio` (INTG records of File 32), added to
 | --- | --- | --- |
 | Every HEATR run in the NJOY2016 test suite, binary and ASCII forms | 27 | **27** |
 | Variants: 46 materials from the test resources (H to Pu, light-ion incident data, ENDF/B-III to VIII, JEFF, JENDL, TENDL), each with 2 of 5 option sets: 14 partial kermas, the kinematic check with plot file, user and energy-dependent Q values, local photon deposition with a given damage energy, defaults | 92 | **92** |
+| Variants on made ENDF tapes: File 4 (each LTT, both systems), File 5 (LF 1, 5, 7, 9, 11 and 12), File 6 (laws 1 to 7; LANG 1, 2 and 11 to 15; discrete lines; three systems), the energy release of fission (MT458) as a point, polynomials and tables, prompt and delayed ν̄, Files 12 to 15 | 285 | **285** |
 
 Of the 92 variants, 10 stop with an NJOY error (for example data that HEATR
 does not support); the error message, the tapes written up to that point and
 the exit status are identical as well.
 
-Fortran line coverage of the 119 cases: `heatr.f90` 3,614 of 3,994
-executable lines run (**90.5%**); the test suite alone runs 81.9%. What is
-not run: error exits, File 6 discrete lines (`h6dis` and the delta-function
-part of `h6cm`), tabulated cm angular distributions in File 6, polynomial
-ν̄ and MT455 data, recoil from lab-system File 6 data, and ENDF-5 charged
+Fortran line coverage of the 404 cases: `heatr.f90` 3,762 of 3,994
+executable lines run (**94.2%**); the test suite alone runs 81.9%. What is
+not run: error exits, records longer than one page, and ENDF-5 charged
 particle levels without angular data.
 
 Found during the comparison:
@@ -471,7 +477,7 @@ versions), which is why synthetic data was needed to test them at all.
 | `wimsr.f90` (2,150 lines) | `src/rustjoy/wimsr.rs` | all routines |
 | `dtfr.f90` (1,510 lines) | `src/rustjoy/dtfr.rs` | all routines |
 | `gaminr.f90` (1,517 lines) | `src/rustjoy/gaminr.rs` | all routines |
-| `groupr.f90` (12,690 lines) | `src/rustjoy/groupr/` (`mod.rs`, `weight.rs`, `core.rs`, `mf6.rs`, `dist.rs`, `conver.rs`) and `src/rustjoy/groupr_tables.rs` (group structures and weight functions, made from the Fortran by a script) | all routines; the Madland-Nix spectrum (MF5 LF=12 in `anased`, which needs `e1` and `gami`) stops with a message |
+| `groupr.f90` (12,690 lines) | `src/rustjoy/groupr/` (`mod.rs`, `weight.rs`, `core.rs`, `mf6.rs`, `dist.rs`, `conver.rs`) and `src/rustjoy/groupr_tables.rs` (group structures and weight functions, made from the Fortran by a script) | all routines |
 | `errorr.f90` (11,152 lines) | `src/rustjoy/errorr/` (`mod.rs`: main routine and input; `grid.rs`, `grpav.rs`, `gendf.rs`: groups, weights and cross sections; `covcal.rs`, `covout.rs`: MF31/MF33 and the output tape; `mf3435.rs`: MF34 and MF35; `mf32.rs`, `resfun.rs`, `rpxsamm.rs`: MF32) | all routines |
 | `covr.f90` (2,250 lines) | `src/rustjoy/covr.rs` | all routines |
 | `plotr.f90` (3,149 lines) | `src/rustjoy/plotr.rs` | all routines (`gg3d` writes only the frame of the plot, as in the Fortran) |

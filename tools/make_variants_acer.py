@@ -22,6 +22,9 @@ of the options of each card. These cases cover the rest:
            that is not linear, Legendre angles with newfor=0, He-3 and
            H-1, proton and deuteron projectiles with recoils; these
            also make a check run and its plot
+  m_*      fast data from the tapes of the syn_* cases of
+           make_variants_heatr.py: Files 4, 5, 6 and 12 to 15 in forms that
+           the evaluations do not have; then a check run
 
 A case that fixes a binary ACE file links fort.N to tapeN: the Fortran
 reads the zaid from unit N with no openz, so gfortran opens fort.N.
@@ -34,6 +37,8 @@ OUT_DIR must not exist yet.
 """
 import os
 import sys
+
+from make_variants_heatr import synthetic
 
 FE = "n-026_Fe_000-IRDFF-II.endf"      # examples/endf
 B10 = "n-005_B_010-ENDF8.0.endf"       # examples/endf
@@ -280,6 +285,21 @@ def main():
          "moder\n 20 -21\nreconr\n -21 -22/\n 'pendf for 9443'/\n 9443 0/\n .01/\n 0 /\n"
          "broadr\n -21 -22 -23/\n 9443 1 0 0/\n .01/\n 293.6/\n 0/\nmoder\n -23 34\n",
          "acer\n 20 34 0 41 42\n 1 1 1 .10 /\n 'fast acer for 9443 lf12' /\n 9443 293.6 /\n 0 1 /\n /\n")
+
+    # the made tapes (with LANG=13 to 15 NJOY2016 makes NaN and then cannot
+    # read its own scratch file)
+    made = set()
+
+    def acer(name, mat, _, text):
+        base = name[4:].rsplit("_", 1)[0]  # without the HEATR option set
+        if base in made or any("_%d_" % k in base for k in (13, 14, 15)):
+            return
+        made.add(base)
+        case("m_" + base, {"tape20": ("text", text)},
+             "reconr\n 20 21/\n 'pendf'/\n %d 0/\n .02/\n 0/\nbroadr\n 20 21 22/\n %d 1/\n .02/\n 293.6/\n 0/\n" % (mat, mat),
+             "acer\n 20 22 0 31 32/\n 1 1 1 .10/\n '%s'/\n %d 293.6/\n %d 1/\n /\n"
+             "acer\n 0 31 33 34 35/\n 7 1 1 -1/\n /\n" % (base, mat, len(made) % 2))
+    synthetic(acer)
 
     # fast data with a check run and its plot (iopt=7, viewr)
     def fx(name, tape, mat, c6, temp=True):

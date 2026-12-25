@@ -173,6 +173,7 @@ pub struct Errorr {
     lg_e2: f64,
     lg_al1: [f64; 65],
     lg_al2: [f64; 65],
+    unr_fluct: resfun::Fluct,
     lg_nbt: [i32; 21],
     lg_jnt: [i32; 21],
     // alsigc local `mfinit` (initial value 0, so saved)
@@ -400,6 +401,7 @@ impl Default for Errorr {
             lg_e2: 0.0,
             lg_al1: [0.0; 65],
             lg_al2: [0.0; 65],
+            unr_fluct: Default::default(),
             lg_nbt: [0; 21],
             lg_jnt: [0; 21],
             al_mfinit: 0,

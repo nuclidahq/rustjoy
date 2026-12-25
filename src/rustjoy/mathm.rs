@@ -330,15 +330,65 @@ fn dlgams(c: &mut Ctx, x: f64, dlgam: &mut f64, sgngam: &mut f64) {
     }
 }
 
-/// SLATEC `dlngam`.
+/// The values that the gamma functions get from the machine constants. The
+/// Fortran calculates them again in each call.
+struct GammaInit {
+    /// `xmax` of `dlngam`.
+    lngam_xmax: f64,
+    /// `nalgm` and `xmax` of `d9lgmc`.
+    nalgm: i32,
+    lgmc_xmax: f64,
+    /// `ngam`, `xmin` and `xmax` of `dgamma`.
+    ngam: i32,
+    xmin: f64,
+    xmax: f64,
+    /// `alneps` of `dgamit`.
+    alneps: f64,
+    /// `bot` of `d9gmit`.
+    bot: f64,
+}
+
+fn gamma_init() -> &'static GammaInit {
+    static INIT: OnceLock<GammaInit> = OnceLock::new();
+    INIT.get_or_init(|| {
+        let (xmin, xmax) = dgamlm();
+        let temp = 1.0 / log(f64::MAX);
+        GammaInit {
+            lngam_xmax: temp * f64::MAX,
+            nalgm: initds(&ALGMCS, 15, D1MACH3),
+            lgmc_xmax: exp((log(f64::MAX / 12.0)).min(-log(12.0 * f64::MIN_POSITIVE))),
+            ngam: initds(&GAMCS, 42, D1MACH3 / 10.0),
+            xmin,
+            xmax,
+            alneps: -log(D1MACH3),
+            bot: log(f64::MIN_POSITIVE),
+        }
+    })
+}
+
+/// SLATEC `dlngam`. The arguments of the Madland-Nix spectrum are always the
+/// same three, so those values are kept.
 fn dlngam(c: &mut Ctx, x: f64) -> f64 {
+    static HALVES: OnceLock<[f64; 3]> = OnceLock::new();
+    let i = if x == 1.5 {
+        0
+    } else if x == 2.5 {
+        1
+    } else if x == 3.5 {
+        2
+    } else {
+        return dlngam_any(c, x);
+    };
+    HALVES.get_or_init(|| [1.5, 2.5, 3.5].map(|x| dlngam_any(c, x)))[i]
+}
+
+fn dlngam_any(c: &mut Ctx, x: f64) -> f64 {
     let sq2pil = 0.91893853320467274178032973640562e0f64;
     let sqpi2l = 0.225791352644727432363097614947441e0f64;
     let pi = 3.14159265358979323846264338327950e0f64;
     let zero = 0.0f64;
     let one = 1.0f64;
-    let temp = 1.0 / log(f64::MAX);
-    let xmax = temp * f64::MAX;
+    let xmax = gamma_init().lngam_xmax;
     let dxrel = sqrt(D1MACH4);
     let y = x.abs();
     let z = (2.0 * x - 1.0) / 2.0;
@@ -398,10 +448,9 @@ fn d9lgit(c: &mut Ctx, a: f64, x: f64, algap1: f64) -> f64 {
 /// SLATEC `d9lgmc`.
 fn d9lgmc(c: &mut Ctx, x: f64) -> f64 {
     let one = 1.0f64;
-    let eta = D1MACH3;
-    let nalgm = initds(&ALGMCS, 15, eta);
+    let nalgm = gamma_init().nalgm;
     let xbig = 1.0 / sqrt(D1MACH4);
-    let xmax = exp((log(f64::MAX / 12.0)).min(-log(12.0 * f64::MIN_POSITIVE)));
+    let xmax = gamma_init().lgmc_xmax;
     if x < 10.0 * one {
         c.error("d9lgmc", "x must be ge 10", " ");
     }
@@ -423,7 +472,7 @@ fn d9lgmc(c: &mut Ctx, x: f64) -> f64 {
 fn dgamit(c: &mut Ctx, a: f64, x: f64) -> f64 {
     let zero = 0.0f64;
     let one = 1.0f64;
-    let alneps = -log(D1MACH3);
+    let alneps = gamma_init().alneps;
     let sqeps = sqrt(D1MACH4);
     if x < zero {
         c.error("dgamit", "x is negative", " ");
@@ -481,39 +530,32 @@ fn dgamit(c: &mut Ctx, a: f64, x: f64) -> f64 {
     }
 }
 
-/// SLATEC `dgamlm`.
-fn dgamlm(c: &mut Ctx, xmin: &mut f64, xmax: &mut f64) {
+/// SLATEC `dgamlm`: the smallest and the largest argument of `dgamma`. (Its
+/// two messages for no convergence after 10 steps cannot occur: nothing here
+/// depends on the input.)
+fn dgamlm() -> (f64, f64) {
+    let (mut xmin, mut xmax);
     let one = 1.0f64;
     let c1 = 0.2258e0f64;
     let c2 = 0.9189e0f64;
     let mut xold = 0.0f64;
     let alnsml = log(f64::MIN_POSITIVE);
-    *xmin = -alnsml;
-    let mut i = 0;
-    while (*xmin - xold).abs() >= one / 200.0 {
-        i += 1;
-        if i > 10 {
-            c.error("dgamlm", "unable to find xmin", " ");
-        }
-        xold = *xmin;
-        let xln = log(*xmin);
-        *xmin = *xmin - *xmin * ((*xmin + one / 2.0) * xln - *xmin - c1 + alnsml) / (*xmin * xln + one / 2.0);
+    xmin = -alnsml;
+    while (xmin - xold).abs() >= one / 200.0 {
+        xold = xmin;
+        let xln = log(xmin);
+        xmin = xmin - xmin * ((xmin + one / 2.0) * xln - xmin - c1 + alnsml) / (xmin * xln + one / 2.0);
     }
-    *xmin = -*xmin + one / 100.0;
+    xmin = -xmin + one / 100.0;
     let alnbig = log(f64::MAX);
-    *xmax = alnbig;
-    i = 0;
-    while (*xmax - xold).abs() >= one / 200.0 {
-        i += 1;
-        if i > 10 {
-            c.error("dgamlm", "unable to find xmax", " ");
-        }
-        xold = *xmax;
-        let xln = log(*xmax);
-        *xmax = *xmax - *xmax * ((*xmax - one / 2.0) * xln - *xmax + c2 - alnbig) / (*xmax * xln - one / 2.0);
+    xmax = alnbig;
+    while (xmax - xold).abs() >= one / 200.0 {
+        xold = xmax;
+        let xln = log(xmax);
+        xmax = xmax - xmax * ((xmax - one / 2.0) * xln - xmax + c2 - alnbig) / (xmax * xln - one / 2.0);
     }
-    *xmax = *xmax - one / 100.0;
-    *xmin = xmin.max(-*xmax + 1.0);
+    xmax = xmax - one / 100.0;
+    (xmin.max(-xmax + 1.0), xmax)
 }
 
 /// SLATEC `dgamma`: the complete gamma function.
@@ -523,10 +565,7 @@ fn dgamma(c: &mut Ctx, x: f64) -> f64 {
     let zero = 0.0f64;
     let one = 1.0f64;
     let c1 = 0.9375e0f64;
-    let eta = D1MACH3 / 10.0;
-    let ngam = initds(&GAMCS, 42, eta);
-    let (mut xmin, mut xmax) = (0.0f64, 0.0f64);
-    dgamlm(c, &mut xmin, &mut xmax);
+    let &GammaInit { ngam, xmin, xmax, .. } = gamma_init();
     let dxrel = sqrt(D1MACH4);
 
     let mut y = x.abs();
@@ -606,7 +645,7 @@ fn d9gmit(c: &mut Ctx, a: f64, x: f64, algap1: f64, sgngam: f64, alx: f64) -> f6
     let zero = 0.0f64;
     let one = 1.0f64;
     let eps = D1MACH3 / 2.0;
-    let bot = log(f64::MIN_POSITIVE);
+    let bot = gamma_init().bot;
     if x <= zero {
         c.error("d9gmit", "x should be gt 0", " ");
     }

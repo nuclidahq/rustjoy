@@ -955,7 +955,7 @@ struct Run<'a, 'h> {
 }
 
 /// The start of the message of a run that was stopped.
-const STOPPED: &str = "stopped: ";
+pub(crate) const STOPPED: &str = "stopped: ";
 
 /// True for the error of a module that a `CancelToken` stopped, also if a
 /// Python function or a hook gives it on.
