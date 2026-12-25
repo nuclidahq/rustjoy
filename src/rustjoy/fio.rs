@@ -238,6 +238,16 @@ impl Io {
         self.out.push(b'\n');
     }
 
+    /// As [`Io::so`], but each `char` of `s` (up to U+00FF) is one byte.
+    pub fn so_latin1(&mut self, s: &str) {
+        if self.quiet {
+            self.touched = true;
+            return;
+        }
+        self.out.extend(s.chars().map(|c| c as u32 as u8));
+        self.out.push(b'\n');
+    }
+
     /// Write to the terminal (nsyse).
     pub fn se(&mut self, s: &str) {
         if self.quiet {
@@ -469,6 +479,8 @@ impl Io {
 pub enum Kind {
     Int,
     Real,
+    /// `real(4)`: the text is rounded one time only, to 4 bytes.
+    Real4,
     Char(usize),
 }
 
@@ -528,6 +540,19 @@ pub fn getc(v: &Option<Val>, n: usize, d: &str) -> String {
         Some(Val::Char(s)) => format!("{:<n$}", s.chars().take(n).collect::<String>()),
         _ => d.to_string(),
     }
+}
+
+/// The `real(4)` nearest to the number in `s`, which is `v` as an 8-byte
+/// real.
+fn real4(s: &str, v: f64) -> f32 {
+    let mut t = s.to_ascii_lowercase().replace(['d', 'q'], "e");
+    // 1.5+3 is 1.5e+3
+    if !t.contains('e') {
+        if let Some(i) = t[1.min(t.len())..].find(['+', '-']) {
+            t.insert(i + 1, 'e');
+        }
+    }
+    t.parse().unwrap_or(v as f32)
 }
 
 /// gfortran list-directed (`read(nsysi,*)`) input.
@@ -685,11 +710,12 @@ impl ListInput {
                     )),
                 }
             }
-            Kind::Real => {
+            Kind::Real | Kind::Real4 => {
                 if quoted {
                     fatal_runtime("Fortran runtime error: Bad real number in item of list input");
                 }
                 match ffmt::read_f(t, 0) {
+                    Ok(v) if k == Kind::Real4 => Val::Real(f64::from(real4(&s, v))),
                     Ok(v) => Val::Real(v),
                     Err(_) => fatal_runtime(&format!(
                         "Fortran runtime error: Bad real number in item of list input: '{}'",

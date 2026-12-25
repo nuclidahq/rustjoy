@@ -80,6 +80,7 @@ examples! {
     h2_reconr => "h2-reconr",
     h2_matxsr => "h2-matxsr",
     pu241_wimsr => "pu241-wimsr",
+    pu241_ccccr => "pu241-ccccr",
     mixr_h2_b10 => "mixr-h2-b10",
     parah_leapr => "parah-leapr",
     photon_gaminr => "photon-gaminr",

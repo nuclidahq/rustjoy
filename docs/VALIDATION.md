@@ -143,6 +143,35 @@ are the same with `MALLOC_PERTURB_=165`. The other two are for more than 300
 groups. 21 damaged tapes are not in the set, because the results of NJOY2016
 itself change there.
 
+## Results: CCCCR
+
+| Check | Cases | Identical |
+| --- | --- | --- |
+| The CCCCR run of test 02 of the NJOY2016 test suite (Pu-238), with a binary and a text tape | 2 | **2** |
+| The CCCCR run of test 76 (U-235 of ENDF/B-VIII.0, DLAYXS) | 1 | **1** |
+| Variants on the tape of test 02: each file and print option, Legendre orders 0 to 9, both block options, spectra from the tape and from an input flux, temperatures and sigma zeros that are given, near, or not there, two runs in one deck | 41 | **41** |
+| U-235 with delayed neutrons and spectrum matrices | 21 | **21** |
+| Two materials on one tape, in each order, two times, or not there | 19 | **19** |
+| 69, 172 and 187 groups | 21 | **21** |
+| Real materials from Be-9 to Pu-245 | 28 | **28** |
+| GENDF tapes that `tools/make_variants_ccccr.py` writes, binary and text: each reaction, fission from partial reactions, delayed neutrons (also file 5 without them, before a material that has them), bands, up to 10 sigma zeros, 2 and 3 temperatures, 3 materials, text that is not ASCII | 173 | **173** |
+| Input with which NJOY2016 can give wrong data or stop (see [Known limits](../README.md#known-limits)); 66 of them are two runs in one deck, where the second uses data of the first | 132 | **132** |
+| Error exits (missing tape, material or card, wrong groups, storage limits) | 32 | **32** |
+| GENDF tapes with one damaged line; always the same ones | 300 | **300** |
+
+Fortran line coverage: `ccccr.f90` 2,055 of 2,112 executable lines run
+(**97.3%**). Of the 57 lines not run, most cannot be reached: the set fission
+spectrum (17; `ichist` is always 0), a part of the BRKOXS print that comes
+after a stop (17), and storage limits that another check finds first.
+
+Random options also ran on the same tapes (input that the cases above do not
+have, also with 2 and 3 runs in one deck). The last 3,067 runs had no
+difference, but for the 383 runs where NJOY2016 itself crashes.
+
+NJOY2016 uses two numbers of `prinxs` before it sets them (`ispec` and
+`mchi`). The port uses the values that the Fortran has on its stack: 0 for
+`mchi`; for `ispec`, 1 after a binary tape and four blanks after a text tape.
+
 ## Results: DTFR
 
 | Check | Cases | Identical |
@@ -475,6 +504,7 @@ versions), which is why synthetic data was needed to test them at all.
 | `resxsr.f90` (505 lines) | `src/rustjoy/resxsr.rs` | all routines |
 | `matxsr.f90` (2,512 lines) | `src/rustjoy/matxsr.rs` | all routines; the parts that cannot be reached (see [Results: MATXSR](#results-matxsr)) are left out |
 | `wimsr.f90` (2,150 lines) | `src/rustjoy/wimsr.rs` | all routines |
+| `ccccr.f90` (3,526 lines) | `src/rustjoy/ccccr/` (`mod.rs`: main routine and input; `isotxs.rs`, `brkoxs.rs`, `dlayxs.rs`: one for each file); `src/rustjoy/container.rs`: the array of words that MATXSR also uses | all routines |
 | `dtfr.f90` (1,510 lines) | `src/rustjoy/dtfr.rs` | all routines |
 | `gaminr.f90` (1,517 lines) | `src/rustjoy/gaminr.rs` | all routines |
 | `groupr.f90` (12,690 lines) | `src/rustjoy/groupr/` (`mod.rs`, `weight.rs`, `core.rs`, `mf6.rs`, `dist.rs`, `conver.rs`) and `src/rustjoy/groupr_tables.rs` (group structures and weight functions, made from the Fortran by a script) | all routines |
@@ -486,7 +516,7 @@ versions), which is why synthetic data was needed to test them at all.
 | `powr.f90` (4,902 lines) | `src/rustjoy/powr/` (`mod.rs`: main routine and the fast library; `therm.rs`; `cpm.rs` and `cpm4.rs`: the CPM library) | all routines |
 | `mathm.f90` | `src/rustjoy/mathm.rs` | `erfc` with `csevl` and `initds` (SLATEC), `legndr` |
 | `endf.f90` (`skip6`, `intgio`) | `src/rustjoy/endf.rs` | added for HEATR and MODER |
-| `main.f90` | `src/rustjoy/main.rs`, `src/rustjoy/deck.rs` | banner and module loop (`moder`, `reconr`, `broadr`, `heatr`, `thermr`, `unresr`, `gaspr`, `purr`, `leapr`, `mixr`, `resxsr`, `matxsr`, `wimsr`, `dtfr`, `gaminr`, `groupr`, `powr`, `errorr`, `covr`, `plotr`, `viewr`, `acer`) |
+| `main.f90` | `src/rustjoy/main.rs`, `src/rustjoy/deck.rs` | banner and module loop (`moder`, `reconr`, `broadr`, `heatr`, `thermr`, `unresr`, `gaspr`, `purr`, `leapr`, `mixr`, `resxsr`, `matxsr`, `wimsr`, `ccccr`, `dtfr`, `gaminr`, `groupr`, `powr`, `errorr`, `covr`, `plotr`, `viewr`, `acer`) |
 | — | `src/rustjoy/prefetch.rs` | worker threads for the parallel prefetch (no Fortran equivalent) |
 | gfortran runtime | `src/rustjoy/fio.rs`, `src/common/ffmt.rs`, `src/rustjoy/fmath.rs` | sequential units, formatted I/O, `__powidf2`, libm calls |
 | — | `src/rustjoy/tape.rs` | tapes in memory (`Tape`, `TapeStore`); `main.rs` reads and writes the `tapeNN` files |

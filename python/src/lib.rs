@@ -22,7 +22,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
 
 use njoy::api::{
-    self, AcerFast, AcerOpts, AcerOutput, AcerThermal, BroadrOpts, CovrLibrary, CovrOpts, DataKind, DtfrOpts, ErrorrOpts, ErrorrTapes, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts,
+    self, AcerFast, AcerOpts, AcerOutput, AcerThermal, BroadrOpts, CcccrBrkoxs, CcccrChi, CcccrIsotope, CcccrIsotopeData, CcccrIsotxs, CcccrOpts, CcccrValues, CovrLibrary, CovrOpts, DataKind, DtfrOpts, ErrorrOpts, ErrorrTapes, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts,
     LeaprOpts, LeaprSecondary, LeaprTemp, MatxsrOpts, MatxsrTapes, MixrOpts, PlotrAxes, PlotrCurve, PlotrData, PlotrOpts, PlotrPage, PlotrTapeData, PowrFast, PowrLib, PowrOpts, PowrThermal, PurrOpts, ReconrOpts,
     ResxsrOpts, SelectOpts, TapeOutput, ThermrOpts, UnresrOpts, WimsrBurnup, WimsrGroups, WimsrOpts,
 };
@@ -1002,6 +1002,108 @@ fn wimsr(
 }
 
 // ---------------------------------------------------------------------------
+// ccccr
+
+/// `("flux")`, `("none")`, `("input", [flux of each group])` or
+/// `("matrix", [spectrum number of each group])`.
+fn ccccr_chi(chi: Option<&Bound<'_, PyAny>>) -> PyResult<CcccrChi> {
+    let Some(chi) = chi else { return Ok(CcccrChi::Flux) };
+    let bad = |s: &str| PyValueError::new_err(format!("ccccr: chi {:?}", s));
+    if let Ok(s) = chi.extract::<String>() {
+        return match s.as_str() {
+            "flux" => Ok(CcccrChi::Flux),
+            "none" => Ok(CcccrChi::None),
+            _ => Err(bad(&s)),
+        };
+    }
+    let (kind, v) = chi.extract::<(String, Bound<'_, PyAny>)>()?;
+    match kind.as_str() {
+        "input" => Ok(CcccrChi::InputFlux(v.extract()?)),
+        "matrix" => Ok(CcccrChi::Matrix(v.extract()?)),
+        _ => Err(bad(&kind)),
+    }
+}
+
+/// The CCCC-IV files ISOTXS, BRKOXS and DLAYXS, from a GROUPR tape. Each
+/// isotope is (name, absolute name, source, identification, MAT, potential
+/// scattering cross section). `isotxs` has, for each isotope, (class, atomic
+/// weight, energy per fission, energy per capture, temperature, potential
+/// scattering cross section, density). `brkoxs` is (temperatures, sigma
+/// zeros): each is a list, or n for the first n on the tape. The result is
+/// (isotxs, brkoxs, dlayxs), with None for a file that was not asked for.
+#[pyfunction]
+#[pyo3(signature = (gendf, *, ngroup, isotopes, isotxs=None, brkoxs=None, dlayxs=false, maxord=0, ifopt=1,
+                    chi=None, nsblok=1, maxup=0, maxdn=None, version=0, user="", title="", print=false, threads=None))]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn ccccr(
+    py: Python<'_>,
+    gendf: &Bound<'_, Tape>,
+    ngroup: i32,
+    isotopes: Vec<(String, String, String, String, i32, f64)>,
+    isotxs: Option<Vec<(i32, f64, f64, f64, f64, f64, f64)>>,
+    brkoxs: Option<(Bound<'_, PyAny>, Bound<'_, PyAny>)>,
+    dlayxs: bool,
+    maxord: i32,
+    ifopt: i32,
+    chi: Option<Bound<'_, PyAny>>,
+    nsblok: i32,
+    maxup: i32,
+    maxdn: Option<i32>,
+    version: i32,
+    user: &str,
+    title: &str,
+    print: bool,
+    threads: Option<i64>,
+) -> PyResult<(Option<Tape>, Option<Tape>, Option<Tape>)> {
+    let values = |v: &Bound<'_, PyAny>| match v.extract::<i32>() {
+        Ok(n) => Ok(CcccrValues::First(n)),
+        Err(_) => v.extract().map(CcccrValues::List),
+    };
+    let chi = ccccr_chi(chi.as_ref())?;
+    let x = CcccrOpts {
+        print,
+        version,
+        user: user.to_string(),
+        title: title.to_string(),
+        ngroup,
+        maxord,
+        ifopt,
+        isotopes: isotopes
+            .into_iter()
+            .map(|(name, absolute, source, id, mat, xspo)| CcccrIsotope { name, absolute, source, id, mat, xspo })
+            .collect(),
+        isotxs: isotxs.map(|v| CcccrIsotxs {
+            nsblok,
+            maxup,
+            maxdn: maxdn.unwrap_or(ngroup),
+            chi,
+            data: v
+                .into_iter()
+                .map(|(kbr, amass, efiss, ecapt, temp, sigpot, adens)| CcccrIsotopeData {
+                    kbr,
+                    amass,
+                    efiss,
+                    ecapt,
+                    temp,
+                    sigpot,
+                    adens,
+                })
+                .collect(),
+        }),
+        brkoxs: match &brkoxs {
+            None => None,
+            Some((t, z)) => Some(CcccrBrkoxs { temperatures: values(t)?, sigma_zeros: values(z)? }),
+        },
+        dlayxs,
+    };
+    x.check().map_err(|m| PyValueError::new_err(format!("ccccr: {}", m)))?;
+    let (g, o) = (get(gendf), options(threads)?);
+    let r = run(py, || api::ccccr(&g, &x, &o))?;
+    let tape = |t: Option<tape::Tape>| t.map(|t| Tape::from_run(t, &r.listing, &r.terminal));
+    Ok((tape(r.isotxs), tape(r.brkoxs), tape(r.dlayxs)))
+}
+
+// ---------------------------------------------------------------------------
 // dtfr, powr
 
 /// DTF format tables from a GENDF tape (`pendf` can be None). `edits` is a
@@ -1723,6 +1825,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(dtfr, m)?)?;
     m.add_function(wrap_pyfunction!(matxsr, m)?)?;
     m.add_function(wrap_pyfunction!(wimsr, m)?)?;
+    m.add_function(wrap_pyfunction!(ccccr, m)?)?;
     m.add_function(wrap_pyfunction!(powr, m)?)?;
     m.add_function(wrap_pyfunction!(errorr, m)?)?;
     m.add_function(wrap_pyfunction!(covr, m)?)?;

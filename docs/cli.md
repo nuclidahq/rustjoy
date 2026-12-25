@@ -1,7 +1,6 @@
 # The `rustjoy` command
 
-`rustjoy` is a drop-in replacement for the `njoy` program for the ported
-modules. It reads the input deck from standard input, writes the listing
+`rustjoy` is a drop-in replacement for the `njoy` program. It reads the input deck from standard input, writes the listing
 to `output` and reads and writes `tapeNN` files, as NJOY2016 does:
 
 ```bash
@@ -9,10 +8,9 @@ rustjoy < input
 ```
 
 The modules are MODER, RECONR, BROADR, HEATR, THERMR, UNRESR, GASPR, PURR,
-LEAPR, MIXR, RESXSR, MATXSR, WIMSR, DTFR, GAMINR, GROUPR, POWR, ERRORR, COVR,
-PLOTR, VIEWR and ACER. Another module name
-stops the run with `illegal module name`; run those modules with the
-Fortran `njoy` on the same tapes.
+LEAPR, MIXR, RESXSR, MATXSR, WIMSR, CCCCR, DTFR, GAMINR, GROUPR, POWR, ERRORR,
+COVR, PLOTR, VIEWR and ACER: all the modules of NJOY2016. Another module name
+stops the run with `illegal module name`, as in NJOY2016.
 
 The output (the exit status, standard output, the listing and each tape)
 is byte for byte the same as NJOY2016 (commit `ab27c64`, version 2016.80,

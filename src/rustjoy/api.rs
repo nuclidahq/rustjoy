@@ -1495,6 +1495,253 @@ pub fn wimsr(gendf: &Tape, o: &WimsrOpts, opts: &Options) -> Result<TapeOutput, 
 }
 
 // ---------------------------------------------------------------------------
+// ccccr
+
+/// An isotope of [`ccccr`] (the NJOY input card 5). The four names have
+/// 6 characters.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CcccrIsotope {
+    /// The label of the isotope (`hisnm`).
+    pub name: String,
+    /// The absolute label of the isotope (`habsid`).
+    pub absolute: String,
+    /// The source of the data, for example `endfb8` (`hident`).
+    pub source: String,
+    /// The identification of the isotope in the source (`hmat`).
+    pub id: String,
+    /// The MAT number.
+    pub mat: i32,
+    /// The average potential scattering cross section, for BRKOXS.
+    pub xspo: f64,
+}
+
+/// The fission spectrum in ISOTXS (`ichix`, and the CISOTX cards 2 and 3).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum CcccrChi {
+    /// A vector, with the flux of the GENDF tape (-1).
+    #[default]
+    Flux,
+    /// No spectrum from the fission matrix (0).
+    None,
+    /// A vector, with this flux: one number for each group (1).
+    InputFlux(Vec<f64>),
+    /// A matrix: for each group, the number (from 1) of its spectrum. The
+    /// number of spectra is the largest number, and it must be 2 or more.
+    Matrix(Vec<i32>),
+}
+
+/// The data of one isotope for ISOTXS (the CISOTX card 4).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CcccrIsotopeData {
+    /// The class of the isotope.
+    pub kbr: i32,
+    /// The gram atomic weight.
+    pub amass: f64,
+    /// The thermal energy for each fission, in J.
+    pub efiss: f64,
+    /// The thermal energy for each capture, in J.
+    pub ecapt: f64,
+    /// The temperature, in K.
+    pub temp: f64,
+    /// The average effective potential scattering cross section.
+    pub sigpot: f64,
+    /// The density of the isotope in the mixture.
+    pub adens: f64,
+}
+
+/// The ISOTXS file of [`ccccr`] (the CISOTX cards).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CcccrIsotxs {
+    /// The number of blocks of the scattering matrix (`nsblok`): 1. (With the
+    /// other permitted value, the number of groups, NJOY2016 usually stops.)
+    pub nsblok: i32,
+    /// The maximum number of upscatter groups.
+    pub maxup: i32,
+    /// The maximum number of downscatter groups.
+    pub maxdn: i32,
+    /// The fission spectrum.
+    pub chi: CcccrChi,
+    /// The data of each isotope, in the order of `CcccrOpts::isotopes`.
+    pub data: Vec<CcccrIsotopeData>,
+}
+
+/// Temperatures or sigma zeros for [`CcccrBrkoxs`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum CcccrValues {
+    /// The first n values on the tape.
+    First(i32),
+    /// These values.
+    List(Vec<f64>),
+}
+
+/// The BRKOXS file of [`ccccr`] (the CBRKXS cards).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CcccrBrkoxs {
+    /// The temperatures (at most 20).
+    pub temperatures: CcccrValues,
+    /// The sigma zeros (at most 20).
+    pub sigma_zeros: CcccrValues,
+}
+
+/// Options for [`ccccr`] (the NJOY input cards 2 to 5, and the cards of each
+/// file). There is no `new`: give the fields that you need with
+/// `..Default::default()`.
+#[derive(Clone, Debug)]
+pub struct CcccrOpts {
+    /// Also print the files in the listing.
+    pub print: bool,
+    /// The file version number.
+    pub version: i32,
+    /// The user identification (12 characters).
+    pub user: String,
+    /// The identification of the set (72 characters).
+    pub title: String,
+    /// The number of neutron groups.
+    pub ngroup: i32,
+    /// The maximum Legendre order.
+    pub maxord: i32,
+    /// The blocks of the matrices: 1 by reaction, 2 by Legendre order.
+    pub ifopt: i32,
+    /// The isotopes (at most 200).
+    pub isotopes: Vec<CcccrIsotope>,
+    /// The ISOTXS file, if wanted.
+    pub isotxs: Option<CcccrIsotxs>,
+    /// The BRKOXS file, if wanted.
+    pub brkoxs: Option<CcccrBrkoxs>,
+    /// Write the DLAYXS file.
+    pub dlayxs: bool,
+}
+
+impl Default for CcccrOpts {
+    fn default() -> CcccrOpts {
+        CcccrOpts {
+            print: false,
+            version: 0,
+            user: String::new(),
+            title: String::new(),
+            ngroup: 0,
+            maxord: 0,
+            ifopt: 1,
+            isotopes: Vec::new(),
+            isotxs: None,
+            brkoxs: None,
+            dlayxs: false,
+        }
+    }
+}
+
+impl CcccrOpts {
+    /// Check the options that [`ccccr`] does not accept.
+    pub fn check(&self) -> Result<(), String> {
+        if !(1..=200).contains(&self.isotopes.len()) {
+            return Err("1 to 200 isotopes".into());
+        }
+        if self.ngroup < 1 {
+            return Err("the number of groups must be 1 or more".into());
+        }
+        if self.isotxs.is_none() && self.brkoxs.is_none() && !self.dlayxs {
+            return Err("no output file".into());
+        }
+        if let Some(x) = &self.isotxs {
+            if x.data.len() != self.isotopes.len() {
+                return Err("isotxs needs the data of each isotope".into());
+            }
+            if x.nsblok < 1 {
+                return Err("the number of blocks must be 1 or more".into());
+            }
+            let n = match &x.chi {
+                CcccrChi::InputFlux(v) => v.len(),
+                CcccrChi::Matrix(v) => {
+                    if v.iter().any(|&k| k < 1) || v.iter().all(|&k| k < 2) {
+                        return Err("the spectrum numbers must be 1 or more, with 2 or more spectra".into());
+                    }
+                    v.len()
+                }
+                CcccrChi::Flux | CcccrChi::None => self.ngroup as usize,
+            };
+            if n != self.ngroup as usize {
+                return Err("the fission spectrum needs one number for each group".into());
+            }
+        }
+        if let Some(b) = &self.brkoxs {
+            for v in [&b.temperatures, &b.sigma_zeros] {
+                let n = match v {
+                    CcccrValues::First(n) => *n,
+                    CcccrValues::List(v) => v.len() as i32,
+                };
+                if !(1..=20).contains(&n) {
+                    return Err("brkoxs has 1 to 20 temperatures and 1 to 20 sigma zeros".into());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The result of [`ccccr`]: the binary files that were asked for.
+#[derive(Clone, Debug)]
+pub struct CcccrOutput {
+    /// Cross sections and matrices.
+    pub isotxs: Option<Tape>,
+    /// Self-shielding factors.
+    pub brkoxs: Option<Tape>,
+    /// Delayed neutron data. It is empty if no isotope has these data.
+    pub dlayxs: Option<Tape>,
+    /// The listing, without the banner.
+    pub listing: Vec<u8>,
+    /// The terminal output.
+    pub terminal: Vec<u8>,
+}
+
+/// CCCC-IV standard interface files (ISOTXS, BRKOXS, DLAYXS) from a GROUPR
+/// tape (unit 20). The output is on units 21, 22 and 23. Panics if
+/// [`CcccrOpts::check`] gives an error.
+pub fn ccccr(gendf: &Tape, o: &CcccrOpts, opts: &Options) -> Result<CcccrOutput, NjoyError> {
+    if let Err(m) = o.check() {
+        panic!("ccccr: {}", m);
+    }
+    let on = |wanted: bool, unit: i32| if wanted { unit } else { 0 };
+    let units = [on(o.isotxs.is_some(), 21), on(o.brkoxs.is_some(), 22), on(o.dlayxs, 23)];
+    let mut cards = ints(&[unit(20, gendf.mode), units[0], units[1], units[2]]);
+    cards.push_str(&format!("{} {} {}/\n", i32::from(o.print), o.version, quoted(&o.user)));
+    cards.push_str(&format!("{}/\n", quoted(&o.title)));
+    cards.push_str(&ints(&[o.ngroup, 0, o.isotopes.len() as i32, o.maxord, o.ifopt]));
+    for i in &o.isotopes {
+        let names: Vec<String> = [&i.name, &i.absolute, &i.source, &i.id].into_iter().map(|s| quoted(s)).collect();
+        cards.push_str(&format!("{} {} {}/\n", names.join(" "), i.mat, real(i.xspo)));
+    }
+    if let Some(x) = &o.isotxs {
+        let (ichix, spec) = match &x.chi {
+            CcccrChi::Flux => (-1, String::new()),
+            CcccrChi::None => (0, String::new()),
+            CcccrChi::InputFlux(v) => (1, reals(v)),
+            CcccrChi::Matrix(v) => (v.iter().copied().max().unwrap_or(0), ints(v)),
+        };
+        cards.push_str(&ints(&[x.nsblok, x.maxup, x.maxdn, ichix]));
+        cards.push_str(&spec);
+        for d in &x.data {
+            cards.push_str(&format!("{} ", d.kbr));
+            cards.push_str(&reals(&[d.amass, d.efiss, d.ecapt, d.temp, d.sigpot, d.adens]));
+        }
+    }
+    if let Some(b) = &o.brkoxs {
+        let all = [&b.temperatures, &b.sigma_zeros];
+        cards.push_str(&ints(&all.map(|v| match v {
+            CcccrValues::First(n) => -n,
+            CcccrValues::List(v) => v.len() as i32,
+        })));
+        for v in all {
+            if let CcccrValues::List(v) = v {
+                cards.push_str(&reals(v));
+            }
+        }
+    }
+    let mut r = run_units("ccccr", &cards, &[(20, gendf)], opts)?;
+    let [isotxs, brkoxs, dlayxs] = units.map(|u| if u == 0 { None } else { Some(take(&mut r, -u)) });
+    Ok(CcccrOutput { isotxs, brkoxs, dlayxs, listing: r.listing, terminal: r.terminal })
+}
+
+// ---------------------------------------------------------------------------
 // powr
 
 /// A material of the fast library of [`powr`] (lib 1; NJOY cards 3 to 5).

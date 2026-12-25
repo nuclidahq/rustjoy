@@ -3,7 +3,7 @@
 Each file test_NAME.py in this folder does the work of the NJOY input deck
 examples/NAME/input with the operations of ``rustjoy`` (``Evaluation |
 Reconstruct() | ...``). The modules that do not have an operation yet (ERRORR,
-COVR, PLOTR, VIEWR, ACER, MATXSR, WIMSR) run with the functions of
+COVR, PLOTR, VIEWR, ACER, MATXSR, WIMSR, CCCCR) run with the functions of
 ``rustjoy.njoy`` on ``data.tape``. Then each file that the deck writes is compared with the
 checksum of the NJOY2016 file in examples/NAME/reference.txt: the text ENDF
 tapes byte for byte, and the binary tapes with the bytes that NJOY2016 fills
