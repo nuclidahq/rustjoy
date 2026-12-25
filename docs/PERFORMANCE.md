@@ -27,7 +27,7 @@ virtual CPUs (Intel Xeon, 2.8 GHz):
 | RESXSR | 16 | 30.8 | 8.22 | **3.8x** | 8.12 | 3.8x |
 | MATXSR | 302 | 25.9 | 6.27 | **4.1x** | 6.16 | 4.2x |
 | WIMSR | 411 | 4.44 | 2.35 | **1.9x** | 2.33 | 1.9x |
-| CCCCR | 561 | 10.8 | 4.44 | **2.4x** | 4.43 | 2.4x |
+| CCCCR | 641 | 11.1 | 4.61 | **2.4x** | 4.60 | 2.4x |
 | DTFR | 33 | 2.59 | 1.04 | **2.5x** | 1.03 | 2.5x |
 | GAMINR | 35 | 17.6 | 9.83 | **1.8x** | 9.62 | 1.8x |
 | GROUPR | 483 | 125 | 57.0 | **2.2x** | 56.6 | 2.2x |
@@ -37,7 +37,7 @@ virtual CPUs (Intel Xeon, 2.8 GHz):
 | PLOTR | 46 | 6.71 | 2.18 | **3.1x** | 2.10 | 3.2x |
 | VIEWR | 195 | 19.5 | 9.44 | **2.1x** | 9.54 | 2.0x |
 | ACER | 519 | 472 | 96.2 | **4.9x** | 95.0 | 5.0x |
-| **All** | 4,810 | 4,035 | 1,497 | **2.7x** | 974 | 4.1x |
+| **All** | 4,890 | 4,035 | 1,497 | **2.7x** | 975 | 4.1x |
 
 All the times are from one version of rustjoy and one machine. The older table
 was from another processor, on which both programs were about 1.7x faster, so

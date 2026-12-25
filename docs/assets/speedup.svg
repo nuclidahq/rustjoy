@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="762" viewBox="0 0 720 762" role="img" aria-labelledby="ct cd">
   <title id="ct">rustjoy speed-up over NJOY2016 (optimised build), on one thread</title>
-  <desc id="cd">All 4,810 cases: 2.7 times faster; MIXR (28): 7.6 times faster; MODER (594): 7.4 times faster; ACER (519): 4.9 times faster; RECONR (176): 4.4 times faster; MATXSR (302): 4.1 times faster; COVR (72): 4.0 times faster; RESXSR (16): 3.8 times faster; GASPR (109): 3.6 times faster; THERMR (63): 3.6 times faster; PLOTR (46): 3.1 times faster; HEATR (404): 2.7 times faster; UNRESR (40): 2.7 times faster; DTFR (33): 2.5 times faster; CCCCR (561): 2.4 times faster; GROUPR (483): 2.2 times faster; VIEWR (195): 2.1 times faster; LEAPR (72): 1.9 times faster; ERRORR (327): 1.9 times faster; WIMSR (411): 1.9 times faster; BROADR (166): 1.9 times faster; POWR (39): 1.9 times faster; GAMINR (35): 1.8 times faster; PURR (119): 1.4 times faster</desc>
+  <desc id="cd">All 4,890 cases: 2.7 times faster; MIXR (28): 7.6 times faster; MODER (594): 7.4 times faster; ACER (519): 4.9 times faster; RECONR (176): 4.4 times faster; MATXSR (302): 4.1 times faster; COVR (72): 4.0 times faster; RESXSR (16): 3.8 times faster; GASPR (109): 3.6 times faster; THERMR (63): 3.6 times faster; PLOTR (46): 3.1 times faster; HEATR (404): 2.7 times faster; UNRESR (40): 2.7 times faster; DTFR (33): 2.5 times faster; CCCCR (641): 2.4 times faster; GROUPR (483): 2.2 times faster; VIEWR (195): 2.1 times faster; LEAPR (72): 1.9 times faster; ERRORR (327): 1.9 times faster; WIMSR (411): 1.9 times faster; BROADR (166): 1.9 times faster; POWR (39): 1.9 times faster; GAMINR (35): 1.8 times faster; PURR (119): 1.4 times faster</desc>
   <style>
     text { font-family: ui-sans-serif, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
     .bg { fill: #ffffff; }
@@ -40,8 +40,8 @@
   <text class="t2" x="595.8" y="746" font-size="11.5" text-anchor="middle">7×</text>
   <line class="grid" x1="648.0" y1="60" x2="648.0" y2="730"/>
   <text class="t2" x="648.0" y="746" font-size="11.5" text-anchor="middle">8×</text>
-  <text class="t1" x="218" y="78" font-size="13" text-anchor="end">All 4,810 cases</text>
-  <path class="bar" d="M230,63 H366.8 a4,4 0 0 1 4,4 V81 a4,4 0 0 1 -4,4 H230 Z"><title>All 4,810 cases: 4,035 s → 1,497 s (2.7× faster)</title></path>
+  <text class="t1" x="218" y="78" font-size="13" text-anchor="end">All 4,890 cases</text>
+  <path class="bar" d="M230,63 H366.8 a4,4 0 0 1 4,4 V81 a4,4 0 0 1 -4,4 H230 Z"><title>All 4,890 cases: 4,035 s → 1,497 s (2.7× faster)</title></path>
   <text class="t1 val" x="378.8" y="78" font-size="13" font-weight="700">2.7×</text>
   <text class="t1" x="218" y="106" font-size="13" text-anchor="end">MIXR (28)</text>
   <path class="bar" d="M230,91 H624.5 a4,4 0 0 1 4,4 V109 a4,4 0 0 1 -4,4 H230 Z"><title>MIXR (28): 66.9 s → 8.78 s (7.6× faster)</title></path>
@@ -82,9 +82,9 @@
   <text class="t1" x="218" y="442" font-size="13" text-anchor="end">DTFR (33)</text>
   <path class="bar" d="M230,427 H355.5 a4,4 0 0 1 4,4 V445 a4,4 0 0 1 -4,4 H230 Z"><title>DTFR (33): 2.59 s → 1.04 s (2.5× faster)</title></path>
   <text class="t1 val" x="367.5" y="442" font-size="13" font-weight="700">2.5×</text>
-  <text class="t1" x="218" y="470" font-size="13" text-anchor="end">CCCCR (561)</text>
-  <path class="bar" d="M230,455 H353.3 a4,4 0 0 1 4,4 V473 a4,4 0 0 1 -4,4 H230 Z"><title>CCCCR (561): 10.8 s → 4.44 s (2.4× faster)</title></path>
-  <text class="t1 val" x="365.3" y="470" font-size="13" font-weight="700">2.4×</text>
+  <text class="t1" x="218" y="470" font-size="13" text-anchor="end">CCCCR (641)</text>
+  <path class="bar" d="M230,455 H351.3 a4,4 0 0 1 4,4 V473 a4,4 0 0 1 -4,4 H230 Z"><title>CCCCR (641): 11.1 s → 4.61 s (2.4× faster)</title></path>
+  <text class="t1 val" x="363.3" y="470" font-size="13" font-weight="700">2.4×</text>
   <text class="t1" x="218" y="498" font-size="13" text-anchor="end">GROUPR (483)</text>
   <path class="bar" d="M230,483 H340.5 a4,4 0 0 1 4,4 V501 a4,4 0 0 1 -4,4 H230 Z"><title>GROUPR (483): 125 s → 57 s (2.2× faster)</title></path>
   <text class="t1 val" x="352.5" y="498" font-size="13" font-weight="700">2.2×</text>

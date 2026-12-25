@@ -21,7 +21,7 @@ mod brkoxs;
 mod dlayxs;
 mod isotxs;
 
-use crate::container::{a8, text, Mem, A8, MULT, SLACK};
+use crate::container::{a8, Mem, A8, MULT, SLACK};
 use crate::endf::Ctx;
 use crate::farr::RV;
 use crate::ffmt;
@@ -193,9 +193,18 @@ impl Default for Ccccr {
     }
 }
 
-/// The first 6 characters of `h`, for the listing.
+/// The first 6 characters of `h`, for [`Io::so_latin1`](crate::fio::Io): one
+/// `char` for each byte (NJOY2016 can print data that are not text).
 fn a6(h: &A8) -> String {
-    text(&h[..6])
+    h[..6].iter().map(|&b| char::from(b)).collect()
+}
+
+/// The 6 bytes of `w` with two blanks after them. (A cut in a character that
+/// is not ASCII must not change the bytes.)
+fn a8b(w: &[u8]) -> A8 {
+    let mut h = [b' '; 8];
+    h[..6].copy_from_slice(w);
+    h
 }
 
 /// The unit of an unformatted output file. NJOY2016 opens the file for text
@@ -265,14 +274,14 @@ impl Ccccr {
         self.ivers = geti(&v[1], 0);
         let word = getc(&v[2], 12, &" ".repeat(12));
         for (h, w) in self.huse.iter_mut().zip(word.as_bytes().chunks_exact(6)) {
-            *h = a8(&text(w));
+            *h = a8b(w);
         }
 
         //--read other user input
         let v = c.io.input.read(&[Kind::Char(72)]);
         let words = getc(&v[0], 72, &" ".repeat(72));
         for (h, w) in self.hsetid.iter_mut().zip(words.as_bytes().chunks_exact(6)) {
-            *h = a8(&text(w));
+            *h = a8b(w);
         }
         let v = c.io.input.read(&[Kind::Int; 5]);
         self.ngps = geti(&v[0], self.ngps);

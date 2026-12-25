@@ -323,6 +323,19 @@ def main():
     both("s_delayy", syn([CAP, FIS, nud], [(18, .8, {})], tail=dly8), units="0 0 33")
     # a delayed neutron section that is not the first one of file 5
     both("s_delayl", syn([CAP, FIS, nud], [(18, .8, {})], tail=lambda g, t: (chi5(g, t), dl(g, t))), units="31 0 33")
+    # file 5 without delayed neutrons as the last file, before a material that
+    # has them, and before MT456
+    n5 = syn([CAP, FIS, nud], tail=chi5, elastic=False)
+    d2 = syn([CAP, FIS, nud], tail=dl, mat=1111, elastic=False)
+    XY = [X[0], iso(1111, "two")]
+    both("s_dly18", n5, units="0 0 33")
+    both("s_dly18n", join(n5, d2), isos=XY, units="0 0 33")
+    both("s_dly18f", join(syn([CAP, FIS, nud], [IN], tail=chi5), d2), isos=XY, units="0 0 33")
+    both("s_dlynof5", join(syn([CAP, FIS, nud], elastic=False), d2), isos=XY, units="0 0 33")
+    both("s_dlyboth", join(syn([CAP, FIS, nud], tail=lambda g, t: (chi5(g, t), dl(g, t))), d2), isos=XY, units="0 0 33")
+    both("s_dly456", syn([CAP, FIS, nud], tail=lambda g, t: (chi5(g, t), mt456(g, t))), units="0 0 33")
+    # text that is not ASCII, also cut between the two bytes of a character
+    both("s_utf8", dly, isos=[iso(9228, "\u00fcran")], uid="1 1 'abcde\u00e9 \u00e9'", title="spectre d\u00e9 r\u00e9f\u00e9rence \u00e9\u00e9\u00e9\u00e9\u00e9", units="31 32 33")
     # shielding: temperatures, sigma zeros, matrices at the later temperatures
     T2f, L2 = (300.0, 600.0), ([CAP], [])
     ZF = "1.e10 1000. 100."
@@ -408,6 +421,19 @@ def main():
         kw = dict(ichix=k, spec="8*1", ifopt=1 + k % 2, lord=1)
         case("bug_chisp%d_b" % k, "moder\n 24 -25/\n", ccccr("-25 31 0 0", X, 8, **kw), text=[(24, fsp.text())])
         both("bug_chispd%d" % k, dsp, units="31 0 0", **kw)
+    # a second run without input spectrum numbers: NJOY2016 takes words that
+    # the first run left (text gives a number that is too large for an integer)
+    for ngn in (2, 3, 8):
+        vf = syn([CAP, FIS, lambda g, t: g.section(3, 455, 1, 1, [(ig, 1, 3, lambda k, iz, il, ig=ig: (1.0 / ig, .016, 1.1)[k])
+                                                                  for ig in range(1, ngn + 1)], temp=t)], [(18, .8, {})], ngn=ngn)
+        # (with 8 groups and a user name, the number makes NJOY2016 crash)
+        for name, u, kw in (("brk", "0 52 0", dict(uid="0")), ("brku", "0 52 0", {}), ("iso", "51 0 0", {}), ("dly", "0 0 53", {})):
+            if (ngn, name) == (8, "brku"):
+                continue
+            for k in (0, -2, -3):
+                for sfx, t, mod in (("a", "24 ", ""), ("b", "-25 ", "moder\n 24 -25/\n")):
+                    case("bug_two_%s%d_%d_%s" % (name, ngn, -k, sfx), mod,
+                         ccccr(t + u, X, ngn, sh=S1, **kw) + ccccr(t + "31 0 0", X, ngn, ichix=k, lord=1), text=[(24, vf.text())])
     both("bug_noth", three, isos=I3 + [N1, N2], units="31 0 0")
     both("bug_nsblk3", syn([CAP], [IN]), nsblk=3)
     both("bug_nsblk3o", syn([CAP], [IN]), nsblk=3, ifopt=2)

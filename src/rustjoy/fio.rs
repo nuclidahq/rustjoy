@@ -238,6 +238,16 @@ impl Io {
         self.out.push(b'\n');
     }
 
+    /// As [`Io::so`], but each `char` of `s` (up to U+00FF) is one byte.
+    pub fn so_latin1(&mut self, s: &str) {
+        if self.quiet {
+            self.touched = true;
+            return;
+        }
+        self.out.extend(s.chars().map(|c| c as u32 as u8));
+        self.out.push(b'\n');
+    }
+
     /// Write to the terminal (nsyse).
     pub fn se(&mut self, s: &str) {
         if self.quiet {

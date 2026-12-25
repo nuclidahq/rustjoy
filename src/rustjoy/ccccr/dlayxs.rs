@@ -77,11 +77,21 @@ impl Ccccr {
         self.nisod = 0;
         c.repoz(nin);
         c.tpidio(nin, 0, 0, &mut self.e.all(), &mut nb, &mut nw);
-        while c.mfh < 5 || (c.mfh == 5 && c.mth < 455) {
+        while c.mfh < 5 {
             c.contio(nin, 0, 0, &mut self.e.all(), &mut nb, &mut nw);
         }
-        if c.mfh != 5 && c.mth != 455 || c.mfh == 5 && c.mth > 455 {
+        if c.mth > 455 {
             return;
+        }
+        if c.mth < 455 {
+            // only in file 5 of the first material that has one, and with
+            // any section after MT455 too, as in NJOY2016
+            while c.mfh == 5 && c.mth < 455 {
+                c.contio(nin, 0, 0, &mut self.e.all(), &mut nb, &mut nw);
+            }
+            if c.mfh != 5 {
+                return;
+            }
         }
         let ndg = nint(self.e[3]);
         if ndg == 0 {
@@ -248,7 +258,7 @@ impl Ccccr {
         c.repoz(n4);
         let m = &mut self.mem;
         m.read(c, n4, 1, nwds);
-        c.io.so(&format!(
+        c.io.so_latin1(&format!(
             "1delayed neutron precursor data {}\n user identification {}{}\n file version number{}",
             a6(&m.ta(1)),
             a6(&m.ta(2)),
@@ -283,7 +293,7 @@ impl Ccccr {
         m.read(c, n4, 1, nwds);
         c.io.so("\n   isotope     name");
         for i in 1..=nisod {
-            c.io.so(&format!("     {}       {}", ffmt::i(i, 3), a6(&m.ta(i))));
+            c.io.so_latin1(&format!("     {}       {}", ffmt::i(i, 3), a6(&m.ta(i))));
         }
         let mut next = MULT * nisod;
         c.io.so("\n delayed neutron precursor decay constant for family n\n      family         n");

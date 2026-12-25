@@ -935,7 +935,7 @@ impl Ccccr {
         let nwds = 1 + 3 * MULT;
         self.mem.read(c, n4, 1, nwds);
         let m = &mut self.mem;
-        c.io.so(&format!(
+        c.io.so_latin1(&format!(
             "\n ***file {} -- version{} -- unit{}***\n **user identification**{}   {}",
             a6(&m.ta(1)),
             ffmt::i(m.ia(nwds), 3),
@@ -982,9 +982,9 @@ impl Ccccr {
         check(c, nwds);
         m.read(c, n4, 1, nwds);
         let id: String = (1..=12).map(|i| a6(&m.ta(i))).collect();
-        c.io.so(&format!("\n {id}\n\n    isotope    name"));
+        c.io.so_latin1(&format!("\n {id}\n\n    isotope    name"));
         for i in 1..=niso {
-            c.io.so(&format!("      {}      {}", ffmt::i(i, 3), a6(&m.ta(12 + i))));
+            c.io.so_latin1(&format!("      {}      {}", ffmt::i(i, 3), a6(&m.ta(12 + i))));
         }
         let mut next = (12 + niso) * MULT + 1;
         c.io.so(
@@ -1016,7 +1016,7 @@ impl Ccccr {
             let l1 = 3 * MULT;
             let l2 = l1 + 6;
             let e12 = |j: i32| ffmt::e1p(f64::from(m.a(l1 + j)), 12, 5);
-            c.io.so(&format!(
+            c.io.so_latin1(&format!(
                 "\n isotope{}\
                  \n\
                  \n isotope control parameters\
