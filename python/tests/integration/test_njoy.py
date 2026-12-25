@@ -16,6 +16,8 @@
   tapes (Linux x86-64 only), and the argument checks of matxsr.
 * The pu241-wimsr example as function calls gives the NJOY2016 reference
   tapes (Linux x86-64 only), and the argument checks of wimsr.
+* The pu241-ccccr example as function calls gives the NJOY2016 reference
+  tapes (Linux x86-64 only), and the argument checks of ccccr.
 * The h2-covr example as function calls gives the NJOY2016 reference
   tapes (Linux x86-64 only); covr with more options, and its argument
   checks.
@@ -395,6 +397,43 @@ def test_wimsr():
             rustjoy.wimsr(t26, **dict(args, rdfid=1.0, **bad))
     with pytest.raises(rustjoy.NjoyError):
         rustjoy.wimsr(t26, **dict(args, rdfid=1.0, mat=9999))
+
+
+def test_ccccr():
+    temps, sigz = [300, 900], [1e10, 1000, 100]
+    t21 = rustjoy.to_binary(example("pu241-ccccr"))
+    t22 = rustjoy.reconr(t21, mat=9443, err=0.02, label="pendf for pu-241 ccccr example")
+    t23 = rustjoy.broadr(t21, t22, mat=9443, temperatures=temps, errthn=0.02)
+    t24 = rustjoy.unresr(t21, t23, mat=9443, temperatures=temps, sigma_zeros=sigz)
+    mts = [(3, None), (3, 251), (3, 252), (3, 259), (3, 452), (3, 455), (5, 455), (6, None)]
+    t25 = rustjoy.groupr(t21, t24, mat=9443, ign=3, igg=0, iwt=5, lord=1, iprint=0, temperatures=temps, sigma_zeros=sigz,
+                         title="pu-241 30 groups for ccccr", reactions=[(mf, mt, "") for mf, mt in mts])
+    args = dict(ngroup=30, maxord=1, isotopes=[("pu241", "pu241", "endfb6", "9443", 9443, 11.5)])
+    data = [(0, 239.053, 3.24e-11, 1.01e-12, 300, 1e10, 0)]
+    x, b, d = rustjoy.ccccr(t25, isotxs=data, brkoxs=(temps, sigz[1:]), dlayxs=True, version=1, user="rustjoy",
+                            title="pu-241 from endf/b-vi", print=True, **args)
+    assert x.mode == b.mode == d.mode == "binary"
+    assert "isotxs" in x.listing
+    y = rustjoy.ccccr(t25, isotxs=data, title="chi from an input flux", ifopt=2,
+                      chi=("input", [1.0] * 10 + [0.5] * 20), **args)[0]
+    if LINUX_X86_64:
+        check_reference("pu241-ccccr", {"tape21": t21, "tape22": t22, "tape23": t23, "tape24": t24, "tape25": t25,
+                                        "tape26": x, "tape27": b, "tape28": d, "tape29": y})
+    # one file, with the defaults written out
+    only = rustjoy.ccccr(t25, isotxs=data, version=1, user="rustjoy", title="pu-241 from endf/b-vi", chi="flux",
+                         nsblok=1, maxup=0, maxdn=30, ifopt=1, **args)
+    assert only == (x, None, None)
+    first = rustjoy.ccccr(t25, brkoxs=(2, 2), **args)
+    assert first[0] is None and first[1] != b
+    assert rustjoy.ccccr(t25, isotxs=data, chi=("input", [1.0] * 30), **args)[0] != x
+    for bad in (dict(), dict(isotxs=[]), dict(isotxs=data, chi="vector"), dict(isotxs=data, chi=("x", [1.0])),
+                dict(isotxs=data, chi=("input", [1.0])), dict(isotxs=data, chi=("matrix", [1] * 30)),
+                dict(brkoxs=(0, 1)), dict(dlayxs=True, isotopes=[])):
+        with pytest.raises(ValueError):
+            rustjoy.ccccr(t25, **dict(args, **bad))
+    # NJOY2016 crashes for a spectrum matrix from a constant spectrum
+    with pytest.raises(rustjoy.NjoyError):
+        rustjoy.ccccr(t25, isotxs=data, chi=("matrix", [1] * 15 + [2] * 15), **args)
 
 
 def fe_groups():

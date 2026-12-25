@@ -41,7 +41,7 @@ def measure(njoy, rust, case, threads):
         for f in ("pre.input", "run.input"):
             with open(os.path.join(case, f), "rb") as a, open(os.path.join(pre, f), "wb") as b:
                 b.write(a.read())
-        # a deck with a module that rustjoy does not have (WIMSR, CCCCR) needs NJOY
+        # a deck that rustjoy cannot run needs NJOY
         if run(rust, pre, "pre.input", threads)[0] != 0 and run(njoy, pre, "pre.input", 1)[0] != 0:
             return None
         if os.path.exists(os.path.join(pre, "output")):

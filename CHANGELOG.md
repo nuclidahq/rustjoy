@@ -15,6 +15,11 @@ The output of all the modules is the same as before, but for the two cases under
   (`rustjoy::api::wimsr`) and in Python (`rustjoy.njoy.wimsr`), with the
   example `pu241-wimsr`. 511 cases are byte for byte the same as NJOY2016, also
   where NJOY2016 gives wrong data.
+* CCCCR: the CCCC-IV standard interface files ISOTXS, BRKOXS and DLAYXS. In
+  decks, in Rust (`rustjoy::api::ccccr`) and in Python
+  (`rustjoy.njoy.ccccr`), with the example `pu241-ccccr`. 690 cases are byte for
+  byte the same as NJOY2016, also where NJOY2016 gives wrong data. rustjoy now
+  has all the 23 modules of NJOY2016.
 * GROUPR: the Madland-Nix fission spectrum (MF5 LF=12). Before, the module
   stopped with a message. The result is byte for byte the same as NJOY2016.
 * `CancelToken` (`run(..., cancel=token)`; Rust: `rustjoy::cancel`, and

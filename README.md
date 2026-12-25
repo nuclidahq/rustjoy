@@ -31,11 +31,11 @@ It is a **drop-in replacement for NJOY**: give it your existing NJOY input
 deck and tapes, and it writes the same tapes and the same listing, byte for
 byte.
 
-**22 modules are ported**, each in full:
+**All 23 modules are ported**, each in full:
 
 `MODER` · `RECONR` · `BROADR` · `HEATR` · `THERMR` · `UNRESR` · `GASPR` ·
-`PURR` · `LEAPR` · `MIXR` · `RESXSR` · `MATXSR` · `WIMSR` · `DTFR` · `GAMINR` ·
-`GROUPR` · `POWR` · `ERRORR` · `COVR` · `PLOTR` · `VIEWR` · `ACER`
+`PURR` · `LEAPR` · `MIXR` · `RESXSR` · `MATXSR` · `WIMSR` · `CCCCR` · `DTFR` ·
+`GAMINR` · `GROUPR` · `POWR` · `ERRORR` · `COVR` · `PLOTR` · `VIEWR` · `ACER`
 
 ### Why rewrite NJOY in Rust?
 
@@ -44,7 +44,7 @@ it is a large Fortran program that is hard to build, embed and speed up.
 rustjoy keeps the results and changes the rest:
 
 * ⚡ **Faster.** On one thread, 2.7× faster than an optimised NJOY2016 build
-  in total over [4,249 cases](#speed). One of them takes the same time, and all
+  in total over [4,810 cases](#speed). One of them takes the same time, and all
   the others are faster. More threads make it faster still, and never change a
   single output byte.
 * 📦 **Easy to install.** `pip install rustjoy` gives ready-made wheels for
@@ -172,10 +172,9 @@ rustjoy < input
 
 `NJOY_THREADS=n` sets the number of threads (default: the number of CPUs;
 `1` turns them off). The output is the same for any value. A deck can use
-any of the 22 ported modules; for a module that is not ported, run it with
-NJOY2016 on the same tapes.
+all the 23 modules of NJOY2016.
 
-[`examples/`](examples) has 18 ready-to-run input decks with their ENDF files.
+[`examples/`](examples) has 19 ready-to-run input decks with their ENDF files.
 
 ### Rust library
 
@@ -240,6 +239,7 @@ options, data formats and error exits that the test suite does not use.
 | RESXSR | –   | 18  | ✅ 18 / 18   | 99.5% |
 | MATXSR | 3   | 341 | ✅ 344 / 344 | 92.8% |
 | WIMSR  | 2   | 509 | ✅ 511 / 511 | 99.3% |
+| CCCCR  | 2   | 688 | ✅ 690 / 690 | 97.3% |
 | DTFR   | 1   | 32  | ✅ 33 / 33   | 98.9% |
 | GAMINR | 3   | 33  | ✅ 36 / 36   | 99.0% |
 | GROUPR | 48  | 436 | ✅ 484 / 484 | 96.0% |
@@ -249,7 +249,7 @@ options, data formats and error exits that the test suite does not use.
 | PLOTR  | 2   | 44  | ✅ 46 / 46   | 92.4% |
 | VIEWR  | 113 | 83  | ✅ 196 / 196 | 99.4% |
 | ACER   | 182 | 384 | ✅ 566 / 566 | 87.4% |
-| **Total** | **1,064** | **3,377** | **✅ 4,441 / 4,441** | |
+| **Total** | **1,066** | **4,065** | **✅ 5,131 / 5,131** | |
 
 "–": no NJOY2016 test calls this module. Not in the totals: 6 RECONR cases
 with made-up Adler-Adler and hybrid data, where NJOY2016 reads an unset
@@ -287,22 +287,22 @@ The benchmark is rustjoy on **one thread** against NJOY2016 built with `-O3`:
 | RECONR Pu-239 (test 27) | 10.5 s | **3.6 s** | **3.0×** | 1.5 s |
 | LEAPR, test 80 | 209 s | **107 s** | **1.9×** | 48.0 s |
 | BROADR U-235, ENDF/B-VIII.0 (test 65) | 18.7 s | **12.4 s** | **1.5×** | 6.5 s |
-| **All 22 modules, 4,249 cases** | 4,024 s | **1,492 s** | **2.7×** | 970 s |
+| **All 23 modules, 4,810 cases** | 4,035 s | **1,497 s** | **2.7×** | 974 s |
 
 Wall-clock time on one Linux machine (the best run of each program). NJOY2016
 is the Release build (`cmake -DCMAKE_BUILD_TYPE=Release`, gfortran 13 `-O3`).
 The cases are those of the byte-for-byte comparison, the small ones too, but
-without the 205 cases where NJOY2016 stops with a Fortran run-time error: it
+without the 334 cases where NJOY2016 stops with a Fortran run-time error: it
 then uses most of its time to print the traceback. With 4 threads on 4 virtual
 CPUs, the total is 4.1× faster than NJOY2016.
 
 On one thread:
 
-* 434 cases of 1 s or more: all are faster. The smallest gain is 1.04×, and
+* 435 cases of 1 s or more: all are faster. The smallest gain is 1.04×, and
   half of them are more than 3.4× faster.
-* 2,853 cases of 10 ms or more: all are faster but one. RECONR for Sr-88 of
+* 2,957 cases of 10 ms or more: all are faster but one. RECONR for Sr-88 of
   ENDF/B-VIII.1 (0.5 s) takes the same time, within 2%.
-* 1,396 shorter cases, of which many only start and stop with an error message
+* 1,853 shorter cases, of which many only start and stop with an error message
   (about 2 ms): faster, by a few per cent for the shortest.
 
 NJOY2016's own CMake default build has no optimisation (`-O0`). That build
@@ -497,6 +497,11 @@ runs thousands of cases made from the NJOY2016 test suite.
    script, then WIMSR). 30 of them are for input with which NJOY2016 can
    give wrong data, 50 are at or past the limits of its arrays, and 279 have
    a damaged tape.
+   **CCCCR corpus**: the CCCCR call of test 02, with a binary and a text tape
+   (2 cases), and `tools/make_variants_ccccr.py` adds 688 variants (GENDF tapes
+   from GROUPR by the Fortran, or written by the script, then CCCCR; one is
+   the CCCCR call of test 76). 66 of them are for input with which NJOY2016
+   can give wrong data or stop, and 300 have a damaged tape.
    **DTFR corpus**: the same for the one DTFR call (test 03), and
    `tools/make_variants_dtfr.py` adds 32 variants (the module chain of a
    test up to its GROUPR run, or RECONR, BROADR, GROUPR or GAMINR, by the
@@ -724,6 +729,30 @@ purpose:
 * WIMSR can write outside its arrays for other input that is not correct; the
   port then stops with a panic. With damaged GENDF tapes, NJOY2016 can use
   memory that it did not set; the port uses zeros there.
+* CCCCR crashes in NJOY2016 (segmentation fault) for some fission spectra,
+  because it uses a spectrum number (`ispec`) before it sets it. This occurs
+  with `ichix=0`, with more than one spectrum (`ichix` of 2 or more) or with
+  `ichix` of less than -1, if the GENDF tape has a constant fission spectrum
+  (GROUPR normally writes one). The port stops with the message `NJOY2016
+  crashes here`. If the number that is there by chance does not make NJOY2016
+  crash, the port uses the same number.
+* CCCCR reads only the first material of a binary GENDF tape correctly for
+  ISOTXS. With two or more isotopes, NJOY2016 stops at the second one. A text
+  tape works. The port does the same.
+* CCCCR writes wrong data to ISOTXS if an isotope of the input is not on the
+  tape. BRKOXS then stops at the end of the tape. If `nsblok` is more than 1,
+  NJOY2016 usually stops when it reads its scratch file.
+* CCCCR writes the BRKOXS file data record with `2*nisosh` words too many. The
+  version number in DLAYXS is wrong if the file does not start at the first
+  word of the memory (when it comes after another file).
+* CCCCR cannot always print its own files (`lprint=1`). It stops for ISOTXS
+  with a Legendre order of 9 or more, and for BRKOXS with more than 8 sigma
+  zeros or temperatures, with a record for each reaction, or if an isotope
+  has no shielded factors.
+* CCCCR does not check the number of temperatures and sigma zeros (space for
+  20) and of isotopes (200). `nsblok=0` is a division by zero. The port stops
+  with a panic where NJOY2016 crashes. With damaged GENDF tapes, NJOY2016 can
+  use memory that it did not set; the port uses zeros there.
 * DTFR with `nplot=0` writes its plot commands to unit 0, which is the
   listing (`nsyso` is `ERROR_UNIT`, connected to `output`). The port
   writes them to the listing too.

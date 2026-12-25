@@ -27,6 +27,7 @@ virtual CPUs (Intel Xeon, 2.8 GHz):
 | RESXSR | 16 | 30.8 | 8.22 | **3.8x** | 8.12 | 3.8x |
 | MATXSR | 302 | 25.9 | 6.27 | **4.1x** | 6.16 | 4.2x |
 | WIMSR | 411 | 4.44 | 2.35 | **1.9x** | 2.33 | 1.9x |
+| CCCCR | 561 | 10.8 | 4.44 | **2.4x** | 4.43 | 2.4x |
 | DTFR | 33 | 2.59 | 1.04 | **2.5x** | 1.03 | 2.5x |
 | GAMINR | 35 | 17.6 | 9.83 | **1.8x** | 9.62 | 1.8x |
 | GROUPR | 483 | 125 | 57.0 | **2.2x** | 56.6 | 2.2x |
@@ -36,7 +37,7 @@ virtual CPUs (Intel Xeon, 2.8 GHz):
 | PLOTR | 46 | 6.71 | 2.18 | **3.1x** | 2.10 | 3.2x |
 | VIEWR | 195 | 19.5 | 9.44 | **2.1x** | 9.54 | 2.0x |
 | ACER | 519 | 472 | 96.2 | **4.9x** | 95.0 | 5.0x |
-| **All** | 4,249 | 4,024 | 1,492 | **2.7x** | 970 | 4.1x |
+| **All** | 4,810 | 4,035 | 1,497 | **2.7x** | 974 | 4.1x |
 
 All the times are from one version of rustjoy and one machine. The older table
 was from another processor, on which both programs were about 1.7x faster, so
@@ -48,12 +49,12 @@ each block, and rustjoy keeps the band positions.
 
 These cases are not in the table:
 
-* 205 cases where the `-O3` build of NJOY2016 crashes (203 Fortran run-time
-  errors and 2 segmentation faults; 100 of them are WIMSR cases, 47 ACER, 42
-  MATXSR). NJOY2016 then uses about 0.12 s to print the traceback, and rustjoy
+* 334 cases where the `-O3` build of NJOY2016 crashes (318 Fortran run-time
+  errors and 16 segmentation faults; 129 of them are CCCCR cases, 100 WIMSR,
+  47 ACER, 42 MATXSR). NJOY2016 then uses about 0.12 s to print the traceback, and rustjoy
   does not print one. Earlier versions of this table had these cases, which
   made the speed-ups of the modules with short cases much too large: WIMSR was
-  7.6x, POWR 6.1x and MATXSR 5.2x. In 11 of the 205 cases, only the `-O3`
+  7.6x, POWR 6.1x and MATXSR 5.2x. In 25 of the 334 cases, only the `-O3`
   build crashes.
 * MODER `10_2_a`, whose input NJOY2016 cannot make.
 
@@ -66,10 +67,13 @@ GROUPR `f6_fis` by 3%, and the runs that only start and stop by 5% to 12%.
 PURR `19_1`, the smallest gain of the cases of 1 s or more (1.04x), was 1.35x
 faster in the second measurement.
 
+The CCCCR cases came last, on the same type of machine: all are faster, by 8%
+for the shortest and by 1.9x or more for those of 10 ms or more.
+
 Each run had a new, empty directory. If a run writes over an `output` file that
 exists, rustjoy needs about 0.5 ms more on the ext4 file system.
 
-The last 1,206 cases came later. The first run of them showed that 23 cases of
+1,206 of the cases came later. The first run of them showed that 23 cases of
 ERRORR (unresolved resonance covariances, MF=34) and the Madland-Nix cases of
 GROUPR were up to 2x slower than NJOY2016 `-O3`. The gamma functions now
 calculate their constants once, the three fluctuation integrals share their
