@@ -114,6 +114,35 @@ differ. The results of NJOY2016 do not depend on memory that it did not set:
 they are the same with `MALLOC_PERTURB_=165`. See [Known limits](../README.md#known-limits) for the other
 NJOY2016 behaviour that is copied.
 
+## Results: WIMSR
+
+| Check | Cases | Identical |
+| --- | --- | --- |
+| The WIMSR run of the NJOY2016 test suite (test 11, Pu-238), with a binary and a text tape | 2 | **2** |
+| Variants on the tape of test 11: WIMS-D and WIMS-E, each print option, P1 matrices, resonance tables for 0 to 3 temperatures, the reference sigma zero, fission spectrum, burnup data for 1 to 6 isotopes, fission products, a current spectrum from the input, card 2a with other group limits, thermal data as MTI or MTC, three WIMSR runs in one deck | 42 | **42** |
+| U-235 with nubar, delayed neutrons and fission spectra from the matrix or from File 5; H in ZrH with inelastic and elastic thermal data; 172 groups | 19 | **19** |
+| Real materials from Be-9 to Am-242m at two temperatures and three sigma zeros | 14 | **14** |
+| GENDF tapes that `tools/make_variants_wimsr.py` writes, binary and text: each absorption, (n,2n) and fission reaction, constant spectra, delayed data, upscatter, 1 to 3 temperatures, 1 to 10 sigma zeros, bounds without an exponent, 17 title words | 57 | **57** |
+| Input with which NJOY2016 can give wrong data (see [Known limits](../README.md#known-limits)) | 30 | **30** |
+| Input at and past the limits: MT2 as the thermal reaction, 10 to 12 temperatures on the tape, 98 to 100 isotopes, a reference group of 0 or more than the number of groups, no fast or no resonance groups | 50 | **50** |
+| GENDF tapes with one damaged line (cut, removed, exchanged, or with a wrong number); always the same ones | 279 | **279** |
+| Error exits (missing tape, material or card, wrong group structure, no P1 or thermal data, storage limits) | 18 | **18** |
+
+Fortran line coverage of the 511 cases: `wimsr.f90` 1,253 of 1,262
+executable lines run (**99.3%**). Of the 9 lines not run, two are `go to`
+lines that cannot be reached, two are the storage limits of `resint` and
+`p1scat` (`xsecs` stops first), and five are the branch of `p1scat` for a
+temperature without an elastic matrix, where NJOY2016 uses arrays that it did
+not set.
+
+The tests find small changes. With the group number of `p1scat` set to 0 at
+the start in NJOY2016, 8 variants differ; with a real number for the
+normalisation of the printed current spectrum, 47 differ. NJOY2016 does not
+depend on heap memory that it did not set in 507 of the 509 variants: they
+are the same with `MALLOC_PERTURB_=165`. The other two are for more than 300
+groups. 21 damaged tapes are not in the set, because the results of NJOY2016
+itself change there.
+
 ## Results: DTFR
 
 | Check | Cases | Identical |
@@ -439,6 +468,7 @@ versions), which is why synthetic data was needed to test them at all.
 | `mixr.f90` (533 lines) | `src/rustjoy/mixr.rs` | all routines |
 | `resxsr.f90` (505 lines) | `src/rustjoy/resxsr.rs` | all routines |
 | `matxsr.f90` (2,512 lines) | `src/rustjoy/matxsr.rs` | all routines; the parts that cannot be reached (see [Results: MATXSR](#results-matxsr)) are left out |
+| `wimsr.f90` (2,150 lines) | `src/rustjoy/wimsr.rs` | all routines |
 | `dtfr.f90` (1,510 lines) | `src/rustjoy/dtfr.rs` | all routines |
 | `gaminr.f90` (1,517 lines) | `src/rustjoy/gaminr.rs` | all routines |
 | `groupr.f90` (12,690 lines) | `src/rustjoy/groupr/` (`mod.rs`, `weight.rs`, `core.rs`, `mf6.rs`, `dist.rs`, `conver.rs`) and `src/rustjoy/groupr_tables.rs` (group structures and weight functions, made from the Fortran by a script) | all routines; the Madland-Nix spectrum (MF5 LF=12 in `anased`, which needs `e1` and `gami`) stops with a message |
@@ -450,7 +480,7 @@ versions), which is why synthetic data was needed to test them at all.
 | `powr.f90` (4,902 lines) | `src/rustjoy/powr/` (`mod.rs`: main routine and the fast library; `therm.rs`; `cpm.rs` and `cpm4.rs`: the CPM library) | all routines |
 | `mathm.f90` | `src/rustjoy/mathm.rs` | `erfc` with `csevl` and `initds` (SLATEC), `legndr` |
 | `endf.f90` (`skip6`, `intgio`) | `src/rustjoy/endf.rs` | added for HEATR and MODER |
-| `main.f90` | `src/rustjoy/main.rs`, `src/rustjoy/deck.rs` | banner and module loop (`moder`, `reconr`, `broadr`, `heatr`, `thermr`, `unresr`, `gaspr`, `purr`, `leapr`, `mixr`, `resxsr`, `matxsr`, `dtfr`, `gaminr`, `groupr`, `powr`, `errorr`, `covr`, `plotr`, `viewr`, `acer`) |
+| `main.f90` | `src/rustjoy/main.rs`, `src/rustjoy/deck.rs` | banner and module loop (`moder`, `reconr`, `broadr`, `heatr`, `thermr`, `unresr`, `gaspr`, `purr`, `leapr`, `mixr`, `resxsr`, `matxsr`, `wimsr`, `dtfr`, `gaminr`, `groupr`, `powr`, `errorr`, `covr`, `plotr`, `viewr`, `acer`) |
 | — | `src/rustjoy/prefetch.rs` | worker threads for the parallel prefetch (no Fortran equivalent) |
 | gfortran runtime | `src/rustjoy/fio.rs`, `src/common/ffmt.rs`, `src/rustjoy/fmath.rs` | sequential units, formatted I/O, `__powidf2`, libm calls |
 | — | `src/rustjoy/tape.rs` | tapes in memory (`Tape`, `TapeStore`); `main.rs` reads and writes the `tapeNN` files |

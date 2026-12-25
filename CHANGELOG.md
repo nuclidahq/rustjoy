@@ -10,6 +10,10 @@ The output of all the modules is the same as before.
   (`rustjoy::api::matxsr`) and in Python (`rustjoy.njoy.matxsr`), with the
   example `h2-matxsr`. 344 cases are byte for byte the same as NJOY2016, also where
   NJOY2016 gives wrong data (see "Known limits" in the README).
+* WIMSR: data for the WIMS-D and WIMS-E reactor codes. In decks, in Rust
+  (`rustjoy::api::wimsr`) and in Python (`rustjoy.njoy.wimsr`), with the
+  example `pu241-wimsr`. 511 cases are byte for byte the same as NJOY2016, also
+  where NJOY2016 gives wrong data.
 * `CancelToken` (`run(..., cancel=token)`; Rust: `rustjoy::cancel`, and
   `cancel` of `Runner` and `RecipeRunner`) stops a run from another thread,
   also in the middle of a module. The run raises `Cancelled`.

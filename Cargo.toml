@@ -2,7 +2,7 @@
 name = "rustjoy"
 version = "0.7.0"
 edition = "2021"
-description = "Rust ports of NJOY2016 (rustjoy: MODER, RECONR, BROADR, HEATR, THERMR, UNRESR, GASPR, PURR, LEAPR, MIXR, RESXSR, MATXSR, DTFR, GAMINR, GROUPR, POWR, ERRORR, COVR, PLOTR, VIEWR and ACER modules) and of the PREPRO 2026 codes (prustpro)"
+description = "Rust ports of NJOY2016 (rustjoy: MODER, RECONR, BROADR, HEATR, THERMR, UNRESR, GASPR, PURR, LEAPR, MIXR, RESXSR, MATXSR, WIMSR, DTFR, GAMINR, GROUPR, POWR, ERRORR, COVR, PLOTR, VIEWR and ACER modules) and of the PREPRO 2026 codes (prustpro)"
 license = "MIT AND BSD-3-Clause"
 readme = "README.md"
 repository = "https://github.com/nuclidahq/rustjoy"

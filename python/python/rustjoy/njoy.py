@@ -38,6 +38,7 @@ from ._core import (
     to_text,
     unresr,
     viewr,
+    wimsr,
 )
 from .errors import NjoyError
 
@@ -61,6 +62,7 @@ __all__ = [
     "groupr",
     "dtfr",
     "matxsr",
+    "wimsr",
     "powr",
     "errorr",
     "covr",

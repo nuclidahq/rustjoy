@@ -14,6 +14,8 @@
   checks.
 * The h2-matxsr example as function calls gives the NJOY2016 reference
   tapes (Linux x86-64 only), and the argument checks of matxsr.
+* The pu241-wimsr example as function calls gives the NJOY2016 reference
+  tapes (Linux x86-64 only), and the argument checks of wimsr.
 * The h2-covr example as function calls gives the NJOY2016 reference
   tapes (Linux x86-64 only); covr with more options, and its argument
   checks.
@@ -362,6 +364,37 @@ def test_matxsr():
         rustjoy.matxsr(t24, **dict(args, materials=[]))
     with pytest.raises(rustjoy.NjoyError):
         rustjoy.matxsr(t24, **dict(args, materials=[("x", 9999)]))
+
+
+def test_wimsr():
+    temps, sigz = [300, 900], [1e10, 1000, 100]
+    t21 = rustjoy.to_binary(example("pu241-wimsr"))
+    t22 = rustjoy.reconr(t21, mat=9443, err=0.02, label="pendf for pu-241 wimsr example")
+    t23 = rustjoy.broadr(t21, t22, mat=9443, temperatures=temps, errthn=0.02)
+    t24 = rustjoy.unresr(t21, t23, mat=9443, temperatures=temps, sigma_zeros=sigz)
+    t25 = rustjoy.thermr(None, t24, mat=9443, temperatures=temps, nbin=8, iinc=1, mtref=221, tol=0.05, emax=4.2)
+    t26 = rustjoy.groupr(t21, t25, mat=9443, ign=9, igg=0, iwt=5, lord=1, iprint=0, temperatures=temps, sigma_zeros=sigz,
+                         title="pu-241 69 groups for wims",
+                         reactions=[(3, None, ""), (3, 221, ""), (3, 452, ""), (6, None, ""), (6, 221, "")])
+    one = [1.0] * 13
+    args = dict(mat=9443, sigp=11.5, mti=221, glam=one)
+    t27 = rustjoy.wimsr(t26, rdfid=9443.1, ires=2, isof=1, iprint=1,
+                        burnup=(3.24e-11, [(9444, 1.0), (9543, 1.53e-9), (4149, 0.05)]), **args)
+    t28 = rustjoy.wimsr(t26, rdfid=9443.2, iverw=5, ntemp=1, ip1opt=0, **args)
+    assert t27.mode == t28.mode == "text"
+    if LINUX_X86_64:
+        check_reference("pu241-wimsr", {"tape21": t21, "tape22": t22, "tape23": t23, "tape24": t24, "tape25": t25,
+                                        "tape26": t26, "tape27": t27, "tape28": t28})
+    # the default groups written out, and no burnup data
+    assert rustjoy.wimsr(t26, rdfid=9443.2, iverw=5, ntemp=1, ip1opt=0, groups=(69, 14, 13), **args) == t28
+    assert rustjoy.wimsr(t26, rdfid=9443.2, iverw=5, ntemp=1, ip1opt=0, groups=(69, 14, 13, 14), **args) == t28
+    assert rustjoy.wimsr(t26, rdfid=9443.2, iverw=5, ntemp=1, ip1opt=0, burnup="suppress", **args) != t28
+    for bad in (dict(glam=one[1:]), dict(groups=(69, 14)), dict(groups=(69, 14, 12)), dict(burnup="none"),
+                dict(burnup=(0.0, [(1, 1.0)])), dict(p1flx=[1.0] * 70)):
+        with pytest.raises(ValueError):
+            rustjoy.wimsr(t26, **dict(args, rdfid=1.0, **bad))
+    with pytest.raises(rustjoy.NjoyError):
+        rustjoy.wimsr(t26, **dict(args, rdfid=1.0, mat=9999))
 
 
 def fe_groups():
