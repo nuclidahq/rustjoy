@@ -238,6 +238,16 @@ impl Io {
         self.out.push(b'\n');
     }
 
+    /// As [`Io::so`], but each `char` of `s` (up to U+00FF) is one byte.
+    pub fn so_latin1(&mut self, s: &str) {
+        if self.quiet {
+            self.touched = true;
+            return;
+        }
+        self.out.extend(s.chars().map(|c| c as u32 as u8));
+        self.out.push(b'\n');
+    }
+
     /// Write to the terminal (nsyse).
     pub fn se(&mut self, s: &str) {
         if self.quiet {
@@ -469,7 +479,12 @@ impl Io {
 pub enum Kind {
     Int,
     Real,
+    /// `real(4)`: the text is rounded one time only, to 4 bytes.
+    Real4,
     Char(usize),
+    /// As `Char`, but the value keeps the bytes of the input as they are,
+    /// also if they are not UTF-8.
+    Bytes(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -477,6 +492,7 @@ pub enum Val {
     Int(i32),
     Real(f64),
     Char(String),
+    Bytes(Vec<u8>),
 }
 
 impl Val {
@@ -528,6 +544,31 @@ pub fn getc(v: &Option<Val>, n: usize, d: &str) -> String {
         Some(Val::Char(s)) => format!("{:<n$}", s.chars().take(n).collect::<String>()),
         _ => d.to_string(),
     }
+}
+
+/// The value of a list-directed character item that was read with
+/// [`Kind::Bytes`]; blanks when the input gives none.
+pub fn getb<const N: usize>(v: &Option<Val>) -> [u8; N] {
+    let mut b = [b' '; N];
+    if let Some(Val::Bytes(s)) = v {
+        for (d, s) in b.iter_mut().zip(s) {
+            *d = *s;
+        }
+    }
+    b
+}
+
+/// The `real(4)` nearest to the number in `s`, which is `v` as an 8-byte
+/// real.
+fn real4(s: &str, v: f64) -> f32 {
+    let mut t = s.to_ascii_lowercase().replace(['d', 'q'], "e");
+    // 1.5+3 is 1.5e+3
+    if !t.contains('e') {
+        if let Some(i) = t[1.min(t.len())..].find(['+', '-']) {
+            t.insert(i + 1, 'e');
+        }
+    }
+    t.parse().unwrap_or(v as f32)
 }
 
 /// gfortran list-directed (`read(nsysi,*)`) input.
@@ -685,11 +726,12 @@ impl ListInput {
                     )),
                 }
             }
-            Kind::Real => {
+            Kind::Real | Kind::Real4 => {
                 if quoted {
                     fatal_runtime("Fortran runtime error: Bad real number in item of list input");
                 }
                 match ffmt::read_f(t, 0) {
+                    Ok(v) if k == Kind::Real4 => Val::Real(f64::from(real4(&s, v))),
                     Ok(v) => Val::Real(v),
                     Err(_) => fatal_runtime(&format!(
                         "Fortran runtime error: Bad real number in item of list input: '{}'",
@@ -697,13 +739,14 @@ impl ListInput {
                     )),
                 }
             }
-            Kind::Char(n) => {
+            Kind::Char(n) | Kind::Bytes(n) => {
                 let mut v: Vec<u8> = t.to_vec();
-                v.truncate(n);
-                while v.len() < n {
-                    v.push(b' ');
+                v.resize(n, b' ');
+                if matches!(k, Kind::Bytes(_)) {
+                    Val::Bytes(v)
+                } else {
+                    Val::Char(String::from_utf8_lossy(&v).to_string())
                 }
-                Val::Char(String::from_utf8_lossy(&v).to_string())
             }
         }
     }

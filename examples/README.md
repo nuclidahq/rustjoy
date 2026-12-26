@@ -2,8 +2,8 @@
 
 Each directory here is an NJOY input deck (`input`) with the tapes that it
 reads (`tapeNN`). The tapes are links to the ENDF files in [`endf/`](endf).
-Together, the examples use 21 of the 22 modules that rustjoy ports (all
-but POWR).
+Together, the examples use 22 of the 23 modules of NJOY2016 (all but
+POWR).
 
 | Example | Modules | Tapes | From |
 | --- | --- | --- | --- |
@@ -13,6 +13,7 @@ but POWR).
 | `h2-viewr` | moder, reconr, broadr, errorr, covr, viewr | tape20: H-2 (ENDF/B-VIII.0) | new (VIEWR draws the two COVR plot files as PostScript) |
 | `h2-matxsr` | moder, reconr, broadr, groupr, matxsr | tape20: H-2 (ENDF/B-VIII.0) | new (MATXS files, text and binary, with neutron scattering and photon production at two temperatures) |
 | `pu241-wimsr` | moder, reconr, broadr, unresr, thermr, groupr, wimsr | tape20: Pu-241 (ENDF/B-VI) | new (WIMS-D data with resonance tables, a fission spectrum and burnup data, and WIMS-E data with P1 matrices) |
+| `pu241-ccccr` | moder, reconr, broadr, unresr, groupr, ccccr | tape20: Pu-241 (ENDF/B-VI) | new (ISOTXS, BRKOXS and DLAYXS files with the print option, and an ISOTXS file with a block for each Legendre order and a spectrum from an input flux) |
 | `b10-plotr` | moder, reconr, broadr, plotr, viewr | tape20: B-10 (ENDF/B-VIII.0) | new (PLOTR curves of the ENDF and the 600 K PENDF tapes with a legend, a ratio plot and a 3D MF4 plot; VIEWR draws them) |
 | `h2-acer` | moder, reconr, broadr, heatr, gaspr, acer, viewr | tape20: H-2 (ENDF/B-VIII.0) | new (fast ACE data with the print option, an ACER check of the ACE file with its plots; VIEWR draws them) |
 | `sn119-heatr` | moder, reconr, broadr, heatr | tape20: Sn-119 (ENDF/B-VIII.0) | NJOY2016 test 79 |

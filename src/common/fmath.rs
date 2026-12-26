@@ -260,7 +260,9 @@ pub fn powc(x: f64, k: i32) -> f64 {
     powi(x, k)
 }
 
-/// Fortran `nint` for real(8) -> default integer (gfortran: `lround`).
+/// Fortran `nint` for real(8) -> default integer (gfortran: `lround`). NaN
+/// and values out of the i64 range give 0: `lround` gives the smallest i64 on
+/// x86-64, and its low 32 bits are 0.
 #[inline]
 pub fn nint(x: f64) -> i32 {
     // round half away from zero, as x.round(), without the libm call: for
@@ -269,14 +271,17 @@ pub fn nint(x: f64) -> i32 {
         let t = x as i64;
         let f = x - t as f64;
         (t + (f >= 0.5) as i64 - (f <= -0.5) as i64) as i32
+    } else if x.abs() < 9_223_372_036_854_775_808.0 {
+        x as i64 as i32
     } else {
-        x.round() as i64 as i32
+        0
     }
 }
 
 /// The original `nint` (`x.round()`), the reference for `nint`.
 pub fn nint_ref(x: f64) -> i32 {
-    x.round() as i64 as i32
+    let r = x.round();
+    if r.abs() < 9_223_372_036_854_775_808.0 { r as i64 as i32 } else { 0 }
 }
 
 /// Fortran `int` (truncation toward zero). As gfortran on x86-64
@@ -342,3 +347,28 @@ pub fn aint(x: f64) -> f64 { x.trunc() }
 /// Fortran `anint` (round half away from zero, as `round`).
 #[inline]
 pub fn anint(x: f64) -> f64 { x.round() }
+
+#[cfg(test)]
+mod tests {
+    use super::{nint, nint_ref};
+
+    /// Values that do not fit in an i32 or i64, as `lround` on x86-64.
+    #[test]
+    fn nint_of_large_values() {
+        let cases = [
+            (3e9, -1294967296),
+            (-3e9, 1294967296),
+            (1e10, 1410065408),
+            (9_223_372_036_854_774_784.0, -1024),
+            (9_223_372_036_854_775_808.0, 0),
+            (-9_223_372_036_854_775_808.0, 0),
+            (7.28672576e28, 0),
+            (f64::INFINITY, 0),
+            (f64::NEG_INFINITY, 0),
+            (f64::NAN, 0),
+        ];
+        for (x, i) in cases {
+            assert_eq!((nint(x), nint_ref(x)), (i, i), "{x:e}");
+        }
+    }
+}

@@ -98,6 +98,10 @@ CWI="$W/corpus-wimsr"
 python3 "$R/tools/build_corpus.py" "$N" "$CWI" --module wimsr
 CWIV="$W/corpus-wimsr-var"
 python3 "$R/tools/make_variants_wimsr.py" "$N" "$CWIV"
+CCC="$W/corpus-ccccr"
+python3 "$R/tools/build_corpus.py" "$N" "$CCC" --module ccccr
+CCCV="$W/corpus-ccccr-var"
+python3 "$R/tools/make_variants_ccccr.py" "$N" "$CCCV"
 CD="$W/corpus-dtfr"
 python3 "$R/tools/build_corpus.py" "$N" "$CD" --module dtfr
 CDV="$W/corpus-dtfr-var"
@@ -182,6 +186,10 @@ echo "   wimsr:"
 python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CWI" "$W/compare-wimsr" | tail -1
 echo "   wimsr variants:"
 python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CWIV" "$W/compare-wimsr-var" | tail -1
+echo "   ccccr:"
+python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CCC" "$W/compare-ccccr" | tail -1
+echo "   ccccr variants:"
+python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CCCV" "$W/compare-ccccr-var" | tail -1
 echo "   dtfr:"
 python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CD" "$W/compare-dtfr" | tail -1
 echo "   dtfr variants:"
@@ -318,6 +326,10 @@ CWIA="$W/corpus-wimsr-all"
 mkdir -p "$CWIA"
 for d in "$CWI"/* "$CWIV"/*; do [ -e "$CWIA/$(basename "$d")" ] || ln -s "$d" "$CWIA/$(basename "$d")"; done
 bash "$R/tools/coverage.sh" "$W/njoy-cov" "$CWIA" "$W/coverage-wimsr" wimsr
+CCCA="$W/corpus-ccccr-all"
+mkdir -p "$CCCA"
+for d in "$CCC"/* "$CCCV"/*; do [ -e "$CCCA/$(basename "$d")" ] || ln -s "$d" "$CCCA/$(basename "$d")"; done
+bash "$R/tools/coverage.sh" "$W/njoy-cov" "$CCCA" "$W/coverage-ccccr" ccccr
 CDA="$W/corpus-dtfr-all"
 mkdir -p "$CDA"
 for d in "$CD"/* "$CDV"/*; do [ -e "$CDA/$(basename "$d")" ] || ln -s "$d" "$CDA/$(basename "$d")"; done
