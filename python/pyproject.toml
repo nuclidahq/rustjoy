@@ -17,6 +17,9 @@ classifiers = [
 keywords = ["njoy", "endf", "nuclear data", "prepro"]
 dynamic = ["version"]
 
+[project.scripts]
+rustjoy = "rustjoy._cli:main"
+
 [project.urls]
 Repository = "https://github.com/nuclidahq/rustjoy"
 Issues = "https://github.com/nuclidahq/rustjoy/issues"

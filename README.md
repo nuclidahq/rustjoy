@@ -148,9 +148,15 @@ out, NJOY card values) are still in `rustjoy.njoy`. To keep 0.3 code, change
 
 ### Command line: use it like `njoy`
 
-Download a binary for Linux, macOS or Windows from the
+The Python package has the `rustjoy` command, so you do not need a compiler:
+
+```bash
+pip install rustjoy
+```
+
+Or download a binary for Linux, macOS or Windows from the
 [releases page](https://github.com/nuclidahq/rustjoy/releases), or build it
-with Cargo:
+with Cargo (these two also have `prustpro`):
 
 ```bash
 cargo install rustjoy
@@ -174,6 +180,15 @@ rustjoy < input
 `1` turns them off). The output is the same for any value. A deck can use
 any of the 22 ported modules; for a module that is not ported, run it with
 NJOY2016 on the same tapes.
+
+Programs that run NJOY by its deck can run `rustjoy` in its place, for example
+OpenMC:
+
+```python
+import openmc.data
+
+openmc.data.njoy.make_ace("n-026_Fe_056.endf", njoy_exec="rustjoy")
+```
 
 [`examples/`](examples) has 18 ready-to-run input decks with their ENDF files.
 

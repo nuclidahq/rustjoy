@@ -1699,6 +1699,16 @@ fn acer_edit<'py>(
 
 // ---------------------------------------------------------------------------
 
+/// Run the ``rustjoy`` command with the arguments ``args`` (without the
+/// program name) and return its exit status. For ``rustjoy._cli`` only: the
+/// process must end after it.
+#[pyfunction]
+fn _cli(py: Python<'_>, args: Vec<std::ffi::OsString>) -> i32 {
+    // A panic is a bug. Its message is on standard error; the status is that
+    // of a Rust program.
+    py.detach(|| std::panic::catch_unwind(|| njoy::cli::run(args)).unwrap_or(101))
+}
+
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Tape>()?;
@@ -1734,6 +1744,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(acer_photoatomic, m)?)?;
     m.add_function(wrap_pyfunction!(acer_photonuclear, m)?)?;
     m.add_function(wrap_pyfunction!(acer_edit, m)?)?;
+    m.add_function(wrap_pyfunction!(_cli, m)?)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add("PURE_LIBM", cfg!(feature = "pure-libm"))?;
     Ok(())
