@@ -413,6 +413,15 @@ Found during the comparison:
 * An `X` skip at the end of a record writes nothing in libgfortran (the
   `low`/`high` marker lines of the kinematic check).
 
+## Results: text that is not ASCII
+
+| Check | Cases | Identical |
+| --- | --- | --- |
+| Up to 15 cases of each corpus of the other sections, with changed text (`tools/make_variants_text.py`): UTF-8 and Latin-1 letters in the text of the deck, long texts that a field cuts in the middle of a UTF-8 letter, and letters of both kinds in the label and the descriptive text of the ENDF tapes | 355 | **355** |
+
+NJOY2016 does not look at the encoding: a character is a byte. The port keeps
+text as one `char` for each byte (`ffmt::text` and `ffmt::bytes`).
+
 ## Results: BROADR
 
 | Check | Cases | Identical |

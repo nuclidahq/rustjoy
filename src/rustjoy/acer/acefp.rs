@@ -2,7 +2,7 @@
 //! `aplof4`, `aplonu`, `aplodd`, `aplodn`, `aplopp`, `aploxp`, `getl7`)
 //! of `acefc.f90`. They write the plot input text for VIEWR.
 
-use super::acecm::{ascle, ascll, fix, mtname};
+use super::acecm::{ascle, ascll, fix, len_trim, mtname};
 use super::Acer;
 use crate::endf::Ctx;
 use crate::farr::RV;
@@ -34,13 +34,7 @@ pub(super) fn tagl(head: &str, a: f64, b: f64) -> String {
 /// The title `hk(1:it)` with `it` the last nonblank (at least 1).
 pub(super) fn hkt(hk: &str) -> String {
     let hb = fix(hk, 70);
-    let mut it = 1;
-    for (i, ch) in hb.bytes().enumerate() {
-        if ch != b' ' {
-            it = i + 1;
-        }
-    }
-    hb[..it].to_string()
+    ffmt::cut(&hb, len_trim(&hb).max(1)).to_string()
 }
 
 /// The page start: `('1',i3,'/')` and the title line `'<hk>'/`.
@@ -69,7 +63,7 @@ pub(super) fn nname(iverf: i32, mt: i32, izai: i32) -> String {
             _ => {}
         }
     }
-    String::from_utf8_lossy(&b).into_owned()
+    ffmt::text(&b)
 }
 
 /// The single-precision constant `1.e-6`.
@@ -1081,13 +1075,7 @@ impl Acer {
 /// when `hk` is blank).
 fn hkt0(hk: &str) -> String {
     let hb = fix(hk, 70);
-    let mut it = 0;
-    for (i, ch) in hb.bytes().enumerate() {
-        if ch != b' ' {
-            it = i + 1;
-        }
-    }
-    hb[..it].to_string()
+    ffmt::cut(&hb, len_trim(&hb)).to_string()
 }
 
 /// The page head of a 2D plot with curves: limits, axis labels and

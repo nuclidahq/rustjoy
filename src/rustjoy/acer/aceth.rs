@@ -1480,14 +1480,7 @@ impl Acer {
         }
         ascll(&mut ymin, &mut ymax, false);
         w(c, &format!("1{}/", ffmt::i(iwcol, 3)));
-        let mut it = 1;
-        let hb = fix(hk, 70);
-        for (i, ch) in hb.bytes().enumerate() {
-            if ch != b' ' {
-                it = i + 1;
-            }
-        }
-        let hkt = &hb[..it];
+        let hkt = super::acefp::hkt(hk);
         w(c, &format!("{q}<{hkt}>{q}/"));
         w(c, &format!("{q}<t>hermal cross sections{q}/"));
         let xtag = 2.0 * xmin;

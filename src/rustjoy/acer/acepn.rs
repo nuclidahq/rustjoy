@@ -1961,14 +1961,14 @@ impl Acer {
         let hz = fix(&p.id.hz, 13);
         let (mut zaid, ht);
         if mcnpx > 0 {
-            zaid = rd_f(hz.as_bytes(), 0, 10, 0);
-            ht = rd_a(hz.as_bytes(), 10, 3);
+            zaid = rd_f(&ffmt::bytes(&hz), 0, 10, 0);
+            ht = rd_a(&ffmt::bytes(&hz), 10, 3);
         } else {
             zaid = 0.0;
-            let mut h = rd_a(hz.as_bytes(), 9, 1);
+            let mut h = rd_a(&ffmt::bytes(&hz), 9, 1);
             if !h.starts_with('t') {
-                zaid = rd_f(hz.as_bytes(), 0, 9, 0);
-                h = rd_a(hz.as_bytes(), 9, 1);
+                zaid = rd_f(&ffmt::bytes(&hz), 0, 9, 0);
+                h = rd_a(&ffmt::bytes(&hz), 9, 1);
             }
             ht = h;
         }
@@ -2043,7 +2043,7 @@ impl Acer {
             if name[0] == b'(' {
                 name[1] = b'g';
             }
-            String::from_utf8_lossy(&name).into_owned()
+            ffmt::text(&name)
         };
 
         //--photonuclear reaction descriptions
@@ -2828,7 +2828,7 @@ impl Acer {
             if name[0] == b'(' {
                 name[1] = b'g';
             }
-            String::from_utf8_lossy(&name).into_owned()
+            ffmt::text(&name)
         };
         let pl = |ipt: i32, photons: &str| -> Option<String> {
             let s = match ipt {
@@ -2898,7 +2898,7 @@ impl Acer {
         ascle(4, &mut ymin, &mut ymax, &mut major, &mut minor);
         let mut ystep = (ymax - ymin) / major as f64;
         w(c, &format!("1{}/", ffmt::i(iwcol, 3)));
-        w(c, &format!("{q}<{}>{q}/", &hb[..it]));
+        w(c, &format!("{q}<{}>{q}/", ffmt::cut(&hb, it)));
         w(c, &format!("{q}<p>rincipal cross sections{q}/"));
         let mut xtag = 95.0 * xmin / 100.0 + 5.0 * xmax / 100.0;
         let mut test = 30.0;
@@ -2974,7 +2974,7 @@ impl Acer {
             ascle(4, &mut ymin, &mut ymax, &mut major, &mut minor);
             ystep = (ymax - ymin) / major as f64;
             w(c, &format!("1{}/", ffmt::i(iwcol, 3)));
-            w(c, &format!("{q}<{}>{q}/", &hb[..it]));
+            w(c, &format!("{q}<{}>{q}/", ffmt::cut(&hb, it)));
             w(c, &format!("{q}<p>artial cross sections{q}/"));
             xtag = 95.0 * xmin / 100.0 + 5.0 * xmax / 100.0;
             test = 30.0;
@@ -3042,7 +3042,7 @@ impl Acer {
         ascle(4, &mut ymin, &mut ymax, &mut major, &mut minor);
         ystep = (ymax - ymin) / major as f64;
         w(c, &format!("1{}/", ffmt::i(iwcol, 3)));
-        w(c, &format!("{q}<{}>{q}/", &hb[..it]));
+        w(c, &format!("{q}<{}>{q}/", ffmt::cut(&hb, it)));
         w(c, &format!("{q}<h>eating{q}/"));
         w(c, "1 0 2 1/");
         w(c, &p3(xmin, xmax, xstep));
@@ -3105,7 +3105,7 @@ impl Acer {
             ascle(4, &mut ymin, &mut ymax, &mut major, &mut minor);
             ystep = (ymax - ymin) / major as f64;
             w(c, &format!("1{}/", ffmt::i(iwcol, 3)));
-            w(c, &format!("{q}<{}>{q}/", &hb[..it]));
+            w(c, &format!("{q}<{}>{q}/", ffmt::cut(&hb, it)));
             if heating {
                 w(c, &format!("{q}<p>article heating contributions{q}/"));
             } else {
@@ -3180,7 +3180,7 @@ impl Acer {
                 let law = nint(xss[l2 + 1]);
                 let name = gname(mt);
                 let l = len_trim(&name);
-                let name = &name[..l];
+                let name = ffmt::cut(&name, l);
 
                 //--check for an angular distribution
                 if na > 0 {
@@ -3249,7 +3249,7 @@ impl Acer {
                             zmin = zmax / 10.0;
                         }
                         w(c, &format!("1{}/", ffmt::i(iwcol, 3)));
-                        w(c, &format!("{q}<{}>{q}/", &hb[..it]));
+                        w(c, &format!("{q}<{}>{q}/", ffmt::cut(&hb, it)));
                         let part = match ipt {
                             1 => Some("neutron"),
                             9 => Some("proton"),
@@ -3386,7 +3386,7 @@ impl Acer {
                     ascle(4, &mut ymin, &mut ymax, &mut major, &mut minor);
                     ystep = (ymax - ymin) / major as f64;
                     w(c, &format!("1{}/", ffmt::i(iwcol, 3)));
-                    w(c, &format!("{q}<{}>{q}/", &hb[..it]));
+                    w(c, &format!("{q}<{}>{q}/", ffmt::cut(&hb, it)));
                     let part = match ipt {
                         1 => Some("neutrons"),
                         2 => Some("photons"),

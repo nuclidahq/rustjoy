@@ -17,15 +17,15 @@ pub type A8 = [u8; 8];
 /// The first 8 characters of `s`, blank padded.
 pub fn a8(s: &str) -> A8 {
     let mut h = [b' '; 8];
-    for (d, b) in h.iter_mut().zip(s.bytes()) {
-        *d = b;
+    for (d, b) in h.iter_mut().zip(crate::ffmt::bytes(s).iter()) {
+        *d = *b;
     }
     h
 }
 
 /// Characters for the listing.
 pub fn text(s: &[u8]) -> String {
-    String::from_utf8_lossy(s).to_string()
+    crate::ffmt::text(s)
 }
 
 /// `a(isiza)`, `ia(isiza)`, `ha(isiza/2)` and `ta(isiza/2)`, equivalenced.

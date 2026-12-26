@@ -102,7 +102,7 @@ fn tail(math: i32, mfh: i32, mth: i32, ns: i32) -> String {
 }
 
 fn bstr(b: &[u8]) -> String {
-    String::from_utf8_lossy(b).to_string()
+    ffmt::text(b)
 }
 
 /// `a11`: 11-character ENDF representation of a real. `hx` is in/out because

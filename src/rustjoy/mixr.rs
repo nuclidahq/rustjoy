@@ -124,8 +124,7 @@ impl Mixr {
         let mut strng = vec![b' '; 66];
         let v = c.io.input.read(&[Kind::Char(66)]);
         if let Some(Val::Char(s)) = &v[0] {
-            let b = s.as_bytes();
-            for (j, x) in b.iter().take(66).enumerate() {
+            for (j, x) in ffmt::bytes(s).iter().take(66).enumerate() {
                 strng[j] = *x;
             }
         }

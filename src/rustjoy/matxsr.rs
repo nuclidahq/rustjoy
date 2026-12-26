@@ -23,7 +23,7 @@ use crate::container::{a8, text, Mem, A8, MULT, SLACK};
 use crate::endf::{rd_e, rd_i, Ctx};
 use crate::farr::{F, RV};
 use crate::ffmt;
-use crate::fio::{fatal_runtime, getc, geti, Kind};
+use crate::fio::{fatal_runtime, getb, geti, Kind};
 use crate::fmath::nint;
 
 /// `isiza`: the size of the container array.
@@ -265,7 +265,7 @@ impl Matxsr {
         //--user input for file identification
         let v = c.io.input.read(&[Kind::Int, Kind::Char(16)]);
         self.ivers = geti(&v[0], 0);
-        let word = getc(&v[1], 16, "                ").into_bytes();
+        let word = getb::<16>(&v[1]);
         for (t, w) in self.tuse.iter_mut().zip(word.chunks_exact(8)) {
             t.copy_from_slice(w);
         }
@@ -522,12 +522,12 @@ impl Matxsr {
         self.next = self.iholl + self.nholl * MULT * lim;
         for i in 1..=self.nholl {
             let v = c.io.input.read(&[Kind::Char(72)]);
-            let t = getc(&v[0], 72, &" ".repeat(72));
+            let t = getb::<72>(&v[0]);
             let loc = (self.iholl - 1) / MULT + lim * (i - 1);
-            for (j, w) in t.as_bytes().chunks_exact(8).take(9).enumerate() {
+            for (j, w) in t.chunks_exact(8).take(9).enumerate() {
                 m.ta_set(loc + 1 + j as i32, w.try_into().unwrap());
             }
-            c.io.so(&format!("      {}", t));
+            c.io.so(&format!("      {}", text(&t)));
         }
         self.nholl *= lim;
 
@@ -536,7 +536,7 @@ impl Matxsr {
             let v = c.io.input.read(&vec![Kind::Char(8); n.max(0) as usize]);
             for (i, v) in v.iter().enumerate() {
                 if v.is_some() {
-                    to[i + 1] = a8(&getc(v, 8, ""));
+                    to[i + 1] = getb(v);
                 }
             }
         };
@@ -575,7 +575,7 @@ impl Matxsr {
         for i in 1..=nmat.max(0) as usize {
             let v = c.io.input.read(&[Kind::Char(8), Kind::Int, Kind::Int]);
             if v[0].is_some() {
-                self.hmatn[i] = a8(&getc(&v[0], 8, ""));
+                self.hmatn[i] = getb(&v[0]);
             }
             self.matno[i] = geti(&v[1], self.matno[i]);
             self.matgg[i] = geti(&v[2], 0);

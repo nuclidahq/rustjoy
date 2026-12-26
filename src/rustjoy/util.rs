@@ -349,6 +349,8 @@ impl Ctx {
         } else {
             format!("***error in {}***{} {}", from, m1, m2.trim_start())
         };
+        // (`reason` is for the caller: UTF-8 text, not one `char` for each byte)
+        let reason = String::from_utf8_lossy(&ffmt::bytes(&reason)).into_owned();
         std::panic::resume_unwind(Box::new(crate::fio::Exit { code: 77, message: "STOP 77".to_string(), reason }));
     }
 

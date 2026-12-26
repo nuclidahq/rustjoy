@@ -7,7 +7,8 @@
 #
 # Each corpus goes to OUT_DIR/SET, where SET is the name that ci_module.sh
 # gives it (for example thermr and thermr-var). Keep the corpus commands the
-# same as in ci_module.sh.
+# same as in ci_module.sh. The text cases (make_variants_text.py) are not here:
+# text does not depend on the libm.
 set -e
 M=$1
 N=$(cd "$2" && pwd); O=$3

@@ -193,14 +193,12 @@ impl Default for Ccccr {
     }
 }
 
-/// The first 6 characters of `h`, for [`Io::so_latin1`](crate::fio::Io): one
-/// `char` for each byte (NJOY2016 can print data that are not text).
+/// The first 6 characters of `h` (NJOY2016 can print data that are not text).
 fn a6(h: &A8) -> String {
-    h[..6].iter().map(|&b| char::from(b)).collect()
+    ffmt::text(&h[..6])
 }
 
-/// The 6 bytes of `w` with two blanks after them. (A cut in a character that
-/// is not ASCII must not change the bytes.)
+/// The 6 bytes of `w` with two blanks after them.
 fn a8b(w: &[u8]) -> A8 {
     let mut h = [b' '; 8];
     h[..6].copy_from_slice(w);
@@ -269,7 +267,7 @@ impl Ccccr {
         c.openz(self.nscrt1, 1);
 
         //--user input for file identification
-        let v = c.io.input.read(&[Kind::Int, Kind::Int, Kind::Bytes(12)]);
+        let v = c.io.input.read(&[Kind::Int, Kind::Int, Kind::Char(12)]);
         let lprint = geti(&v[0], 0);
         self.ivers = geti(&v[1], 0);
         let word = getb::<12>(&v[2]);
@@ -278,7 +276,7 @@ impl Ccccr {
         }
 
         //--read other user input
-        let v = c.io.input.read(&[Kind::Bytes(72)]);
+        let v = c.io.input.read(&[Kind::Char(72)]);
         let words = getb::<72>(&v[0]);
         for (h, w) in self.hsetid.iter_mut().zip(words.chunks_exact(6)) {
             *h = a8b(w);
@@ -290,7 +288,7 @@ impl Ccccr {
         self.maxord = geti(&v[3], self.maxord);
         self.ifopt = geti(&v[4], self.ifopt);
         for i in 1..=self.niso.max(0) as usize {
-            let h = Kind::Bytes(6);
+            let h = Kind::Char(6);
             let v = c.io.input.read(&[h, h, h, h, Kind::Int, Kind::Real]);
             for (v, to) in v.iter().zip([&mut self.hisonm, &mut self.habsid, &mut self.hident, &mut self.hmat]) {
                 if v.is_some() {

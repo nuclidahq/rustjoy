@@ -2061,7 +2061,7 @@ impl Covr {
         }
         let mut b = strng.into_bytes();
         b.resize(80, b' ');
-        String::from_utf8_lossy(&b).to_string()
+        ffmt::text(&b)
     }
 
     /// Write a vector or matrix in the boxer format.
@@ -2560,7 +2560,7 @@ fn copyst(c: &mut Ctx, nin: i32) {
         let mut b = line.clone();
         b.resize(80, b' ');
         b.truncate(80);
-        c.io.so(&String::from_utf8_lossy(&b));
+        c.io.so(&ffmt::text(&b));
     }
 }
 

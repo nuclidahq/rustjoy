@@ -258,7 +258,7 @@ impl Ccccr {
         c.repoz(n4);
         let m = &mut self.mem;
         m.read(c, n4, 1, nwds);
-        c.io.so_latin1(&format!(
+        c.io.so(&format!(
             "1delayed neutron precursor data {}\n user identification {}{}\n file version number{}",
             a6(&m.ta(1)),
             a6(&m.ta(2)),
@@ -293,7 +293,7 @@ impl Ccccr {
         m.read(c, n4, 1, nwds);
         c.io.so("\n   isotope     name");
         for i in 1..=nisod {
-            c.io.so_latin1(&format!("     {}       {}", ffmt::i(i, 3), a6(&m.ta(i))));
+            c.io.so(&format!("     {}       {}", ffmt::i(i, 3), a6(&m.ta(i))));
         }
         let mut next = MULT * nisod;
         c.io.so("\n delayed neutron precursor decay constant for family n\n      family         n");

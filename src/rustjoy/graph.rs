@@ -185,7 +185,7 @@ pub fn stripv(s: &str) -> String {
     if j == 0 {
         return String::new();
     }
-    String::from_utf8_lossy(&b[j - 1..k]).to_string()
+    ffmt::text(&b[j - 1..k])
 }
 
 impl Graph {
@@ -794,10 +794,13 @@ impl Graph {
         s
     }
 
-    /// Character widths for the built-in fonts.
+    /// Character widths for the built-in fonts. `cw(128,3)` has the widths
+    /// of ASCII only: for another byte the Fortran reads the table of the
+    /// next font. After the last table it reads other data in its memory:
+    /// the first 96 words there are 0, and the port uses 0 for all.
     fn charw(&self, c: u8, itable: i32) -> f64 {
-        let i = 1 + c as usize;
-        self.cw.0[(itable - 1) as usize][i - 1]
+        let i = 128 * (itable - 1) as usize + c as usize;
+        self.cw.0.get(i / 128).map_or(0.0, |t| t[i % 128])
     }
 
     /// Set up a clipping path.

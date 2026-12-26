@@ -78,7 +78,7 @@ impl Moder {
             };
             // read(strng,'(16a4,a2)') zc(1..17): 66 characters, the a2 item
             // is padded with 2 blanks in its character(4) variable
-            let mut text: Vec<u8> = strng.as_bytes().to_vec();
+            let mut text: Vec<u8> = ffmt::bytes(&strng).to_vec();
             text.resize(105, b' ');
             let mut t68 = text[..66].to_vec();
             t68.push(b' ');
@@ -86,7 +86,7 @@ impl Moder {
             let nz = 17;
             c.io.so(&format!(
                 "\n tape id for nout\n ----------------\n {}",
-                String::from_utf8_lossy(&text[..66])
+                ffmt::text(&text[..66])
             ));
             let mut zr = [0.0f64; 20];
             crate::farr::pack_text(&t68, &mut zr);
@@ -176,7 +176,7 @@ impl Moder {
                         c.io.so(&format!(
                             "\n tape label\n {}--\n  {}",
                             "----".repeat(9),
-                            String::from_utf8_lossy(&hb[..68])
+                            ffmt::text(&hb[..68])
                         ));
                     } else {
                         c.io.so(" tape id is blank");

@@ -321,7 +321,7 @@ impl Acer {
             _ => None,
         };
         if let Some(pos) = pos {
-            let ch = self.fc.id.hz.as_bytes()[pos];
+            let ch = ffmt::bytes(&self.fc.id.hz)[pos];
             let (izai, awi) = particle(c, ch, mcnpx);
             self.fc.izai = izai;
             self.fc.awi = awi;
@@ -332,25 +332,25 @@ impl Acer {
         let hz = fix(&f.id.hz, 13);
         let (mut zaid, ht);
         if mcnpx > 0 {
-            zaid = rd_f(hz.as_bytes(), 0, 10, 0);
-            ht = fix(&rd_a(hz.as_bytes(), 10, 3), 3);
+            zaid = rd_f(&ffmt::bytes(&hz), 0, 10, 0);
+            ht = fix(&rd_a(&ffmt::bytes(&hz), 10, 3), 3);
         } else {
             zaid = 0.0;
-            let mut h = rd_a(hz.as_bytes(), 9, 1);
+            let mut h = rd_a(&ffmt::bytes(&hz), 9, 1);
             if !h.starts_with('t') {
-                zaid = rd_f(hz.as_bytes(), 0, 9, 0);
-                h = rd_a(hz.as_bytes(), 9, 1);
+                zaid = rd_f(&ffmt::bytes(&hz), 0, 9, 0);
+                h = rd_a(&ffmt::bytes(&hz), 9, 1);
             }
             ht = fix(&h, 3);
         }
-        let htb = ht.as_bytes().to_vec();
+        let htb = ffmt::bytes(&ht).to_vec();
         if suff >= 0.0 && htb[0] != b't' {
             let iza = (zaid + 0.001) as i32;
             zaid = iza as f64 + suff;
             f.id.hz = if mcnpx > 0 {
                 fix(&format!("{}{}", ffmt::f(zaid, 10, 3), ht), 13)
             } else {
-                fix(&format!("{}{}", ffmt::f(zaid, 9, 2), &ht[..1]), 13)
+                fix(&format!("{}{}", ffmt::f(zaid, 9, 2), ffmt::cut(&ht, 1)), 13)
             };
         }
 
@@ -1020,7 +1020,7 @@ pub fn consis(c: &mut Ctx, f: &Fc, xss: &mut RV) {
     let (esz, nes, ntr, nr, mtr, lqr, tyr, lsig, sig, land, and, ldlw, dlw) =
         (f.esz, f.nes, f.ntr, f.nr, f.mtr, f.lqr, f.tyr, f.lsig, f.sig, f.land, f.and, f.ldlw, f.dlw);
     let x = |xss: &RV, k: i32| nint(xss[k]);
-    let trim = |name: &str| -> String { name[..len_trim(name)].to_string() };
+    let trim = |name: &str| -> String { ffmt::cut(name, len_trim(name)).to_string() };
 
     c.io.so("\n ace consistency checks\n ----------------------");
     let mut nerr = 0;

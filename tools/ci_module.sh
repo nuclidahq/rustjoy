@@ -148,5 +148,10 @@ case $M in
   *) echo "unknown module: $M" >&2; exit 2;;
 esac
 
+# the same cases with text that is not ASCII
+TC=""; for d in "$C" "$W/corpus-var"; do [ -d "$d" ] && TC="$TC $d"; done
+python3 "$R/tools/make_variants_text.py" "$W/corpus-text" $TC
+check text "$F" "$RUST" "$W/corpus-text"
+
 if [ $FAIL -ne 0 ]; then echo "== $M: FAILED"; exit 1; fi
 echo "== $M: all identical"

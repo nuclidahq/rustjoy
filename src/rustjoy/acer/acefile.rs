@@ -39,7 +39,7 @@ impl AceId {
 
     /// The part of `hz` that the file holds (10 characters, 13 for MCNPX).
     pub fn hz_field(&self, mcnpx: i32) -> String {
-        fix(&self.hz, 13)[..hz_len(mcnpx)].to_string()
+        fix(&self.hz, hz_len(mcnpx))
     }
 }
 
@@ -114,10 +114,10 @@ pub fn read_header(
 ) -> AceHeader {
     let mut h = AceHeader { hko: " ".repeat(70), izo: [0; 16], awo: [0.0; 16] };
     let n_hz = hz_len(mcnpx);
-    let mut hz = fix(&id.hz, 13).into_bytes();
+    let mut hz = ffmt::bytes(&fix(&id.hz, 13)).to_vec();
     if itype == 1 {
         let r = c.io.read_line(nin);
-        hz[..n_hz].copy_from_slice(rd_a(&r, 0, n_hz).as_bytes());
+        hz[..n_hz].copy_from_slice(&ffmt::field(&r, 0, n_hz));
         match first {
             FirstLine::Standard => {
                 id.aw0 = rd_f(&r, n_hz, 12, 6);
@@ -161,9 +161,9 @@ pub fn read_header(
         hz[..n_hz].copy_from_slice(take(n_hz));
         id.aw0 = f8(take(8));
         id.tz = f8(take(8));
-        id.hd = String::from_utf8_lossy(take(10)).into_owned();
-        h.hko = String::from_utf8_lossy(take(70)).into_owned();
-        id.hm = String::from_utf8_lossy(take(10)).into_owned();
+        id.hd = ffmt::text(take(10));
+        h.hko = ffmt::text(take(70));
+        id.hm = ffmt::text(take(10));
         for i in 0..16 {
             h.izo[i] = i4(take(4));
             h.awo[i] = f8(take(8));
@@ -174,7 +174,7 @@ pub fn read_header(
     } else {
         return h;
     }
-    id.hz = String::from_utf8_lossy(&hz).into_owned();
+    id.hz = ffmt::text(&hz);
     h
 }
 

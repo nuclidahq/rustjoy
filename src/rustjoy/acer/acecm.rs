@@ -215,19 +215,18 @@ pub fn mtname(iverf: i32, mt: i32, izai: i32) -> String {
 
 /// A string of exactly `n` characters (cut, or padded with blanks).
 pub fn fix(s: &str, n: usize) -> String {
-    let t: String = s.chars().take(n).collect();
-    format!("{:<w$}", t, w = n)
+    format!("{:<n$}", ffmt::cut(s, n))
 }
 
 /// `len_trim`.
 pub fn len_trim(s: &str) -> usize {
-    s.trim_end_matches(' ').len()
+    s.trim_end_matches(' ').chars().count()
 }
 
 /// `newsuff`: put the suffix `suff` in the zaid `hz` (13 characters).
 pub fn newsuff(c: &mut Ctx, mcnpx: i32, suff: f64, hz: &mut String) {
-    let mut b: Vec<u8> = fix(hz, 13).into_bytes();
-    let lenhz = len_trim(&String::from_utf8_lossy(&b)) as i32;
+    let mut b: Vec<u8> = ffmt::bytes(&fix(hz, 13)).to_vec();
+    let lenhz = len_trim(&ffmt::text(&b)) as i32;
     // index(hz,'.',.true.): the last '.'
     let indx = b.iter().rposition(|&x| x == b'.').map(|p| p as i32 + 1).unwrap_or(0);
     if !(1..=7).contains(&indx) {
@@ -253,7 +252,7 @@ pub fn newsuff(c: &mut Ctx, mcnpx: i32, suff: f64, hz: &mut String) {
             *x = b' ';
         }
     }
-    *hz = String::from_utf8_lossy(&b).into_owned();
+    *hz = ffmt::text(&b);
 }
 
 /// `iw.w` with leading zeros (`i2.2`, `i3.3`); a value that does not fit
@@ -950,5 +949,5 @@ pub fn ptitle(iverf: i32, mt: i32, izai: i32) -> String {
             _ => {}
         }
     }
-    String::from_utf8_lossy(&b).into_owned()
+    ffmt::text(&b)
 }

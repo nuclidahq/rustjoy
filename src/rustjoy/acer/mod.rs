@@ -38,7 +38,7 @@ use crate::fmath::nint;
 
 /// `Aw` input of bytes [start, start+w) of a record.
 pub(crate) fn rd_a(rec: &[u8], start: usize, w: usize) -> String {
-    String::from_utf8_lossy(&ffmt::field(rec, start, w)).into_owned()
+    ffmt::text(&ffmt::field(rec, start, w))
 }
 
 /// `Fw.d` (or `Ew.d`) input of bytes [start, start+w) of a record.
@@ -59,7 +59,7 @@ pub(crate) fn rd_i(rec: &[u8], start: usize, w: usize) -> i32 {
 
 /// Characters in an unformatted record.
 pub(crate) fn wr_chars(r: &mut RecW, s: &str) {
-    r.b.extend_from_slice(s.as_bytes());
+    r.b.extend_from_slice(&ffmt::bytes(s));
 }
 
 /// The state of ACER that lasts from one run to the next.
@@ -240,7 +240,7 @@ impl Acer {
             let nch = acecm::len_trim(&tscr);
             let mut tname = "      ".to_string();
             if nch > 0 {
-                tname = format!("{}{}", " ".repeat(6 - nch), &tscr[..nch]);
+                tname = format!("{}{}", " ".repeat(6 - nch), ffmt::cut(&tscr, nch));
             }
             c.io.so(&format!(
                 "{}\n temperature .......................... {}\n thermal name ......................... {}{}",
@@ -361,19 +361,19 @@ impl Acer {
                     if r.len() < n {
                         fatal_runtime("Fortran runtime error: I/O past end of record on unformatted file");
                     }
-                    hz = format!("{}{}", String::from_utf8_lossy(&r[..n]), &hz[n..]);
+                    hz = format!("{}{}", ffmt::text(&r[..n]), &hz[n..]);
                 }
                 let ht;
                 if mcnpx == 0 {
-                    let mut h = rd_a(hz.as_bytes(), 9, 1);
+                    let mut h = rd_a(&ffmt::bytes(&hz), 9, 1);
                     if !h.starts_with('t') {
-                        let _zaid = rd_f(hz.as_bytes(), 0, 9, 0);
-                        h = rd_a(hz.as_bytes(), 9, 1);
+                        let _zaid = rd_f(&ffmt::bytes(&hz), 0, 9, 0);
+                        h = rd_a(&ffmt::bytes(&hz), 9, 1);
                     }
                     ht = h;
                 } else {
-                    let _zaid = rd_f(hz.as_bytes(), 0, 10, 0);
-                    ht = rd_a(hz.as_bytes(), 10, 3);
+                    let _zaid = rd_f(&ffmt::bytes(&hz), 0, 10, 0);
+                    ht = rd_a(&ffmt::bytes(&hz), 10, 3);
                 }
                 //--call the appropriate fix routine for this file type
                 match ht.chars().next().unwrap_or(' ') {

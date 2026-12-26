@@ -45,7 +45,7 @@ const ZERO: f64 = 0.0;
 /// padded past the end of the internal record. Only the four characters
 /// are kept (an `a4` edit writes them back).
 pub(crate) fn a4s(s: &str, n: usize) -> Vec<String> {
-    let b = s.as_bytes();
+    let b = ffmt::bytes(s);
     (0..n)
         .map(|i| {
             (0..4)
@@ -2071,7 +2071,7 @@ fn mergt(c: &mut Ctx, ifiss: i32, n1: i32, n2: i32, n3: i32) {
             while s.len() < 80 {
                 s.push(b' ');
             }
-            c.io.write_line(n3, &String::from_utf8_lossy(&s));
+            c.io.write_line(n3, &ffmt::text(&s));
         }
     };
     if ifiss != 0 {

@@ -21,7 +21,7 @@ pub(super) fn end_flag() -> f64 {
 /// The first four characters of a real(kr) word holding text (`a4`).
 fn a4_of(x: f64) -> String {
     let b = x.to_le_bytes();
-    String::from_utf8_lossy(&b[..4]).to_string()
+    ffmt::text(&b[..4])
 }
 
 fn wr_reals(c: &mut Ctx, nun: i32, v: &[f64]) {

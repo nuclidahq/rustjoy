@@ -70,7 +70,7 @@ fn a6(s: &[u8]) -> [u8; 8] {
 fn chars(v: &Option<Val>, n: usize) -> Vec<u8> {
     let mut out = vec![b' '; n];
     if let Some(Val::Char(s)) = v {
-        for (j, b) in s.as_bytes().iter().take(n).enumerate() {
+        for (j, b) in ffmt::bytes(s).iter().take(n).enumerate() {
             out[j] = *b;
         }
     }
@@ -217,7 +217,7 @@ impl Resxsr {
                 itemp += 1;
                 ntemp[im] = itemp;
                 temp[itemp as usize] = edat[1];
-                let hm = String::from_utf8_lossy(&hmat[im]).to_string();
+                let hm = ffmt::text(&hmat[im]);
                 c.io.so(&format!(
                     " found: {}{}{}",
                     ffmt::a(&hm, 8),
