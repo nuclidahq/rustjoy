@@ -761,6 +761,7 @@ pub fn leapr(o: &LeaprOpts, opts: &Options) -> Result<TapeOutput, NjoyError> {
     cards.push_str(&reals(&o.beta));
     leapr_temps(&mut cards, o, &o.temperatures);
     if let Some(s) = &o.secondary {
+        #[allow(clippy::neg_cmp_op_on_partial_ord)] // true for a NaN also
         if !(s.b7 > 0.0) {
             leapr_temps(&mut cards, o, &s.temperatures);
         }

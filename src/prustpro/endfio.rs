@@ -1342,8 +1342,12 @@ impl Endf {
     pub fn pointo(&mut self, x: &[f64], y: &[f64], ixy: usize) {
         if !self.pointo_pass {
             self.minus3 = 0;
-            self.implus = self.minus3;
-            self.minus3 = self.implus;
+            // as the Fortran (not a swap): both are 0 after this
+            #[allow(clippy::almost_swapped)]
+            {
+                self.implus = self.minus3;
+                self.minus3 = self.implus;
+            }
             self.pointo_pass = true;
         }
         if self.otape <= 0 || ixy == 0 {

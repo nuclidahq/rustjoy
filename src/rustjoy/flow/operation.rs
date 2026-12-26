@@ -226,6 +226,7 @@ impl<P: Process> DynOperation for P {
 // Operation, Chain and |
 
 /// An operation or a pipeline of operations, with types: `Input` in, `Output` out.
+#[allow(clippy::len_without_is_empty)] // a pipeline has one operation or more
 pub trait Operation: Send + Sync {
     /// The data that the pipeline takes.
     type Input: Data;

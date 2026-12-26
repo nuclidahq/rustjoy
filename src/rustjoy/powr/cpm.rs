@@ -317,6 +317,8 @@ impl Powr {
                 let nw = 3 * ntis;
                 let mut f1p = RV::new(nw.max(0) as usize + SLACK);
                 c.io.so("   ident     aw     indfis  ntemp\n   -----  --------  ------  -----");
+                // as NJOY2016: the first write stops with a run-time error
+                #[allow(clippy::never_loop)]
                 for i in 1..=ntis {
                     let index = 1 + (i - 1) * 3;
                     let v = c.io.input.read(&[Kind::Real; 3]);

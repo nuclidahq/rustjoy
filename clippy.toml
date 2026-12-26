@@ -1,0 +1,4 @@
+# The oldest Rust that builds this code: clippy proposes no newer functions.
+msrv = "1.85"
+# NjoyError and PreproError have 128 bytes. They must not become larger.
+large-error-threshold = 129

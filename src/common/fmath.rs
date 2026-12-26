@@ -43,7 +43,7 @@ mod c {
 #[inline]
 pub fn exp(x: f64) -> f64 {
     let f = EXP_FN.load(std::sync::atomic::Ordering::Relaxed);
-    let f: unsafe extern "C" fn(f64) -> f64 = if f.is_null() { exp_init() } else { unsafe { std::mem::transmute(f) } };
+    let f: unsafe extern "C" fn(f64) -> f64 = if f.is_null() { exp_init() } else { unsafe { std::mem::transmute::<*mut (), unsafe extern "C" fn(f64) -> f64>(f) } };
     unsafe { f(x) }
 }
 
@@ -247,7 +247,7 @@ pub fn powi(x: f64, m: i32) -> f64 {
         }
         x = x * x;
         if n % 2 != 0 {
-            y = y * x;
+            y *= x;
         }
     }
     if m < 0 { 1.0 / y } else { y }

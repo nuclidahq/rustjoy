@@ -590,18 +590,18 @@ impl<'py> Settings<'py> {
         }
     }
 
-    fn opt<T: for<'a> FromPyObjectOwned<'py>>(&mut self, key: &str) -> PyResult<Option<T>> {
+    fn opt<T: FromPyObjectOwned<'py>>(&mut self, key: &str) -> PyResult<Option<T>> {
         match self.any(key)? {
             None => Ok(None),
             Some(v) => v.extract::<T>().map(Some).map_err(|e| self.err(key, e.into())),
         }
     }
 
-    pub(crate) fn get<T: for<'a> FromPyObjectOwned<'py>>(&mut self, key: &str, default: T) -> PyResult<T> {
+    pub(crate) fn get<T: FromPyObjectOwned<'py>>(&mut self, key: &str, default: T) -> PyResult<T> {
         Ok(self.opt(key)?.unwrap_or(default))
     }
 
-    pub(crate) fn req<T: for<'a> FromPyObjectOwned<'py>>(&mut self, key: &str) -> PyResult<T> {
+    pub(crate) fn req<T: FromPyObjectOwned<'py>>(&mut self, key: &str) -> PyResult<T> {
         self.opt(key)?.ok_or_else(|| self.err(key, "a value is needed"))
     }
 

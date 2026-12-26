@@ -204,6 +204,7 @@ impl ScatteringLaw {
         if self.mat < 1 || self.mat > 9999 {
             return Err(format!("the MAT number must be 1 to 9999, not {}", self.mat));
         }
+        #[allow(clippy::neg_cmp_op_on_partial_ord)] // true for a NaN also
         if !(self.mass_ratio > 0.0) || !(self.free_cross_section > 0.0) || self.atoms < 1 {
             return Err("the mass ratio, the free cross section and the atoms must be more than 0".into());
         }

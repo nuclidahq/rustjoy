@@ -29,6 +29,14 @@ fn main() -> rustjoy::flow::Result<()> {
 | `hooks.progress()`, `hooks.log()`, `hooks.write_each(d)` | `Progress::new(w)`, `Log::new(w)`, `WriteEach::new(d)` |
 | `SettingError`, `PipelineError`, ... | `FlowError::Setting`, `FlowError::Pipeline`, ... |
 
+## The panic setting
+
+The crate needs `panic = "unwind"`, the default of Cargo. An NJOY or PREPRO
+error, and a stop by a `CancelToken`, unwind from the module to the library
+call, which returns an `Err`. With `panic = "abort"` they would stop the
+whole process with no message, so the crate does not compile with that
+setting.
+
 ## Checks at compile time
 
 `a | b` compiles only when `b` takes the data that `a` gives. These do not

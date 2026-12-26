@@ -1039,13 +1039,14 @@ pub fn photon_group_names() -> Vec<&'static str> {
 }
 
 /// The weight function (flux spectrum) of [`GroupAverage`] (NJOY `iwt`).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub enum Weight {
     /// A tabulated function: the values of an ENDF TAB1 record.
     Tabulated(Vec<f64>),
     /// Constant.
     Constant,
     /// 1/E.
+    #[default]
     InverseE,
     /// A thermal Maxwellian, 1/E and a fission spectrum.
     ThermalFission {
@@ -1074,12 +1075,6 @@ pub enum Weight {
     VitaminE,
     /// The VITAMIN-E weight function with a fine thermal part.
     VitaminEThermal,
-}
-
-impl Default for Weight {
-    fn default() -> Weight {
-        Weight::InverseE
-    }
 }
 
 impl Weight {

@@ -253,6 +253,7 @@ impl recipe::RecipeHook for PyHook {
 /// "tuple[2]", "any", ...; the warnings as (position, path, text)).
 #[pyfunction]
 #[pyo3(signature = (spec, data=None))]
+#[allow(clippy::type_complexity)] // the tuple that Python gets
 fn recipe_check(
     py: Python<'_>,
     spec: &Bound<'_, PyAny>,

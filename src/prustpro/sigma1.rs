@@ -1961,6 +1961,8 @@ impl Sigma1 {
                 point = Some(90);
             }
         }
+        // (`select` does not change: the loop ends with a `break`)
+        #[allow(clippy::while_immutable_condition)]
         while select {
             let kind = point.take().or_else(|| {
                 // 70

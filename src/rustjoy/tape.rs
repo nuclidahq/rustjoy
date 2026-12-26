@@ -272,13 +272,10 @@ impl TapeStore {
             if replaced {
                 let _ = std::fs::remove_file(&p);
             }
-            match copies.get(name).or(t) {
-                Some(t) => {
-                    if let Err(e) = t.to_file(&p) {
-                        eprintln!("cannot write {}: {}", p.display(), e);
-                    }
+            if let Some(t) = copies.get(name).or(t) {
+                if let Err(e) = t.to_file(&p) {
+                    eprintln!("cannot write {}: {}", p.display(), e);
                 }
-                None => {}
             }
         }
     }

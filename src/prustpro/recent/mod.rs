@@ -890,7 +890,7 @@ impl Recent {
         }
         self.e.lst(&t);
         self.e.tty(&t);
-        let mut lbl;
+        let lbl;
         if self.istat1 == 1 {
             self.istat1 = 1;
             self.matmin[1] = 0;

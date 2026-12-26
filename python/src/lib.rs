@@ -409,6 +409,7 @@ fn heatr<'py>(
     plot: bool,
     threads: Option<i64>,
 ) -> PyResult<Bound<'py, PyAny>> {
+    #[allow(clippy::neg_cmp_op_on_partial_ord)] // true for a NaN also
     if q_values.iter().any(|&(_, q)| !(q < 99e6)) {
         return Err(PyValueError::new_err("heatr: a variable Q value (Q >= 99e6) is not supported"));
     }
@@ -583,6 +584,7 @@ fn leapr(
     let temperatures = leapr_temps(temperatures)?;
     let secondary = secondary.map(leapr_secondary).transpose()?;
     if let Some(s) = &secondary {
+        #[allow(clippy::neg_cmp_op_on_partial_ord)] // true for a NaN also
         if !(s.b7 > 0.0) && s.temperatures.len() != temperatures.len() {
             return Err(PyValueError::new_err(
                 "leapr: the secondary scatterer needs the same number of temperatures",
@@ -1423,7 +1425,7 @@ fn plotr_err(m: &str) -> PyErr {
 
 /// A dict, or an error that names `what`.
 fn plotr_dict<'py>(d: &Bound<'py, PyAny>, what: &str) -> PyResult<Bound<'py, PyDict>> {
-    d.cast::<PyDict>().map(|d| d.clone()).map_err(|_| plotr_err(&format!("{} must be a dict", what)))
+    d.cast::<PyDict>().cloned().map_err(|_| plotr_err(&format!("{} must be a dict", what)))
 }
 
 /// The tape data of a curve from a dict (the keys are the `PlotrTapeData`

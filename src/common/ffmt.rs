@@ -140,6 +140,7 @@ fn round_even(q: u128, f: u8) -> u128 {
 
 /// The n significant digits of a finite ax > 0 as Rust's `{:.(n-1)e}`
 /// gives them: (q, k) with 10^(n-1) <= q < 10^n and exponent k.
+#[allow(clippy::neg_cmp_op_on_partial_ord)] // true for a NaN also
 fn sci_digits(ax: f64, n: usize) -> Option<(u64, i32)> {
     if !(1..=19).contains(&n) || !(ax > 0.0) || !ax.is_finite() {
         return None;
@@ -372,6 +373,7 @@ fn rjust_into(s: &[u8], dst: &mut [u8]) {
 /// real product is sufficient to know it. The rounding error of the product
 /// is below 2**-9 here; None if the exact value can be that near to a tie,
 /// where the exact conversion must decide.
+#[allow(clippy::neg_cmp_op_on_partial_ord)] // true for a NaN also
 #[inline]
 fn quick_digits(ax: f64, dd: i32) -> Option<u64> {
     const TEN: [f64; 13] = [1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12];
@@ -568,7 +570,7 @@ pub fn ep(x: f64, w: usize, d: usize, k: i32) -> String {
         for &c in &m[kk..] {
             body.push(c);
         }
-        e10 = e10 - (k - 1);
+        e10 -= k - 1;
     } else {
         body.push(b'0');
         body.push(b'.');
@@ -766,14 +768,14 @@ pub fn ep_ref(x: f64, w: usize, d: usize, k: i32) -> String {
         e10 = 0;
         if k > 0 {
             let kk = k as usize;
-            body = format!("{}.{}", &"0".repeat(kk), "0".repeat(d + 1 - kk));
+            body = format!("{}.{}", "0".repeat(kk), "0".repeat(d + 1 - kk));
         } else {
             body = format!("0.{}", "0".repeat(d));
         }
     } else if k > 0 {
         let kk = k as usize;
         body = format!("{}.{}", &mant[..kk], &mant[kk..]);
-        e10 = e10 - (k - 1);
+        e10 -= k - 1;
     } else {
         // k == 0: 0.dddd
         body = format!("0.{}", mant);

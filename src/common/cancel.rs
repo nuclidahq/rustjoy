@@ -145,7 +145,10 @@ mod tests {
         assert!(b.scope(|| a.scope(stops)));
         assert!(a.scope(|| b.scope(stops)));
         // after the scope, and out of a module, there is no effect
-        assert!(!a.scope(|| b.scope(|| ()) == () && stops()));
+        assert!(!a.scope(|| {
+            b.scope(|| ());
+            stops()
+        }));
         b.scope(check);
     }
 

@@ -1142,6 +1142,8 @@ impl Errorr {
 
         // 600
         if self.nlrs > 0 {
+            // as NJOY2016: the first pass always ends in the error below
+            #[allow(clippy::never_loop)]
             for _ns in 1..=self.nlrs {
                 c.listio(self.nendf, 0, 0, &mut a.at(self.lptr), &mut nb, &mut nw);
                 let mut l1 = self.lptr + nw;
