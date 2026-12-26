@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import platform
 import shutil
+import signal
 import subprocess
 import sys
 import sysconfig
@@ -56,6 +57,35 @@ def test_a_deck_runs_while_standard_input_stays_open(tmp_path: Path) -> None:
         finally:
             run.kill()
     check_tape100(tmp_path)
+
+
+@pytest.mark.skipif(platform.system() == "Windows", reason="POSIX signals")
+@pytest.mark.parametrize(
+    "action, status", [(signal.SIG_DFL, -signal.SIGINT), (signal.SIG_IGN, 0)], ids=["default", "ignored"]
+)
+def test_ctrl_c(action: signal.Handlers, status: int, tmp_path: Path) -> None:
+    """Ctrl-C stops the run at once, as it stops the Cargo program. When the
+    process starts with Ctrl-C ignored (``rustjoy < input &`` in a script),
+    the run continues to its end."""
+    shutil.copy(EXAMPLE / "tape20", tmp_path)
+    with subprocess.Popen(
+        SCRIPT,
+        cwd=tmp_path,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        preexec_fn=lambda: signal.signal(signal.SIGINT, action),
+    ) as run:
+        assert run.stdin is not None and run.stdout is not None
+        try:
+            # the first line of the banner: the run waits for its deck
+            run.stdout.readline()
+            run.send_signal(signal.SIGINT)
+            if action == signal.SIG_IGN:
+                run.stdin.write((EXAMPLE / "input").read_bytes())
+                run.stdin.flush()
+            assert run.wait(timeout=30) == status
+        finally:
+            run.kill()
 
 
 def test_an_njoy_error_has_the_status_of_njoy(tmp_path: Path) -> None:
