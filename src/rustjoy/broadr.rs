@@ -199,11 +199,7 @@ impl Broadr {
 
         //--read and display user input.
         let time = c.timer();
-        c.io.so(&format!(
-            "\n broadr...doppler broadening of endf data{}{}s",
-            " ".repeat(28),
-            ffmt::f(time, 8, 1)
-        ));
+        c.io.so(&format!("\n broadr...doppler broadening of endf data{}{}s", " ".repeat(28), ffmt::f(time, 8, 1)));
         c.io.se(&format!("\n broadr...{}{}s", " ".repeat(59), ffmt::f(time, 8, 1)));
         // locals that a null value leaves undefined in the Fortran are 0
         let v = c.io.input.read(&[Kind::Int, Kind::Int, Kind::Int]);
@@ -817,7 +813,12 @@ impl Broadr {
                     c.io.so(&format!("{}{}s", " ".repeat(69), ffmt::f(time, 8, 1)));
                     let brk = 9999.0f64;
                     if ntemp2 > 1 && self.tempk < brk {
-                        c.io.se(&format!("{} deg{}{}s", ffmt::f(self.tempk, 11, 1), " ".repeat(54), ffmt::f(time, 8, 1)));
+                        c.io.se(&format!(
+                            "{} deg{}{}s",
+                            ffmt::f(self.tempk, 11, 1),
+                            " ".repeat(54),
+                            ffmt::f(time, 8, 1)
+                        ));
                     } else if ntemp2 > 1 {
                         c.io.se(&format!(
                             "{} deg ({} eV){}{}s",
@@ -1002,7 +1003,19 @@ impl Broadr {
                         }
                     } else {
                         self.write_section(
-                            c, mth, ireac, nscr1, nout, &mut scr, &mut b, &mut tt, &mtr, &mti, inew, &mut bufn, &unr,
+                            c,
+                            mth,
+                            ireac,
+                            nscr1,
+                            nout,
+                            &mut scr,
+                            &mut b,
+                            &mut tt,
+                            &mtr,
+                            &mti,
+                            inew,
+                            &mut bufn,
+                            &unr,
                             [mt103, mt104, mt105, mt106, mt107],
                             [mpmin, mpmax, mdmin, mdmax, mtmin, mtmax, m3min, m3max, m4min, m4max],
                         );
@@ -1191,7 +1204,8 @@ impl Broadr {
                         }
                         if (slf + slc) != 0.0 && (sf + sc) != 0.0 {
                             etint = etint
-                                + (fnow * fnu * sf / (sf + sc) + flast * fnul * slf / (slf + slc)) * (enow - elast) / 2.0;
+                                + (fnow * fnu * sf / (sf + sc) + flast * fnul * slf / (slf + slc)) * (enow - elast)
+                                    / 2.0;
                         }
                         v1int = v1int
                             + (fnow * (fnu * sf - sf - sc) + flast * (fnul * slf - slf - slc)) * (enow - elast) / 2.0;
@@ -1533,7 +1547,16 @@ impl Broadr {
 
     // ================================================================ bfile3
     #[allow(clippy::too_many_arguments)]
-    fn bfile3(&mut self, c: &mut Ctx, iold: i32, inew: i32, bufo: &mut [f64], bufn: &mut [f64], e: &mut RV, s: &mut RM) {
+    fn bfile3(
+        &mut self,
+        c: &mut Ctx,
+        iold: i32,
+        inew: i32,
+        bufo: &mut [f64],
+        bufn: &mut [f64],
+        e: &mut RV,
+        s: &mut RM,
+    ) {
         let mut tt = RV::new(NTT + 1);
         //--set broadening indices to middle page
         self.n2left = self.n2in;
@@ -2292,7 +2315,8 @@ impl Broadr {
             // upper node first: the lower one is the upper node of the panel
             // before, which another worker is computing at the same time
             let up = nv[q].get_or_init(|| node(w, q)).clone();
-            let lo = if q == 1 { (node0.0.clone(), 0.0, node0.1) } else { nv[q - 1].get_or_init(|| node(w, q - 1)).clone() };
+            let lo =
+                if q == 1 { (node0.0.clone(), 0.0, node0.1) } else { nv[q - 1].get_or_init(|| node(w, q - 1)).clone() };
             let mut out = Vec::new();
             let (k, ek) = nodes[q];
             let mut uv = up.0.clone();
@@ -2301,7 +2325,15 @@ impl Broadr {
             w.bpf_panel(nodes[q - 1], &(lo.0, lo.2), nodes[q], &(up.0, up.2), klasts[q], shift, e, s, &mut out);
             out
         });
-        self.bpf = BpfSlot(Some(Box::new(BsCache { map: Default::default(), cur: None, ra, nthr, hits: 0, misses: 0, wait: 0.0 })));
+        self.bpf = BpfSlot(Some(Box::new(BsCache {
+            map: Default::default(),
+            cur: None,
+            ra,
+            nthr,
+            hits: 0,
+            misses: 0,
+            wait: 0.0,
+        })));
     }
 
     /// Make the values of panel p (computed by the workers) the current ones.
@@ -2472,7 +2504,10 @@ impl Broadr {
     fn bpf_done(&mut self) {
         if let Some(pf) = self.bpf.0.take() {
             if crate::util::pf_stats() {
-                eprintln!("broadr prefetch: {} hits, {} misses, {} threads, {:.2}s waiting", pf.hits, pf.misses, pf.nthr, pf.wait);
+                eprintln!(
+                    "broadr prefetch: {} hits, {} misses, {} threads, {:.2}s waiting",
+                    pf.hits, pf.misses, pf.nthr, pf.wait
+                );
             }
         }
     }
@@ -2811,4 +2846,3 @@ pub fn hnabb(n: i32, aa: f64, bb: f64) -> f64 {
     }
     con * s * sign
 }
-

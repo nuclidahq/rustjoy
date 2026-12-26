@@ -2,9 +2,9 @@
 //! bach, ll2lab, f6lab, gam102, f6psp).
 
 use super::*;
-use crate::simd2::{Lanes, F2};
 use crate::fmath::{cosh, ipow, powi, sinh};
 use crate::mathm::legndr;
+use crate::simd2::{Lanes, F2};
 
 const MXLG: usize = 65;
 
@@ -561,7 +561,10 @@ impl Groupr {
                                 tmp[ilo + 7] = 0.0;
                             }
                             if j != 0 {
-                                c.io.so(&format!(" patching low-energy distribution at{}", ffmt::e1p(tmp[ilo + 1], 10, 3)));
+                                c.io.so(&format!(
+                                    " patching low-energy distribution at{}",
+                                    ffmt::e1p(tmp[ilo + 1], 10, 3)
+                                ));
                             }
                         }
                         if self.ismooth > 0 && jzap == 1 && lep == 1 {
@@ -640,8 +643,8 @@ impl Groupr {
                                 tmp[ilo + 6 + ncyc] = fx * tmp[ilo + 6 + 2 * ncyc];
                                 tmp[ilo + 6 + ncyc] = sigfig(tmp[ilo + 6 + ncyc], 6, 0);
                                 for i in 1..=(ncyc - 1) {
-                                    tmp[ilo + 6 + ncyc + i] =
-                                        tmp[ilo + 6 + 2 * ncyc + i] * sqrt(tmp[ilo + 6 + ncyc] / tmp[ilo + 6 + 2 * ncyc]);
+                                    tmp[ilo + 6 + ncyc + i] = tmp[ilo + 6 + 2 * ncyc + i]
+                                        * sqrt(tmp[ilo + 6 + ncyc] / tmp[ilo + 6 + 2 * ncyc]);
                                 }
                                 if nn > 1 {
                                     cxx = cxx
@@ -995,7 +998,8 @@ impl Groupr {
                             let (elo, ehi) = (self.sv.m6_elo, self.sv.m6_ehi);
                             // the bounds of the groups; the first is 0 and
                             // the last emax
-                            let mut bounds: Vec<f64> = (1..=ng + 1).map(|j| self.egv(which, j) * (1.0 - small)).collect();
+                            let mut bounds: Vec<f64> =
+                                (1..=ng + 1).map(|j| self.egv(which, j) * (1.0 - small)).collect();
                             if ng > 0 {
                                 bounds[0] = 0.0;
                                 bounds[ng as usize] = emax * (1.0 - small);
@@ -1201,12 +1205,8 @@ impl Groupr {
             }
         }
         if (sum - 1.0).abs() > tol {
-            let s = format!(
-                "mt={} e={} lab sum={}",
-                ffmt::i(c.mth, 3),
-                ffmt::e1p(cc[inow + 1], 10, 3),
-                ffmt::f(sum, 6, 3)
-            );
+            let s =
+                format!("mt={} e={} lab sum={}", ffmt::i(c.mth, 3), ffmt::e1p(cc[inow + 1], 10, 3), ffmt::f(sum, 6, 3));
             c.mess("cm2lab", "lab normalization problem ", &s);
         }
 
@@ -1496,7 +1496,8 @@ impl Groupr {
                         x[i] = x[i - 1];
                         x[i - 1] = u;
                         let (lo, hi) = y.split_at_mut(i);
-                        for ((lo, hi), &yt) in lo[i - 1][1..=nlu].iter_mut().zip(&mut hi[0][1..=nlu]).zip(&yt[1..=nlu]) {
+                        for ((lo, hi), &yt) in lo[i - 1][1..=nlu].iter_mut().zip(&mut hi[0][1..=nlu]).zip(&yt[1..=nlu])
+                        {
                             *hi = *lo;
                             *lo = yt;
                         }
@@ -1874,7 +1875,16 @@ impl Groupr {
 
     /// Change a law 7 lab angle-energy distribution into a lab Legendre
     /// coefficient representation in law 1 format.
-    pub(super) fn ll2lab(&mut self, c: &mut Ctx, inow: i32, jnow: &mut i32, lnow: &mut i32, cc: &mut RV, nl: i32, max: i32) {
+    pub(super) fn ll2lab(
+        &mut self,
+        c: &mut Ctx,
+        inow: i32,
+        jnow: &mut i32,
+        lnow: &mut i32,
+        cc: &mut RV,
+        nl: i32,
+        max: i32,
+    ) {
         const QP: [f64; 8] = [
             -0.9602898565e0,
             -0.7966664774e0,

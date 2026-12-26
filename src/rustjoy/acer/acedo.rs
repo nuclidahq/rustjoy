@@ -1,7 +1,9 @@
 //! `acedo`: ACE dosimetry data (`iopt=3`) and the dosimetry fix path.
 
 use super::acecm::{fix, mtname};
-use super::acefile::{read_header, read_xss_bin, read_xss_text, write_bin, write_dir, write_header_text, AceId, FirstLine};
+use super::acefile::{
+    read_header, read_xss_bin, read_xss_text, write_bin, write_dir, write_header_text, AceId, FirstLine,
+};
 use super::{rd_a, rd_f, Acer};
 use crate::endf::Ctx;
 use crate::farr::RV;
@@ -38,10 +40,7 @@ pub struct Dos {
 
 impl Dos {
     pub fn new() -> Dos {
-        Dos {
-            id: AceId::new(' '),
-            ..Default::default()
-        }
+        Dos { id: AceId::new(' '), ..Default::default() }
     }
 
     /// The 48 integers of the nxs and jxs blocks, in file order.
@@ -369,9 +368,8 @@ impl Acer {
         //--read type 1 or type 2 ace format file
         c.openz(nin, 0);
         // a type 2 header holds one value each of jxsd and jxsd2
-        const BIN_INTS: [usize; 26] = [
-            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 36, 37, 47,
-        ];
+        const BIN_INTS: [usize; 26] =
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 36, 37, 47];
         let mut ints = self.dos.ints();
         let head = read_header(c, nin, itype, mcnpx, FirstLine::Standard, &mut self.dos.id, &mut ints, &BIN_INTS);
         self.dos.set_ints(&ints);
@@ -460,7 +458,9 @@ impl Acer {
                 if lim > 12 {
                     // the format would start again with ' reaction mt',
                     // i6,3x,a10 and get an integer for a10
-                    fatal_runtime("Fortran runtime error: Expected CHARACTER for item 15 in formatted transfer, got INTEGER");
+                    fatal_runtime(
+                        "Fortran runtime error: Expected CHARACTER for item 15 in formatted transfer, got INTEGER",
+                    );
                 }
                 let mut s = String::new();
                 for i in 1..=lim {

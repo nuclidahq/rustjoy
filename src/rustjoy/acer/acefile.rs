@@ -225,14 +225,18 @@ pub fn read_xss_bin(c: &mut Ctx, nin: i32, nrec: i32, len2: i32, ner: i32, xss: 
 
 /// Write the header of a type 1 file: the id and the comment `hk`,
 /// `(4(i7,f11.0))` of the (iz,aw) pairs and `(8i9)` of `ints`.
-pub fn write_header_text(c: &mut Ctx, nout: i32, id: &AceId, mcnpx: i32, hk: &str, izn: &[i32; 16], awn: &[f64; 16], ints: &[i32]) {
-    let l1 = format!(
-        "{}{} {} {}",
-        id.hz_field(mcnpx),
-        ffmt::f(id.aw0, 12, 6),
-        ffmt::e1p(id.tz, 11, 4),
-        fix(&id.hd, 10)
-    );
+pub fn write_header_text(
+    c: &mut Ctx,
+    nout: i32,
+    id: &AceId,
+    mcnpx: i32,
+    hk: &str,
+    izn: &[i32; 16],
+    awn: &[f64; 16],
+    ints: &[i32],
+) {
+    let l1 =
+        format!("{}{} {} {}", id.hz_field(mcnpx), ffmt::f(id.aw0, 12, 6), ffmt::e1p(id.tz, 11, 4), fix(&id.hd, 10));
     c.io.write_line(nout, &l1);
     c.io.write_line(nout, &format!("{}{}", fix(hk, 70), fix(&id.hm, 10)));
     write_izaw(c, nout, izn, awn);
@@ -304,7 +308,17 @@ pub fn write_bin(
 /// Write the line of the MCNP directory on `ndir`:
 /// `(a10,f12.6,' filename route',i2,' 1 ',iw,2i6,1p,e10.3)` with `iw`
 /// = `len_width` (8, or 9 for thermal data).
-pub fn write_dir(c: &mut Ctx, ndir: i32, id: &AceId, mcnpx: i32, itype: i32, len2: i32, lrec: i32, nern: i32, len_width: usize) {
+pub fn write_dir(
+    c: &mut Ctx,
+    ndir: i32,
+    id: &AceId,
+    mcnpx: i32,
+    itype: i32,
+    len2: i32,
+    lrec: i32,
+    nern: i32,
+    len_width: usize,
+) {
     c.openz(ndir, 1);
     let s = format!(
         "{}{} filename route{} 1 {}{}{}{}",

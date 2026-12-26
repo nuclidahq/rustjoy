@@ -77,7 +77,12 @@ impl Recent {
 /// and cross sections the main program will ask for.
 fn simulate(sx: &mut Sx, c: &Ctx, knode: i32) -> Option<Map> {
     let mut out: Map = HashMap::new();
-    let es = subint(c.enode[(knode - 1) as usize], c.enode[knode as usize], c.widnod[(knode - 1) as usize], c.widnod[knode as usize]);
+    let es = subint(
+        c.enode[(knode - 1) as usize],
+        c.enode[knode as usize],
+        c.widnod[(knode - 1) as usize],
+        c.widnod[knode as usize],
+    );
     let mut calc = |sx: &mut Sx, e: f64| -> Option<[f64; MAXNREACT + 1]> {
         if let Some(v) = out.get(&e.to_bits()) {
             return Some(*v);
@@ -124,7 +129,11 @@ fn simulate(sx: &mut Sx, c: &Ctx, knode: i32) -> Option<Map> {
                     lbl = 100;
                 }
                 100 => {
-                    let errxc3 = if c.maxer3 > 1 { errok2_val(emid, &c.ener3, &c.er3, c.maxer3, &mut miner2) } else { c.ec.errxc3 };
+                    let errxc3 = if c.maxer3 > 1 {
+                        errok2_val(emid, &c.ener3, &c.er3, c.maxer3, &mut miner2)
+                    } else {
+                        c.ec.errxc3
+                    };
                     let de = eb - ea;
                     let wta = (eb - emid) / de;
                     let wtb = (emid - ea) / de;

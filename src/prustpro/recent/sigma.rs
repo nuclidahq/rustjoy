@@ -177,7 +177,8 @@ impl Recent {
                 let mut f = [[b' '; 11]; 2];
                 out9(e1, &mut f[0]);
                 out9(e2, &mut f[1]);
-                let what = if matches!(err, SigErr::RhoZero(..)) { "Scattering Radius" } else { "Unresolved Parameters" };
+                let what =
+                    if matches!(err, SigErr::RhoZero(..)) { "Scattering Radius" } else { "Unresolved Parameters" };
                 t.nl().nl().nl().s(" ERROR - Interpolating ").s(what).s(".").nl();
                 t.s("         Illegal Interpolation Over ZERO Length Interval.").nl();
                 t.s("         E1,E2=").b(&f[0]).x(1).b(&f[1]).nl();
@@ -200,7 +201,9 @@ impl Recent {
                 t.s("         Interpolation Code=");
                 self.e.both(&t);
                 // the first item of the list is a character: a run-time error
-                crate::prustpro::endfio_sr::fatal("Fortran runtime error: Expected INTEGER for item 1 in formatted transfer, got CHARACTER");
+                crate::prustpro::endfio_sr::fatal(
+                    "Fortran runtime error: Expected INTEGER for item 1 in formatted transfer, got CHARACTER",
+                );
             }
             SigErr::UpCode(intx) => {
                 t.nl().nl().nl().s(" ERROR - Interpolating Unresolved Parameters.").nl();

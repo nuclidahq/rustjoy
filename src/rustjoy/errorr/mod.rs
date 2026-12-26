@@ -37,8 +37,8 @@ mod covout;
 mod gendf;
 mod grid;
 mod grpav;
-mod mf3435;
 mod mf32;
+mod mf3435;
 mod resfun;
 mod rpxsamm;
 
@@ -546,7 +546,6 @@ impl Errorr {
         Self::default()
     }
 
-
     /// Produce cross section covariances from error files in ENDF format.
     pub fn errorr(&mut self, c: &mut Ctx) {
         let (mut nb, mut nw) = (0i32, 0i32);
@@ -579,11 +578,7 @@ impl Errorr {
         self.ncove = 0;
         self.ncovl = 0;
         let time = c.timer();
-        c.io.so(&format!(
-            "\n errorr...produce cross section covariances{}{}s",
-            " ".repeat(26),
-            ffmt::f(time, 8, 1)
-        ));
+        c.io.so(&format!("\n errorr...produce cross section covariances{}{}s", " ".repeat(26), ffmt::f(time, 8, 1)));
         c.io.se(&format!("\n errorr...{}{}s", " ".repeat(59), ffmt::f(time, 8, 1)));
         self.ngout = 0;
         self.nout = 0;
@@ -1318,11 +1313,8 @@ impl Errorr {
         c.contio(self.nendf, 0, 0, &mut scr.at(1), &mut nb, &mut nw);
         let nfissp = c.n1h;
         if self.ifissp > nfissp {
-            let strng = format!(
-                "User ifissp ({}) not found.  Max on file is {}.",
-                ffmt::i(self.ifissp, 2),
-                ffmt::i(nfissp, 2)
-            );
+            let strng =
+                format!("User ifissp ({}) not found.  Max on file is {}.", ffmt::i(self.ifissp, 2), ffmt::i(nfissp, 2));
             c.error("errorr", &strng, " ");
         }
         let mut i = 0;

@@ -2,8 +2,8 @@
 //! from MF=3 cross sections and MF=9 multiplicities. Input `ACTIVATE.INP`,
 //! listing `ACTIVATE.LST`.
 
-use crate::prustpro::endfio::{ctl, dp, fint, in9, out9, terpit, zaholm, Endf};
 use crate::ffmt::i;
+use crate::prustpro::endfio::{ctl, dp, fint, in9, out9, terpit, zaholm, Endf};
 use crate::prustpro::fio::{self, Rd, L};
 use crate::prustpro::linear::blank;
 
@@ -77,10 +77,21 @@ impl Act {
 
     fn report(&mut self) {
         if self.n2mati > 0 || self.n2mato > 0 {
-            let s = format!("{d}\n{} MAT Totals{}{}\n{d}", " ".repeat(45), i(self.n2mati, 7), i(self.n2mato, 7), d = dash());
+            let s = format!(
+                "{d}\n{} MAT Totals{}{}\n{d}",
+                " ".repeat(45),
+                i(self.n2mati, 7),
+                i(self.n2mato, 7),
+                d = dash()
+            );
             self.io.both(&s);
         } else {
-            let s = L::new().s(" ").b(&self.zabcd2).s(&i(self.lstmat, 5)).s(&" ".repeat(8)).s(" WARNING - No MF=10 to create - will copy MAT");
+            let s = L::new()
+                .s(" ")
+                .b(&self.zabcd2)
+                .s(&i(self.lstmat, 5))
+                .s(&" ".repeat(8))
+                .s(" WARNING - No MF=10 to create - will copy MAT");
             self.io.both(&s);
         }
         self.io.maxie3(1);
@@ -371,7 +382,11 @@ impl Act {
                     self.intlaw();
                     let n9 = self.io.ld.n2;
                     if n9 < 2 || n9 > MAXPOINT as i32 {
-                        self.io.both(format!(" ERROR - N2={} (MUST be 2 to {})\n Execution Terminated", i(n9, 8), i(MAXPOINT as i32, 8)));
+                        self.io.both(format!(
+                            " ERROR - N2={} (MUST be 2 to {})\n Execution Terminated",
+                            i(n9, 8),
+                            i(MAXPOINT as i32, 8)
+                        ));
                         self.io.enderror();
                     }
                     self.n9 = n9 as usize;

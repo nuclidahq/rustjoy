@@ -41,7 +41,11 @@ impl std::fmt::Write for Buf {
         for &c in s.as_bytes() {
             self.push(c);
         }
-        if self.over { Err(std::fmt::Error) } else { Ok(()) }
+        if self.over {
+            Err(std::fmt::Error)
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -189,7 +193,13 @@ fn fixed_digits(ax: f64, dd: usize, b: &mut Buf) -> bool {
         nd += 1;
     }
     // digits most significant first: dg[nd-1] .. dg[0]
-    let digit = |j: usize| -> u8 { if j < nd { dg[j] } else { b'0' } };
+    let digit = |j: usize| -> u8 {
+        if j < nd {
+            dg[j]
+        } else {
+            b'0'
+        }
+    };
     let nint = if nd > dd { nd - dd } else { 1 };
     for j in (dd..dd + nint).rev() {
         b.push(digit(j));
@@ -1005,27 +1015,17 @@ pub fn read_f(fld: &[u8], d: usize) -> Result<f64, ReadError> {
 
 /// `Iw` input (blank-null).
 pub fn read_i_ref(fld: &[u8]) -> Result<i32, ReadError> {
-    let s: String = fld
-        .iter()
-        .filter(|c| **c != b' ' && **c != b'\t')
-        .map(|c| *c as char)
-        .collect();
+    let s: String = fld.iter().filter(|c| **c != b' ' && **c != b'\t').map(|c| *c as char).collect();
     if s.is_empty() {
         return Ok(0);
     }
     let t = s.strip_prefix('+').unwrap_or(&s);
-    t.parse::<i64>()
-        .map(|v| v as i32)
-        .map_err(|_| ReadError(format!("Bad value during integer read: '{}'", s)))
+    t.parse::<i64>().map(|v| v as i32).map_err(|_| ReadError(format!("Bad value during integer read: '{}'", s)))
 }
 
 /// `Fw.d` / `Ew.d` input (blank-null), for the given d.
 pub fn read_f_ref(fld: &[u8], d: usize) -> Result<f64, ReadError> {
-    let s: Vec<u8> = fld
-        .iter()
-        .copied()
-        .filter(|c| *c != b' ' && *c != b'\t')
-        .collect();
+    let s: Vec<u8> = fld.iter().copied().filter(|c| *c != b' ' && *c != b'\t').collect();
     if s.is_empty() {
         return Ok(0.0);
     }
@@ -1043,7 +1043,11 @@ pub fn read_f_ref(fld: &[u8], d: usize) -> Result<f64, ReadError> {
     while i < s.len() {
         let c = s[i];
         if c.is_ascii_digit() {
-            if seen_point { fpart.push(c as char) } else { ipart.push(c as char) }
+            if seen_point {
+                fpart.push(c as char)
+            } else {
+                ipart.push(c as char)
+            }
             ndig += 1;
             i += 1;
         } else if c == b'.' && !seen_point {

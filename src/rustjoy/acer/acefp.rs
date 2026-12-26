@@ -117,7 +117,12 @@ impl Acer {
         let mut iif: i32 = 0;
         let mut iic: i32 = 0;
         let mut mtl: i32 = 0;
-        let mut u = Ur { ee: vec![0.0; PLTUMX + 1], s0: vec![0.0; PLTUMX + 1], s1: vec![0.0; PLTUMX + 1], s2: vec![0.0; PLTUMX + 1] };
+        let mut u = Ur {
+            ee: vec![0.0; PLTUMX + 1],
+            s0: vec![0.0; PLTUMX + 1],
+            s1: vec![0.0; PLTUMX + 1],
+            s2: vec![0.0; PLTUMX + 1],
+        };
         let (mut major, mut minor) = (0i32, 0i32);
 
         //--start the viewr input text
@@ -1903,7 +1908,7 @@ impl Acer {
                 if law == 18 {
                     // nothing to plot
 
-                //--law 4
+                    //--law 4
                 } else if law == 4 {
                     let mut zmin = 1000.0;
                     let mut zmax1 = 0.0;
@@ -2106,9 +2111,8 @@ impl Acer {
                                 let mut k = 0;
                                 for j in 1..=nn {
                                     let ep = xss[j + loci];
-                                    let skip = ep < xmin
-                                        || ep > xmax
-                                        || (nn > 500 && ep < xlast + thin && j != 1 && j != nn);
+                                    let skip =
+                                        ep < xmin || ep > xmax || (nn > 500 && ep < xlast + thin && j != 1 && j != nn);
                                     if !skip {
                                         let mut p = xss[j + nn + loci];
                                         if j <= nd {
@@ -2358,7 +2362,15 @@ impl Acer {
         qt(c, o, "<d>elayed neutron spectra");
         let xtag = step * xmin;
         let ytag = ymax / 30.0;
-        axes(c, o, &tagl("4 0 2 1", xtag, ytag), (xmin, xmax, one), "<e>nergy (<m>e<v>)", (ymin, ymax, one), "<p>robability");
+        axes(
+            c,
+            o,
+            &tagl("4 0 2 1", xtag, ytag),
+            (xmin, xmax, one),
+            "<e>nergy (<m>e<v>)",
+            (ymin, ymax, one),
+            "<p>robability",
+        );
         for i in 1..=ndnf {
             if i > 1 {
                 w(c, o, &format!("{}/", ffmt::i(i, 2)));
@@ -2369,7 +2381,12 @@ impl Acer {
             w(
                 c,
                 o,
-                &format!("{Q}group{} frac{} decay/shake{}{Q}/", ffmt::i(i, 2), ffmt::f(frac, 7, 4), ffmt::e1p(decay, 10, 3)),
+                &format!(
+                    "{Q}group{} frac{} decay/shake{}{Q}/",
+                    ffmt::i(i, 2),
+                    ffmt::f(frac, 7, 4),
+                    ffmt::e1p(decay, 10, 3)
+                ),
             );
             w(c, o, "0/");
             let mut m = n;
@@ -2636,81 +2653,82 @@ impl Acer {
         }
 
         //--the law 4 part of a spectrum at energy et (shared by both)
-        let law4spec = |loc1: i32, et: f64, delta: f64, y: f64, s: f64, shift: bool, spect: &mut Vec<f64>, ymax: &mut f64| {
-            let loc1 = skip4(loc1);
-            let ne = x(loc1);
-            for ie in 1..=ne {
-                let mut iflag = 0;
-                if ie < ne && xss[ie + loc1] <= et && xss[ie + 1 + loc1] > et {
-                    iflag = 1;
-                }
-                if ie > 1 && xss[ie - 1 + loc1] <= et && xss[ie + loc1] > et {
-                    iflag = 1;
-                }
-                if iflag != 1 {
-                    continue;
-                }
-                let f = if xss[ie + loc1] <= et {
-                    (xss[ie + 1 + loc1] - et) / (xss[ie + 1 + loc1] - xss[ie + loc1])
-                } else {
-                    (et - xss[ie - 1 + loc1]) / (xss[ie + loc1] - xss[ie - 1 + loc1])
-                };
-                let mut loci = nint(xss[ie + ne + loc1] + dlwp as f64 - 1.0);
-                let intt = x(loci) % 10;
-                let nd = x(loci) / 10;
-                let n = x(loci + 1);
-                loci += 1;
-                if nd != 0 {
-                    for j in 1..=nd {
-                        let mut ep = xss[j + loci];
-                        if shift && ep < zero {
-                            ep = -ep + e14 * aw0 / (aw0 + awi);
-                        }
-                        let p = xss[j + n + loci];
-                        let iii = 1.max(nint(ep / delta));
-                        if iii <= 2000 {
-                            let v = &mut spect[iii as usize];
-                            *v = *v + f * p / delta;
-                            if *v > *ymax {
-                                *ymax = *v;
-                            }
-                        }
+        let law4spec =
+            |loc1: i32, et: f64, delta: f64, y: f64, s: f64, shift: bool, spect: &mut Vec<f64>, ymax: &mut f64| {
+                let loc1 = skip4(loc1);
+                let ne = x(loc1);
+                for ie in 1..=ne {
+                    let mut iflag = 0;
+                    if ie < ne && xss[ie + loc1] <= et && xss[ie + 1 + loc1] > et {
+                        iflag = 1;
                     }
-                }
-                if !shift || n > nd {
-                    for ii in 1..=2000 {
-                        let eii = delta * ii as f64;
-                        for j in nd + 1..=n {
-                            let mut iflag = 0;
-                            if intt == 1 && j < n && xss[j + loci] <= eii && xss[j + loci + 1] > eii {
-                                iflag = 1;
+                    if ie > 1 && xss[ie - 1 + loc1] <= et && xss[ie + loc1] > et {
+                        iflag = 1;
+                    }
+                    if iflag != 1 {
+                        continue;
+                    }
+                    let f = if xss[ie + loc1] <= et {
+                        (xss[ie + 1 + loc1] - et) / (xss[ie + 1 + loc1] - xss[ie + loc1])
+                    } else {
+                        (et - xss[ie - 1 + loc1]) / (xss[ie + loc1] - xss[ie - 1 + loc1])
+                    };
+                    let mut loci = nint(xss[ie + ne + loc1] + dlwp as f64 - 1.0);
+                    let intt = x(loci) % 10;
+                    let nd = x(loci) / 10;
+                    let n = x(loci + 1);
+                    loci += 1;
+                    if nd != 0 {
+                        for j in 1..=nd {
+                            let mut ep = xss[j + loci];
+                            if shift && ep < zero {
+                                ep = -ep + e14 * aw0 / (aw0 + awi);
                             }
-                            if intt != 1 && j < n && xss[j + loci] <= eii && xss[j + loci + 1] > eii {
-                                iflag = 1;
-                            }
-                            if intt != 1 && j > 1 && xss[j - 1 + loci] <= eii && xss[j + loci] > eii {
-                                iflag = 1;
-                            }
-                            if iflag == 1 {
-                                let g = if intt == 1 {
-                                    1.0
-                                } else if xss[j + loci] <= eii {
-                                    (xss[j + loci + 1] - eii) / (xss[j + loci + 1] - xss[j + loci])
-                                } else {
-                                    (eii - xss[j + loci - 1]) / (xss[j + loci] - xss[j + loci - 1])
-                                };
-                                let p = xss[j + n + loci];
-                                let v = &mut spect[ii as usize];
-                                *v = *v + y * s * p * f * g;
+                            let p = xss[j + n + loci];
+                            let iii = 1.max(nint(ep / delta));
+                            if iii <= 2000 {
+                                let v = &mut spect[iii as usize];
+                                *v = *v + f * p / delta;
                                 if *v > *ymax {
                                     *ymax = *v;
                                 }
                             }
                         }
                     }
+                    if !shift || n > nd {
+                        for ii in 1..=2000 {
+                            let eii = delta * ii as f64;
+                            for j in nd + 1..=n {
+                                let mut iflag = 0;
+                                if intt == 1 && j < n && xss[j + loci] <= eii && xss[j + loci + 1] > eii {
+                                    iflag = 1;
+                                }
+                                if intt != 1 && j < n && xss[j + loci] <= eii && xss[j + loci + 1] > eii {
+                                    iflag = 1;
+                                }
+                                if intt != 1 && j > 1 && xss[j - 1 + loci] <= eii && xss[j + loci] > eii {
+                                    iflag = 1;
+                                }
+                                if iflag == 1 {
+                                    let g = if intt == 1 {
+                                        1.0
+                                    } else if xss[j + loci] <= eii {
+                                        (xss[j + loci + 1] - eii) / (xss[j + loci + 1] - xss[j + loci])
+                                    } else {
+                                        (eii - xss[j + loci - 1]) / (xss[j + loci] - xss[j + loci - 1])
+                                    };
+                                    let p = xss[j + n + loci];
+                                    let v = &mut spect[ii as usize];
+                                    *v = *v + y * s * p * f * g;
+                                    if *v > *ymax {
+                                        *ymax = *v;
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-            }
-        };
+            };
 
         //--the s value of reaction mtmult at energy index iie
         let sval = |mtmult: i32, iie: i32, s: f64| -> f64 {
@@ -2989,7 +3007,11 @@ impl Acer {
             let val = |hpd: i32, naa: i32, ie: i32, ipt: i32| -> f64 {
                 if prod {
                     let xs = xss[hpd + 1 + ie];
-                    if ipt == 2 { xs / 5.0 } else { xs }
+                    if ipt == 2 {
+                        xs / 5.0
+                    } else {
+                        xs
+                    }
                 } else {
                     xss[hpd + 1 + naa + ie]
                 }
@@ -3035,7 +3057,15 @@ impl Acer {
                 }
                 let ytag = ymin / 10.0 + 9.0 * ymax / 10.0;
                 let yl = if prod { "<c>ross section (barns)" } else { "<m>e<v>/collision" };
-                axes(c, o, &tagl("1 0 2 1", xtag, ytag), (xmin, xmax, xstep), "<e>nergy (<m>e<v>)", (ymin, ymax, ystep), yl);
+                axes(
+                    c,
+                    o,
+                    &tagl("1 0 2 1", xtag, ytag),
+                    (xmin, xmax, xstep),
+                    "<e>nergy (<m>e<v>)",
+                    (ymin, ymax, ystep),
+                    yl,
+                );
                 let thin = (xmax - xmin) / nden as f64;
                 for ii in 1..=ntype {
                     let ipt = x(ptype + ii - 1);

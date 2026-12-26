@@ -325,7 +325,6 @@ pub struct Groupr {
     sv: mf6::Saved,
 }
 
-
 impl Default for Groupr {
     fn default() -> Self {
         Groupr {
@@ -1122,17 +1121,8 @@ impl Groupr {
                                                 loop {
                                                     // 530
                                                     self.panel(
-                                                        c,
-                                                        &mut elo,
-                                                        &mut enext,
-                                                        &mut ans,
-                                                        &mut ff,
-                                                        &mut nl,
-                                                        nz,
-                                                        &mut ng2,
-                                                        &mut ig2lo,
-                                                        nlg,
-                                                        ng2g,
+                                                        c, &mut elo, &mut enext, &mut ans, &mut ff, &mut nl, nz,
+                                                        &mut ng2, &mut ig2lo, nlg, ng2g,
                                                     );
                                                     if enext == ehi {
                                                         break;
@@ -1154,7 +1144,16 @@ impl Groupr {
                                                     ig2lo = 0;
                                                     if ig >= self.jconst {
                                                         let mut jc = self.jconst;
-                                                        self.displa(c, ig, &mut prod, nl, nz, &mut jc, &mut ig2lo, &mut igzero);
+                                                        self.displa(
+                                                            c,
+                                                            ig,
+                                                            &mut prod,
+                                                            nl,
+                                                            nz,
+                                                            &mut jc,
+                                                            &mut ig2lo,
+                                                            &mut igzero,
+                                                        );
                                                         self.jconst = jc;
                                                     }
                                                 } else {
@@ -1230,9 +1229,27 @@ impl Groupr {
                                                         scr[5] = self.lrflag as f64;
                                                         scr[6] = ngi as f64;
                                                         c.contio(0, self.ngout2, 0, &mut scr.at(1), &mut nb, &mut nw);
-                                                        self.displa(c, -1, &mut ans, nl, nz, &mut ng2, &mut ig2lo, &mut igzero);
+                                                        self.displa(
+                                                            c,
+                                                            -1,
+                                                            &mut ans,
+                                                            nl,
+                                                            nz,
+                                                            &mut ng2,
+                                                            &mut ig2lo,
+                                                            &mut igzero,
+                                                        );
                                                     }
-                                                    self.displa(c, ig, &mut ans, nl, nz, &mut ng2, &mut ig2lo, &mut igzero);
+                                                    self.displa(
+                                                        c,
+                                                        ig,
+                                                        &mut ans,
+                                                        nl,
+                                                        nz,
+                                                        &mut ng2,
+                                                        &mut ig2lo,
+                                                        &mut igzero,
+                                                    );
                                                 }
 
                                                 //--write group constants on output tape
@@ -1259,11 +1276,25 @@ impl Groupr {
                                                                     scr[j] = ans[(il, iz, it)];
                                                                     if j >= (c.npage + ibase) || i == lim {
                                                                         if ibase != 0 {
-                                                                            c.listio(0, self.ngout2, 0, &mut scr.at(1), &mut nb, &mut j);
+                                                                            c.listio(
+                                                                                0,
+                                                                                self.ngout2,
+                                                                                0,
+                                                                                &mut scr.at(1),
+                                                                                &mut nb,
+                                                                                &mut j,
+                                                                            );
                                                                             ibase = 0;
                                                                             j = 0;
                                                                         } else {
-                                                                            c.moreio(0, self.ngout2, 0, &mut scr.at(1), &mut nb, &mut nw);
+                                                                            c.moreio(
+                                                                                0,
+                                                                                self.ngout2,
+                                                                                0,
+                                                                                &mut scr.at(1),
+                                                                                &mut nb,
+                                                                                &mut nw,
+                                                                            );
                                                                             j = 0;
                                                                         }
                                                                     }

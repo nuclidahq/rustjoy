@@ -22,9 +22,12 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
 
 use njoy::api::{
-    self, AcerFast, AcerOpts, AcerOutput, AcerThermal, BroadrOpts, CcccrBrkoxs, CcccrChi, CcccrIsotope, CcccrIsotopeData, CcccrIsotxs, CcccrOpts, CcccrValues, CovrLibrary, CovrOpts, DataKind, DtfrOpts, ErrorrOpts, ErrorrTapes, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts,
-    LeaprOpts, LeaprSecondary, LeaprTemp, MatxsrOpts, MatxsrTapes, MixrOpts, PlotrAxes, PlotrCurve, PlotrData, PlotrOpts, PlotrPage, PlotrTapeData, PowrFast, PowrLib, PowrOpts, PowrThermal, PurrOpts, ReconrOpts,
-    ResxsrOpts, SelectOpts, TapeOutput, ThermrOpts, UnresrOpts, WimsrBurnup, WimsrGroups, WimsrOpts,
+    self, AcerFast, AcerOpts, AcerOutput, AcerThermal, BroadrOpts, CcccrBrkoxs, CcccrChi, CcccrIsotope,
+    CcccrIsotopeData, CcccrIsotxs, CcccrOpts, CcccrValues, CovrLibrary, CovrOpts, DataKind, DtfrOpts, ErrorrOpts,
+    ErrorrTapes, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts, LeaprOpts, LeaprSecondary, LeaprTemp, MatxsrOpts,
+    MatxsrTapes, MixrOpts, PlotrAxes, PlotrCurve, PlotrData, PlotrOpts, PlotrPage, PlotrTapeData, PowrFast, PowrLib,
+    PowrOpts, PowrThermal, PurrOpts, ReconrOpts, ResxsrOpts, SelectOpts, TapeOutput, ThermrOpts, UnresrOpts,
+    WimsrBurnup, WimsrGroups, WimsrOpts,
 };
 use njoy::deck::{self, Options};
 use njoy::tape::{self, Mode};
@@ -233,10 +236,7 @@ fn njoy_error(py: Python<'_>, e: deck::NjoyError) -> PyErr {
 }
 
 /// Run `f` without the GIL; a module error becomes `NjoyError`.
-fn run<T: Send>(
-    py: Python<'_>,
-    f: impl FnOnce() -> Result<T, deck::NjoyError> + Send,
-) -> PyResult<T> {
+fn run<T: Send>(py: Python<'_>, f: impl FnOnce() -> Result<T, deck::NjoyError> + Send) -> PyResult<T> {
     py.detach(f).map_err(|e| njoy_error(py, e))
 }
 
@@ -283,7 +283,12 @@ fn select_materials(
         "endf" => DataKind::Endf,
         "gendf" => DataKind::Gendf,
         "covariance" => DataKind::Covariance,
-        _ => return Err(PyValueError::new_err(format!("kind must be \"endf\", \"gendf\" or \"covariance\", not {:?}", kind))),
+        _ => {
+            return Err(PyValueError::new_err(format!(
+                "kind must be \"endf\", \"gendf\" or \"covariance\", not {:?}",
+                kind
+            )))
+        }
     };
     if tapes.len() > 70 {
         return Err(PyValueError::new_err("select_materials: more than 70 tapes"));
@@ -586,9 +591,7 @@ fn leapr(
     if let Some(s) = &secondary {
         #[allow(clippy::neg_cmp_op_on_partial_ord)] // true for a NaN also
         if !(s.b7 > 0.0) && s.temperatures.len() != temperatures.len() {
-            return Err(PyValueError::new_err(
-                "leapr: the secondary scatterer needs the same number of temperatures",
-            ));
+            return Err(PyValueError::new_err("leapr: the secondary scatterer needs the same number of temperatures"));
         }
     }
     let l = LeaprOpts {
@@ -898,11 +901,20 @@ fn matxsr(
             Err(_) => m.extract::<(String, i32, Option<i32>)>(),
         })
         .collect::<PyResult<Vec<_>>>()?;
-    let x = MatxsrOpts { version, user: user.to_string(), text, particles, data_types, materials, output: parse_mode(output)? };
+    let x = MatxsrOpts {
+        version,
+        user: user.to_string(),
+        text,
+        particles,
+        data_types,
+        materials,
+        output: parse_mode(output)?,
+    };
     let ts = [neutron, photoatomic, proton, deuteron, triton, he3, alpha, photonuclear].map(|t| t.as_ref().map(get));
     let o = options(threads)?;
     run(py, || {
-        let [neutron, photoatomic, proton, deuteron, triton, he3, alpha, photonuclear] = ts.each_ref().map(|t| t.as_ref());
+        let [neutron, photoatomic, proton, deuteron, triton, he3, alpha, photonuclear] =
+            ts.each_ref().map(|t| t.as_ref());
         let t = MatxsrTapes { neutron, photoatomic, proton, deuteron, triton, he3, alpha, photonuclear };
         api::matxsr(&t, &x, &o)
     })
@@ -1643,7 +1655,9 @@ fn acer_fast<'py>(
     let a = acer_opts(hk, suff, iprint, mcnpx, izaopt, iz_aw, output)?;
     let thin = match thin {
         None => [None; 3],
-        Some(v) if v.len() <= 3 => [v.first().copied().flatten(), v.get(1).copied().flatten(), v.get(2).copied().flatten()],
+        Some(v) if v.len() <= 3 => {
+            [v.first().copied().flatten(), v.get(1).copied().flatten(), v.get(2).copied().flatten()]
+        }
         Some(_) => return Err(PyValueError::new_err("acer: thin has up to 3 values")),
     };
     let f = AcerFast { mat, temp, newfor, iopp, ismooth, thin };

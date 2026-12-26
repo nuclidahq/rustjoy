@@ -84,10 +84,7 @@ impl Moder {
             t68.push(b' ');
             t68.push(b' ');
             let nz = 17;
-            c.io.so(&format!(
-                "\n tape id for nout\n ----------------\n {}",
-                String::from_utf8_lossy(&text[..66])
-            ));
+            c.io.so(&format!("\n tape id for nout\n ----------------\n {}", String::from_utf8_lossy(&text[..66])));
             let mut zr = [0.0f64; 20];
             crate::farr::pack_text(&t68, &mut zr);
             for i in 1..=20 {
@@ -116,7 +113,13 @@ impl Moder {
             let mut nzz = nz;
             c.tpidio(0, nout, nscr, &mut z.all(), &mut nb, &mut nzz);
             no = 0;
-            c.io.so(&format!("\n{}nin{}matd\n{}---{}----", " ".repeat(10), " ".repeat(10), " ".repeat(10), " ".repeat(10)));
+            c.io.so(&format!(
+                "\n{}nin{}matd\n{}---{}----",
+                " ".repeat(10),
+                " ".repeat(10),
+                " ".repeat(10),
+                " ".repeat(10)
+            ));
             lbl = 130;
         } else {
             c.io.so(&format!(

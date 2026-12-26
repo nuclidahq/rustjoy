@@ -58,11 +58,7 @@ impl Mixr {
         let lrp = -1i32;
 
         let time = c.timer();
-        c.io.so(&format!(
-            "\n mixr...calculation of mixed cross sections{}{}s",
-            " ".repeat(26),
-            ffmt::f(time, 8, 1)
-        ));
+        c.io.so(&format!("\n mixr...calculation of mixed cross sections{}{}s", " ".repeat(26), ffmt::f(time, 8, 1)));
         c.io.se(&format!("\n mixr...{}{}s", " ".repeat(61), ffmt::f(time, 8, 1)));
         let nscr = 10;
         let nbuf = 5000i32;
@@ -320,11 +316,7 @@ impl Mixr {
                     if enxt < enext {
                         enext = enxt;
                     }
-                    c.io.so(&format!(
-                        " found section for mt={} and mat={}",
-                        ffmt::i(mtd, 4),
-                        ffmt::i(matn[i], 4)
-                    ));
+                    c.io.so(&format!(" found section for mt={} and mat={}", ffmt::i(mtd, 4), ffmt::i(matn[i], 4)));
                 } else {
                     let strng = format!("mt={} not present for mat={}", ffmt::i(mtd, 3), ffmt::i(matn[i], 4));
                     c.mess("mixr", &strng, " ");

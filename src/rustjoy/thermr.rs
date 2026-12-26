@@ -539,7 +539,16 @@ impl Thermr {
     }
 
     /// `rdelas`: read the ENDF-6 elastic data (MF7/MT2) into `fl`.
-    fn rdelas(&mut self, c: &mut Ctx, temp: f64, lthr: i32, nin: i32, nwds: &mut i32, indexc: &mut i32, indexi: &mut i32) {
+    fn rdelas(
+        &mut self,
+        c: &mut Ctx,
+        temp: f64,
+        lthr: i32,
+        nin: i32,
+        nwds: &mut i32,
+        indexc: &mut i32,
+        indexi: &mut i32,
+    ) {
         const NA: i32 = 1000000;
         let mut a = RV::new(NA as usize + SLACK);
         let (mut nb, mut nw) = (0i32, 0i32);
@@ -850,8 +859,16 @@ fn upstk(e: f64, s: &[f64], nl: i32, nx: i32, i: &mut i32, stk: &mut [f64]) {
 impl Thermr {
     /// `coh`: coherent elastic scattering cross section on a union grid.
     fn coh(
-        &mut self, c: &mut Ctx, lat: i32, itemp: i32, iold: &mut i32, inew: &mut i32, ne: &mut i32, nex: &mut i32,
-        mtref: i32, index: i32,
+        &mut self,
+        c: &mut Ctx,
+        lat: i32,
+        itemp: i32,
+        iold: &mut i32,
+        inew: &mut i32,
+        ne: &mut i32,
+        nex: &mut i32,
+        mtref: i32,
+        index: i32,
     ) {
         const NLMAX: i32 = 6;
         const IMAX: i32 = 20;
@@ -975,7 +992,15 @@ impl Thermr {
                     }
                     self.sigcoh(c, xm, &mut en, &mut s, &mut nlv, lat, temp, emax, natom, index);
                     for il in 1..=nlv {
-                        c.terp1(stk[sk(1, i)], stk[sk(1 + il, i)], stk[sk(1, i - 1)], stk[sk(1 + il, i - 1)], xm, &mut ym, 2);
+                        c.terp1(
+                            stk[sk(1, i)],
+                            stk[sk(1 + il, i)],
+                            stk[sk(1, i - 1)],
+                            stk[sk(1 + il, i - 1)],
+                            xm,
+                            &mut ym,
+                            2,
+                        );
                         let mut test = self.tol * s[il as usize].abs();
                         if test < TOLMIN {
                             test = TOLMIN;
@@ -1081,13 +1106,25 @@ impl Thermr {
     /// `sigcoh`: coherent elastic cross section (built-in lattices or the
     /// ENDF-6 Bragg edges in `fl`). e=0 initializes.
     fn sigcoh(
-        &mut self, c: &mut Ctx, e: f64, enext: &mut f64, s: &mut [f64], nl: &mut i32, lat: i32, temp: f64, emax: f64,
-        natom: i32, index: i32,
+        &mut self,
+        c: &mut Ctx,
+        e: f64,
+        enext: &mut f64,
+        s: &mut [f64],
+        nl: &mut i32,
+        lat: i32,
+        temp: f64,
+        emax: f64,
+        natom: i32,
+        index: i32,
     ) {
         const ND: i32 = 10;
-        const DWF1: [f64; 10] = [2.1997e0, 2.7448e0, 3.2912e0, 3.8510e0, 4.4210e0, 4.9969e0, 6.1624e0, 7.3387e0, 9.6287e0, 11.992e0];
-        const DWF2: [f64; 10] = [3.16663e0, 3.88842e0, 4.62944e0, 5.40517e0, 6.19880e0, 7.0042e0, 8.63665e0, 10.2865e0, 0.0, 0.0];
-        const DWF3: [f64; 10] = [2.153e0, 2.6374e0, 3.1348e0, 3.6513e0, 4.1798e0, 4.7164e0, 5.8052e0, 6.9068e0, 0.0, 0.0];
+        const DWF1: [f64; 10] =
+            [2.1997e0, 2.7448e0, 3.2912e0, 3.8510e0, 4.4210e0, 4.9969e0, 6.1624e0, 7.3387e0, 9.6287e0, 11.992e0];
+        const DWF2: [f64; 10] =
+            [3.16663e0, 3.88842e0, 4.62944e0, 5.40517e0, 6.19880e0, 7.0042e0, 8.63665e0, 10.2865e0, 0.0, 0.0];
+        const DWF3: [f64; 10] =
+            [2.153e0, 2.6374e0, 3.1348e0, 3.6513e0, 4.1798e0, 4.7164e0, 5.8052e0, 6.9068e0, 0.0, 0.0];
         const TMP: [f64; 10] = [296.0, 400.0, 500.0, 600.0, 700.0, 800.0, 1000.0, 1200.0, 1600.0, 2000.0];
         const GR1: f64 = 2.4573e-8;
         const GR2: f64 = 6.700e-8;
@@ -1212,7 +1249,8 @@ impl Thermr {
         let mut wrk = RV::new(nw as usize + 4);
 
         //--compute and sort lattice factors
-        let tausq = |m1: i32, m2: i32, m3: i32| (c1 * (m1 * m1 + m2 * m2 + m1 * m2) as f64 + ((m3 * m3) as f64 * c2)) * twopis;
+        let tausq =
+            |m1: i32, m2: i32, m3: i32| (c1 * (m1 * m1 + m2 * m2 + m1 * m2) as f64 + ((m3 * m3) as f64 * c2)) * twopis;
         let phi = ulim / twopis;
         let mut i1m = int(a * sqrt(phi));
         i1m += 1;
@@ -1320,8 +1358,16 @@ impl Thermr {
 
     /// `iel`: incoherent elastic scattering.
     fn iel(
-        &mut self, c: &mut Ctx, mat: i32, itemp: i32, iold: &mut i32, inew: &mut i32, ne: &mut i32, nex: &mut i32,
-        mtref: i32, index: i32,
+        &mut self,
+        c: &mut Ctx,
+        mat: i32,
+        itemp: i32,
+        iold: &mut i32,
+        inew: &mut i32,
+        ne: &mut i32,
+        nex: &mut i32,
+        mtref: i32,
+        index: i32,
     ) {
         const NUPMAX: i32 = 10;
         const TMP: [f64; 8] = [296.0, 400.0, 500.0, 600.0, 700.0, 800.0, 1000.0, 1200.0];
@@ -1464,7 +1510,8 @@ impl Thermr {
             for iu in 1..=n {
                 let x2 = exp(-(c2 * (1.0 - u)));
                 let unow = 1.0 + rc2 * log((1.0 - x1) / n as f64 + x2);
-                scr[8 + iu] = n as f64 * rc2 * (exp(-(c2 * (1.0 - unow))) * (c2 * unow - 1.0) - x2 * (c2 * u - 1.0)) * r1x1;
+                scr[8 + iu] =
+                    n as f64 * rc2 * (exp(-(c2 * (1.0 - unow))) * (c2 * unow - 1.0) - x2 * (c2 * u - 1.0)) * r1x1;
                 u = unow;
             }
             xie[iex] = xsec;
@@ -2316,14 +2363,14 @@ impl Sab {
 const NGRID: i32 = 118;
 const EGRID: [f64; 118] = [
     1.0e-5, 1.78e-5, 2.5e-5, 3.5e-5, 5.0e-5, 7.0e-5, 1.0e-4, 1.26e-4, 1.6e-4, 2.0e-4, 0.000253, 0.000297, 0.000350,
-    0.00042, 0.000506, 0.000615, 0.00075, 0.00087, 0.001012, 0.00123, 0.0015, 0.0018, 0.00203, 0.002277, 0.0026,
-    0.003, 0.0035, 0.004048, 0.0045, 0.005, 0.0056, 0.006325, 0.0072, 0.0081, 0.009108, 0.01, 0.01063, 0.0115,
-    0.012397, 0.0133, 0.01417, 0.015, 0.016192, 0.0182, 0.0199, 0.020493, 0.0215, 0.0228, 0.0253, 0.028, 0.030613,
-    0.0338, 0.0365, 0.0395, 0.042757, 0.0465, 0.050, 0.056925, 0.0625, 0.069, 0.075, 0.081972, 0.09, 0.096, 0.1035,
-    0.111573, 0.120, 0.128, 0.1355, 0.145728, 0.160, 0.172, 0.184437, 0.20, 0.2277, 0.2510392, 0.2705304, 0.2907501,
-    0.3011332, 0.3206421, 0.3576813, 0.39, 0.4170351, 0.45, 0.5032575, 0.56, 0.625, 0.70, 0.78, 0.86, 0.95, 1.05,
-    1.16, 1.28, 1.42, 1.55, 1.70, 1.855, 2.02, 2.18, 2.36, 2.59, 2.855, 3.12, 3.42, 3.75, 4.07, 4.46, 4.90, 5.35,
-    5.85, 6.40, 7.00, 7.65, 8.40, 9.15, 9.85, 10.00,
+    0.00042, 0.000506, 0.000615, 0.00075, 0.00087, 0.001012, 0.00123, 0.0015, 0.0018, 0.00203, 0.002277, 0.0026, 0.003,
+    0.0035, 0.004048, 0.0045, 0.005, 0.0056, 0.006325, 0.0072, 0.0081, 0.009108, 0.01, 0.01063, 0.0115, 0.012397,
+    0.0133, 0.01417, 0.015, 0.016192, 0.0182, 0.0199, 0.020493, 0.0215, 0.0228, 0.0253, 0.028, 0.030613, 0.0338,
+    0.0365, 0.0395, 0.042757, 0.0465, 0.050, 0.056925, 0.0625, 0.069, 0.075, 0.081972, 0.09, 0.096, 0.1035, 0.111573,
+    0.120, 0.128, 0.1355, 0.145728, 0.160, 0.172, 0.184437, 0.20, 0.2277, 0.2510392, 0.2705304, 0.2907501, 0.3011332,
+    0.3206421, 0.3576813, 0.39, 0.4170351, 0.45, 0.5032575, 0.56, 0.625, 0.70, 0.78, 0.86, 0.95, 1.05, 1.16, 1.28,
+    1.42, 1.55, 1.70, 1.855, 2.02, 2.18, 2.36, 2.59, 2.855, 3.12, 3.42, 3.75, 4.07, 4.46, 4.90, 5.35, 5.85, 6.40, 7.00,
+    7.65, 8.40, 9.15, 9.85, 10.00,
 ];
 
 /// Clamp a cosine to [-1,1] with the calcem message (tag "1cos=" or "2cos").
@@ -2331,20 +2378,31 @@ fn clamp_cos(c: &mut Ctx, v: &mut f64, tag: &str, enow: f64, ep: f64) {
     const UNITY: f64 = 1.0;
     if *v > UNITY {
         if *v > UNITY + 0.0005 {
-            let strng = format!("{}{}, set to 1.  enow,e'={}{}", tag, ffmt::f(*v, 7, 4), ffmt::e1p(enow, 12, 5), ffmt::e1p(ep, 12, 5));
+            let strng = format!(
+                "{}{}, set to 1.  enow,e'={}{}",
+                tag,
+                ffmt::f(*v, 7, 4),
+                ffmt::e1p(enow, 12, 5),
+                ffmt::e1p(ep, 12, 5)
+            );
             c.mess("calcem", &strng, "");
         }
         *v = UNITY;
     }
     if *v < -UNITY {
         if *v < -(UNITY + 0.0005) {
-            let strng = format!("{}{}, set to -1.  enow,e'={}{}", tag, ffmt::f(*v, 7, 4), ffmt::e1p(enow, 12, 5), ffmt::e1p(ep, 12, 5));
+            let strng = format!(
+                "{}{}, set to -1.  enow,e'={}{}",
+                tag,
+                ffmt::f(*v, 7, 4),
+                ffmt::e1p(enow, 12, 5),
+                ffmt::e1p(ep, 12, 5)
+            );
             c.mess("calcem", &strng, "");
         }
         *v = -UNITY;
     }
 }
-
 
 /// The inputs of the per-energy work of `calcem` that do not change in its
 /// incident energy loop.
@@ -2441,7 +2499,7 @@ fn emu_energy(inp: &CeIn, c: &mut Ctx, ie: i32) -> EmuOut {
         enow = elo * exp(log(enow / elo) * log((temp / tone) * egrid(NGRID) / elo) / log(egrid(NGRID) / elo));
     }
     enow = sigfig(enow, 8, 0);
-                    xsi_e = 0.0;
+    xsi_e = 0.0;
     ubar_e = 0.0;
     p2_e = 0.0;
     p3_e = 0.0;
@@ -2717,7 +2775,7 @@ fn epm_energy(inp: &CeIn, c: &mut Ctx, ie: i32) -> EpmOut {
         enow = enow * temp / BREAK;
     }
     enow = sigfig(enow, 8, 0);
-                    let mut j = 0i32;
+    let mut j = 0i32;
     let mut sum = 0.0f64;
     let mut u = -1.0f64;
     x[2] = u;
@@ -2810,7 +2868,10 @@ fn epm_energy(inp: &CeIn, c: &mut Ctx, ie: i32) -> EpmOut {
 /// is the default (not ok) and the main program computes that energy itself,
 /// so the output never depends on the threads.
 fn ce_workers<R: Send + Default + 'static>(
-    inp: &std::sync::Arc<CeIn>, nne: i32, f: fn(&CeIn, &mut Ctx, i32) -> R, nthr: usize,
+    inp: &std::sync::Arc<CeIn>,
+    nne: i32,
+    f: fn(&CeIn, &mut Ctx, i32) -> R,
+    nthr: usize,
 ) -> Option<crate::prefetch::RunAhead<R>> {
     if nthr <= 1 || nne < 2 {
         return None;
@@ -2830,7 +2891,14 @@ fn ce_workers<R: Send + Default + 'static>(
 impl Thermr {
     /// `calcem`: incoherent inelastic cross sections and distributions.
     fn calcem(
-        &mut self, c: &mut Ctx, temp: f64, itemp: i32, iold: &mut i32, inew: &mut i32, ne: &mut i32, nex: &mut i32,
+        &mut self,
+        c: &mut Ctx,
+        temp: f64,
+        itemp: i32,
+        iold: &mut i32,
+        inew: &mut i32,
+        ne: &mut i32,
+        nex: &mut i32,
         mtref: i32,
     ) {
         const NLMAX: i32 = 65;
@@ -2888,16 +2956,8 @@ impl Thermr {
                 self.ce_nlt = self.ce_nne - 1;
             }
         }
-        let (nl, nlt, nlp, nlp1, nl1, nnl, jmax, nne) = (
-            self.ce_nl,
-            self.ce_nlt,
-            self.ce_nlp,
-            self.ce_nlp1,
-            self.ce_nl1,
-            self.ce_nnl,
-            self.ce_jmax,
-            self.ce_nne,
-        );
+        let (nl, nlt, nlp, nlp1, nl1, nnl, jmax, nne) =
+            (self.ce_nl, self.ce_nlt, self.ce_nlp, self.ce_nlp1, self.ce_nl1, self.ce_nnl, self.ce_jmax, self.ce_nne);
         c.repoz(self.nscr);
         c.nsc = 0;
         self.ncds = 0;
@@ -2992,7 +3052,8 @@ impl Thermr {
                 if (tt - temp).abs() > EPS && itprnt == 0 {
                     itprnt = 1;
                     let diff = (tt - temp).abs();
-                    let m = format!("\n difference between temperatures desired and found is {}", ffmt::e1p(diff, 10, 2));
+                    let m =
+                        format!("\n difference between temperatures desired and found is {}", ffmt::e1p(diff, 10, 2));
                     c.io.so(&m);
                     c.io.se(&m);
                 }
@@ -3151,7 +3212,8 @@ impl Thermr {
         let tev = t * BK;
         let alpha_up = ascending(&alpha, nalpha);
         let beta_up = ascending(&beta, nbeta);
-        let qa = std::sync::Arc::new(if self.iinc == 2 { terpq_table(&alpha, &sab, nalpha, nbeta) } else { Vec::new() });
+        let qa =
+            std::sync::Arc::new(if self.iinc == 2 { terpq_table(&alpha, &sab, nalpha, nbeta) } else { Vec::new() });
         let mut sp = Sab {
             alpha_up,
             beta_up,
@@ -3997,7 +4059,12 @@ impl Thermr {
             c.tomend(nin, nout, 0, &mut scr.all());
         }
         let sec = c.timer();
-        let m = format!("\n wrote thermal data for temp ={}{}{}s", ffmt::e1p(temp, 11, 4), " ".repeat(28), ffmt::f(sec, 8, 1));
+        let m = format!(
+            "\n wrote thermal data for temp ={}{}{}s",
+            ffmt::e1p(temp, 11, 4),
+            " ".repeat(28),
+            ffmt::f(sec, 8, 1)
+        );
         c.io.so(&m);
         c.io.se(&m);
     }

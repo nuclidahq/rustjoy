@@ -4,8 +4,8 @@
 //!
 //! Arrays are 1-based as in the Fortran (element 0 is not used).
 
-use crate::prustpro::endfio::{f9s, fint, in9, incore10, out9, terpit, zaholm, Endf};
 use crate::ffmt;
+use crate::prustpro::endfio::{f9s, fint, in9, incore10, out9, terpit, zaholm, Endf};
 use crate::prustpro::fio::{self, Rd, Val, L};
 
 const MAXPAGE: usize = 120000;
@@ -296,10 +296,7 @@ impl Linear {
         );
         self.both(&s);
         out9(self.io.err.xclow, &mut self.field[0]);
-        let s = L::new()
-            .s("  Minimum Cross Section--------")
-            .b(&self.field[0])
-            .s(" (No longer an Input Option)");
+        let s = L::new().s("  Minimum Cross Section--------").b(&self.field[0]).s(" (No longer an Input Option)");
         self.both(&s);
         if self.nothin == 0 {
             self.both("  Keep Evaluated Data Points---         No");
@@ -350,19 +347,16 @@ impl Linear {
         }
         let d = Self::dash();
         if self.modget == 0 {
-            self.both(format!("{d}\n  Requested Ranges\n{d}\n       Minimum       Maximum   \n     MAT MF  MT    MAT MF  MT\n{d}"));
+            self.both(format!(
+                "{d}\n  Requested Ranges\n{d}\n       Minimum       Maximum   \n     MAT MF  MT    MAT MF  MT\n{d}"
+            ));
         } else {
-            self.both(format!("{d}\n  Requested Ranges\n{d}\n       Minimum       Maximum   \n      ZA MF  MT     ZA MF  MT\n{d}"));
+            self.both(format!(
+                "{d}\n  Requested Ranges\n{d}\n       Minimum       Maximum   \n      ZA MF  MT     ZA MF  MT\n{d}"
+            ));
         }
         let rng = |l: &[u8]| -> Option<[i32; 6]> {
-            Some([
-                rdi(l, 0, 6)?,
-                rdi(l, 6, 2)?,
-                rdi(l, 8, 3)?,
-                rdi(l, 11, 6)?,
-                rdi(l, 17, 2)?,
-                rdi(l, 19, 3)?,
-            ])
+            Some([rdi(l, 0, 6)?, rdi(l, 6, 2)?, rdi(l, 8, 3)?, rdi(l, 11, 6)?, rdi(l, 17, 2)?, rdi(l, 19, 3)?])
         };
         let mut have = false;
         if self.istat1 != 1 {
@@ -398,7 +392,13 @@ impl Linear {
         if self.mtmin[1] <= 0 {
             self.mtmin[1] = 0;
         }
-        let rline = |a: &[i32; 102], b: &[i32; 102], c: &[i32; 102], d: &[i32; 102], e: &[i32; 102], f: &[i32; 102], k: usize| {
+        let rline = |a: &[i32; 102],
+                     b: &[i32; 102],
+                     c: &[i32; 102],
+                     d: &[i32; 102],
+                     e: &[i32; 102],
+                     f: &[i32; 102],
+                     k: usize| {
             format!(
                 "  {}{}{}{}{}{}",
                 ffmt::i(a[k], 6),
@@ -410,7 +410,13 @@ impl Linear {
             )
         };
         let mut goto170 = false;
-        if !(self.matmin[1] > 0 || self.mfmin[1] > 0 || self.mtmin[1] > 0 || self.matmax[1] > 0 || self.mfmax[1] > 0 || self.mtmax[1] > 0) {
+        if !(self.matmin[1] > 0
+            || self.mfmin[1] > 0
+            || self.mtmin[1] > 0
+            || self.matmax[1] > 0
+            || self.mfmax[1] > 0
+            || self.mtmax[1] > 0)
+        {
             self.matmax[1] = 9999;
             self.mfmax[1] = 99;
             self.mtmax[1] = 999;
@@ -1030,7 +1036,8 @@ impl Linear {
         }
         // label 50
         self.miner3 = nower3;
-        self.io.err.errxc3 = ((ener3[nower3] - e) * er3[nm1] + (e - ener3[nm1]) * er3[nower3]) / (ener3[nower3] - ener3[nm1]);
+        self.io.err.errxc3 =
+            ((ener3[nower3] - e) * er3[nm1] + (e - ener3[nm1]) * er3[nower3]) / (ener3[nower3] - ener3[nm1]);
     }
 
     /// `XYPAGE`: point N of the input table.
@@ -1145,7 +1152,8 @@ impl Linear {
                 while npt <= nr2 {
                     let (xend, yend) = self.xypage(npt as usize);
                     if !(mfh == 9 || mfh == 10) && !(xend <= ETHERMAL || self.xout[self.n2core] >= ETHERMAL) {
-                        let ythermal = terpit(ETHERMAL, xend, self.xout[self.n2core], yend, self.yout[self.n2core], intype);
+                        let ythermal =
+                            terpit(ETHERMAL, xend, self.xout[self.n2core], yend, self.yout[self.n2core], intype);
                         if self.n2core >= self.npage2 {
                             self.thinit();
                         }
@@ -1401,7 +1409,13 @@ impl Linear {
                         G::L50 => {
                             dxc = dxc.abs();
                             if m != self.ithin3 {
-                                g = if dxc > 0.0 { G::L120 } else if m <= self.ithin3 { G::L130 } else { G::L120 };
+                                g = if dxc > 0.0 {
+                                    G::L120
+                                } else if m <= self.ithin3 {
+                                    G::L130
+                                } else {
+                                    G::L120
+                                };
                             } else if dxc <= 0.0 {
                                 g = G::L140;
                             } else {

@@ -509,7 +509,13 @@ pub fn incore7(zin: &mut f64) {
 /// `IN9`: an 11-column field to a number, as the Fortran reads it.
 /// `tty` gets the message for a field that is not a number.
 pub fn in9(field: &[u8], tty: &mut dyn Write) -> f64 {
-    let f = |j: usize| -> u8 { if j >= 1 && j <= 11 { field[j - 1] } else { b' ' } };
+    let f = |j: usize| -> u8 {
+        if j >= 1 && j <= 11 {
+            field[j - 1]
+        } else {
+            b' '
+        }
+    };
     let mut i = 1usize;
     while i <= 11 && f(i) == b' ' {
         i += 1;
@@ -904,10 +910,9 @@ impl<'a> Rec<'a> {
         self.col(a, w, &mut b);
         match ffmt::read_i(&b[..w]) {
             Ok(v) => v,
-            Err(_) => fatal(&format!(
-                "At line ? of file fort.{}\nFortran runtime error: Bad value during integer read",
-                unit
-            )),
+            Err(_) => {
+                fatal(&format!("At line ? of file fort.{}\nFortran runtime error: Bad value during integer read", unit))
+            }
         }
     }
 }
@@ -943,9 +948,7 @@ impl OutFile {
         let p = path.trim_end();
         if fio::mem_active() {
             fio::mem_create_empty_if_missing(p);
-            return Some(OutFile {
-                w: OutSink::Mem { path: p.to_string(), buf: Some(Vec::with_capacity(64 * 1024)) },
-            });
+            return Some(OutFile { w: OutSink::Mem { path: p.to_string(), buf: Some(Vec::with_capacity(64 * 1024)) } });
         }
         let f = File::create(p).ok()?;
         Some(OutFile { w: OutSink::File(BufWriter::with_capacity(1 << 20, f)) })
@@ -1189,7 +1192,14 @@ impl Endf {
             implus: 0,
             pointo_ipass: 0,
             conto_lastmat: -100000,
-            maxie: Maxie { x: vec![0.0; 1000], y: vec![0.0; 1000], mat: vec![0; 1000], mf: vec![0; 1000], mt: vec![0; 1000], ..Default::default() },
+            maxie: Maxie {
+                x: vec![0.0; 1000],
+                y: vec![0.0; 1000],
+                mat: vec![0; 1000],
+                mf: vec![0; 1000],
+                mt: vec![0; 1000],
+                ..Default::default()
+            },
             codename: *codename,
             timer_start: 0.0,
             timer_ipass: 0,
@@ -2112,7 +2122,12 @@ impl Endf {
         }
         let mut t = L::new();
         t.s(" ").rep(79, "=").nl();
-        t.s(" ").b(&self.codename.clone()).s(" Total Execution Time").f((tnow - self.timer_start) as f64, 20, 2).s(" Seconds").nl();
+        t.s(" ")
+            .b(&self.codename.clone())
+            .s(" Total Execution Time")
+            .f((tnow - self.timer_start) as f64, 20, 2)
+            .s(" Seconds")
+            .nl();
         t.s(" ").rep(79, "=").nl();
         // FORMATs 10 and 20 are two WRITEs; the lines are the same
         self.lst(&t);

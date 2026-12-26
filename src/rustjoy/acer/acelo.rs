@@ -33,8 +33,33 @@ fn cp_list(izai: i32, mt: i32) -> bool {
         1001 => {
             matches!(
                 mt,
-                28 | 41 | 42 | 44 | 45 | 103 | 111 | 112 | 115 | 116 | 156 | 159 | 162 | 163 | 164 | 179 | 181 | 183
-                    | 184 | 186 | 190 | 191 | 194 | 196 | 197 | 198 | 199 | 200
+                28 | 41
+                    | 42
+                    | 44
+                    | 45
+                    | 103
+                    | 111
+                    | 112
+                    | 115
+                    | 116
+                    | 156
+                    | 159
+                    | 162
+                    | 163
+                    | 164
+                    | 179
+                    | 181
+                    | 183
+                    | 184
+                    | 186
+                    | 190
+                    | 191
+                    | 194
+                    | 196
+                    | 197
+                    | 198
+                    | 199
+                    | 200
             ) || (600..=649).contains(&mt)
         }
         1002 => {
@@ -44,10 +69,8 @@ fn cp_list(izai: i32, mt: i32) -> bool {
             ) || (650..=699).contains(&mt)
         }
         1003 => {
-            matches!(
-                mt,
-                33 | 36 | 105 | 113 | 116 | 154 | 155 | 172 | 173 | 174 | 175 | 182 | 184 | 185 | 188 | 189
-            ) || (700..=749).contains(&mt)
+            matches!(mt, 33 | 36 | 105 | 113 | 116 | 154 | 155 | 172 | 173 | 174 | 175 | 182 | 184 | 185 | 188 | 189)
+                || (700..=749).contains(&mt)
         }
         2003 => {
             matches!(mt, 34 | 106 | 176 | 177 | 178 | 186 | 187 | 188 | 191 | 192 | 193) || (750..=799).contains(&mt)
@@ -405,13 +428,11 @@ impl Acer {
                 if iinel < 0 && iabso < 0 {
                     c.io.so("   no competition");
                 } else {
-                    c.io.so(
-                        &format!(
-                            "   inelastic competition ={}\n   absorption competition ={}",
-                            ffmt::i(iinel, 3),
-                            ffmt::i(iabso, 3)
-                        ),
-                    );
+                    c.io.so(&format!(
+                        "   inelastic competition ={}\n   absorption competition ={}",
+                        ffmt::i(iinel, 3),
+                        ffmt::i(iabso, 3)
+                    ));
                 }
             }
             if c.mfh != 0 {
@@ -1208,13 +1229,11 @@ impl Acer {
                             }
                         }
                         if 100000000.0 * (sumup - 1.0).abs() > 1.0 {
-                            c.io.so(
-                                &format!(
-                                    " renormalizing delayed spectrum: precursor{} norm={}",
-                                    ffmt::i(i, 2),
-                                    ffmt::f(sumup, 11, 8)
-                                ),
-                            );
+                            c.io.so(&format!(
+                                " renormalizing delayed spectrum: precursor{} norm={}",
+                                ffmt::i(i, 2),
+                                ffmt::f(sumup, 11, 8)
+                            ));
                             for j in 1..=mm {
                                 xss[l + mm + j] = sigfig(xss[l + mm + j] / sumup, 7, 0);
                                 xss[l + 2 * mm + j] = sigfig(xss[l + 2 * mm + j] / sumup, 9, 0);
@@ -1288,13 +1307,11 @@ impl Acer {
                         }
                     }
                     if 100000000.0 * (sumup - 1.0).abs() > 1.0 {
-                        c.io.so(
-                            &format!(
-                                " renormalizing single delayed spectrum: precursor{} norm={}",
-                                ffmt::i(i, 2),
-                                ffmt::f(sumup, 11, 8)
-                            ),
-                        );
+                        c.io.so(&format!(
+                            " renormalizing single delayed spectrum: precursor{} norm={}",
+                            ffmt::i(i, 2),
+                            ffmt::f(sumup, 11, 8)
+                        ));
                         for j in 1..=mm {
                             xss[l + mm + j] = sigfig(xss[l + mm + j] / sumup, 7, 0);
                             xss[l + mm + j + d] = sigfig(xss[l + mm + j + d] / sumup, 7, 0);
@@ -1642,7 +1659,15 @@ fn acecpe(
         let f = (xss[esz + ien + 1] - e) / (xss[esz + ien + 1] - xss[esz + ien]);
         let xelas = xss[esz + 3 * nes + ien] * f + xss[esz + 3 * nes + ien + 1] * (1.0 - f);
         c.io.so(&format!(" e,elas={}{}", ffmt::e1p(e, 12, 4), ffmt::e1p(xelas, 12, 4)));
-        c.io.so(&format!("{}mu{}signi{}sigc{}sige{}ratr{}cumm", " ".repeat(15), " ".repeat(7), " ".repeat(8), " ".repeat(8), " ".repeat(8), " ".repeat(8)));
+        c.io.so(&format!(
+            "{}mu{}signi{}sigc{}sige{}ratr{}cumm",
+            " ".repeat(15),
+            " ".repeat(7),
+            " ".repeat(8),
+            " ".repeat(8),
+            " ".repeat(8),
+            " ".repeat(8)
+        ));
         let mut cumm = 0.0f64;
         let mut amul = 0.0f64;
         let mut smul = 0.0f64;
@@ -1704,17 +1729,15 @@ fn acecpe(
                 if jl > 1 {
                     cumm = cumm + (amuu - amul) * (signi + sigc + smul) / 2.0;
                 }
-                c.io.so(
-                    &format!(
-                        "     {}{}{}{}{}{}",
-                        ffmt::e1p(amuu, 12, 4),
-                        ffmt::e1p(signi, 12, 4),
-                        ffmt::e1p(sigc, 12, 4),
-                        ffmt::e1p(sigc + signi, 12, 4),
-                        ffmt::e1p(ratr, 12, 4),
-                        ffmt::e1p(cumm, 12, 4)
-                    ),
-                );
+                c.io.so(&format!(
+                    "     {}{}{}{}{}{}",
+                    ffmt::e1p(amuu, 12, 4),
+                    ffmt::e1p(signi, 12, 4),
+                    ffmt::e1p(sigc, 12, 4),
+                    ffmt::e1p(sigc + signi, 12, 4),
+                    ffmt::e1p(ratr, 12, 4),
+                    ffmt::e1p(cumm, 12, 4)
+                ));
                 kk += 1;
                 scr[ll + 3 * (kk - 1)] = amuu;
                 scr[ll + 1 + 3 * (kk - 1)] = signi + sigc;
@@ -1778,22 +1801,31 @@ fn acecpe(
         if izai <= 2004 {
             h = 0.0;
         }
-        c.io.so(
-            &format!(
-                "     {}{}{}{}",
-                ffmt::e1p(xss[esz + j], 12, 4),
-                ffmt::e1p(xss[esz + nes + j], 12, 4),
-                ffmt::e1p(xss[esz + 3 * nes + j], 12, 4),
-                ffmt::e1p(h, 12, 4)
-            ),
-        );
+        c.io.so(&format!(
+            "     {}{}{}{}",
+            ffmt::e1p(xss[esz + j], 12, 4),
+            ffmt::e1p(xss[esz + nes + j], 12, 4),
+            ffmt::e1p(xss[esz + 3 * nes + j], 12, 4),
+            ffmt::e1p(h, 12, 4)
+        ));
         xss[esz + 4 * nes + j] = sigfig(h, 7, 0);
     }
 }
 
 /// `acelf5`: process this reaction from File 5.
 #[allow(clippy::too_many_arguments)]
-fn acelf5(c: &mut Ctx, fc: &Fc, xss: &mut RV, next: &mut i32, i: i32, matd: i32, mt: i32, q: f64, nin: i32, ismooth: i32) {
+fn acelf5(
+    c: &mut Ctx,
+    fc: &Fc,
+    xss: &mut RV,
+    next: &mut i32,
+    i: i32,
+    matd: i32,
+    mt: i32,
+    q: f64,
+    nin: i32,
+    ismooth: i32,
+) {
     let nwscr = 5000i32;
     let emev = EMEV;
     let rmin = 1.0e-30f64;
@@ -2215,11 +2247,12 @@ fn acelf5(c: &mut Ctx, fc: &Fc, xss: &mut RV, next: &mut i32, i: i32, matd: i32,
                     xss[ki + nexd] = sigfig(xxs[ku] / emev, 7, 0);
                     xss[ki + js + nexd] = sigfig(yys[ku] * renorm * emev, 7, 0);
                     if ki > 1 && jnt == 1 {
-                        xss[ki + 2 * js + nexd] = xss[ki + 2 * js - 1 + nexd] + renorm * yys[ku] * (xxs[ku] - xxs[ku - 1]);
+                        xss[ki + 2 * js + nexd] =
+                            xss[ki + 2 * js - 1 + nexd] + renorm * yys[ku] * (xxs[ku] - xxs[ku - 1]);
                     }
                     if ki > 1 && jnt == 2 {
-                        xss[ki + 2 * js + nexd] =
-                            xss[ki + 2 * js - 1 + nexd] + renorm * (yys[ku] + yys[ku - 1]) * (xxs[ku] - xxs[ku - 1]) / 2.0;
+                        xss[ki + 2 * js + nexd] = xss[ki + 2 * js - 1 + nexd]
+                            + renorm * (yys[ku] + yys[ku - 1]) * (xxs[ku] - xxs[ku - 1]) / 2.0;
                     }
                 }
                 nexd = nexd + 3 * js + 1;
@@ -2736,14 +2769,12 @@ fn acelf6(
                             nx -= ncyc;
                             n -= 1;
                         }
-                        c.io.so(
-                            &format!(
-                                " extending histograms as sqrt(E) below{} MeV for E={} MeV mt={}",
-                                ffmt::e1p(scr[7 + ncyc] / emev, 10, 2),
-                                ffmt::e1p(ee, 10, 2),
-                                ffmt::i(mt, 3)
-                            ),
-                        );
+                        c.io.so(&format!(
+                            " extending histograms as sqrt(E) below{} MeV for E={} MeV mt={}",
+                            ffmt::e1p(scr[7 + ncyc] / emev, 10, 2),
+                            ffmt::e1p(ee, 10, 2),
+                            ffmt::i(mt, 3)
+                        ));
                         while scr[7 + ncyc] > ex {
                             let mut ix = nx;
                             while ix >= 1 {
@@ -2780,14 +2811,12 @@ fn acelf6(
                         // make room for initial data at zero energy, then
                         // insert those zero energy data
                         if scr[7] > ex {
-                            c.io.so(
-                                &format!(
-                                    " extending lin-lin as sqrt(E) below{} MeV for E={} MeV mt={}",
-                                    ffmt::e1p(scr[7] / emev, 10, 2),
-                                    ffmt::e1p(ee, 10, 2),
-                                    ffmt::i(mt, 3)
-                                ),
-                            );
+                            c.io.so(&format!(
+                                " extending lin-lin as sqrt(E) below{} MeV for E={} MeV mt={}",
+                                ffmt::e1p(scr[7] / emev, 10, 2),
+                                ffmt::e1p(ee, 10, 2),
+                                ffmt::i(mt, 3)
+                            ));
                             let mut ix = nx;
                             while ix >= 1 {
                                 scr[6 + ncyc + ix] = scr[6 + ix];
@@ -2978,7 +3007,11 @@ fn acelf6(
                                 let ffcm = ffl;
                                 let (mut akak, mut rkal) = (0.0f64, 0.0f64);
                                 fndar2(c, &mut akak, &mut rkal, fbcm, ffcm, emu1, emu2, ee, ep);
-                                c.mess("acelf6", "tabulated angular distribution", "does not extend over entire cosine range.");
+                                c.mess(
+                                    "acelf6",
+                                    "tabulated angular distribution",
+                                    "does not extend over entire cosine range.",
+                                );
                             } else {
                                 let fbarcm = (ffl + fbl) / 2.0;
                                 let mut delfcm = ffl - fbl;
@@ -3516,8 +3549,9 @@ pub(super) fn fndar2(
         if fofa.abs() <= test {
             idone = 1;
         } else {
-            let denom =
-                sad * (sa - *akal * ca) + *akal * dmu * cad * sa + 2.0 * sa * sa * (ffcm * emu1 * cam - fbcm * emu2 * cap);
+            let denom = sad * (sa - *akal * ca)
+                + *akal * dmu * cad * sa
+                + 2.0 * sa * sa * (ffcm * emu1 * cam - fbcm * emu2 * cap);
             let dela = (2.0 * (fbcm * sap - ffcm * sam) * sa - *akal * sad) * sa / denom;
             *akal += dela;
         }
@@ -3972,8 +4006,8 @@ fn acelpp(c: &mut Ctx, fc: &mut Fc, fe: &Fe, xss: &mut RV, next: &mut i32, matd:
                                 xss[k + n + nexd] = 0.0;
                             }
                             if k > 1 && jnt == 1 {
-                                xss[k + 2 * n + nexd] =
-                                    xss[k + 2 * n - 1 + nexd] + scr[8 + 2 * (k - 1)] * (scr[7 + 2 * k] - scr[7 + 2 * (k - 1)]);
+                                xss[k + 2 * n + nexd] = xss[k + 2 * n - 1 + nexd]
+                                    + scr[8 + 2 * (k - 1)] * (scr[7 + 2 * k] - scr[7 + 2 * (k - 1)]);
                             }
                             if k > 1 && jnt == 2 {
                                 xss[k + 2 * n + nexd] = xss[k + 2 * n - 1 + nexd]
@@ -4381,7 +4415,8 @@ fn cp_cdf(xss: &mut RV, next: i32, n: i32, int: i32) -> f64 {
             ubar = 0.0;
         }
         if i > 1 && int == 1 {
-            let sum = xss[next + 1 + 2 * n + i - 1] + xss[next + 1 + n + i - 1] * (xss[next + 1 + i] - xss[next + 1 + i - 1]);
+            let sum =
+                xss[next + 1 + 2 * n + i - 1] + xss[next + 1 + n + i - 1] * (xss[next + 1 + i] - xss[next + 1 + i - 1]);
             xss[next + 1 + 2 * n + i] = sigfig(sum, 7, 0);
             ubar = ubar
                 + xss[next + 1 + n + i - 1] * (xss[next + 1 + i] - xss[next + 1 + i - 1])
@@ -4389,7 +4424,8 @@ fn cp_cdf(xss: &mut RV, next: i32, n: i32, int: i32) -> f64 {
         }
         if i > 1 && int == 2 {
             let sum = xss[next + 1 + 2 * n + i - 1]
-                + (xss[next + 1 + n + i] + xss[next + 1 + n + i - 1]) * (xss[next + 1 + i] - xss[next + 1 + i - 1]) / 2.0;
+                + (xss[next + 1 + n + i] + xss[next + 1 + n + i - 1]) * (xss[next + 1 + i] - xss[next + 1 + i - 1])
+                    / 2.0;
             xss[next + 1 + 2 * n + i] = sigfig(sum, 7, 0);
             ubar = ubar
                 + (xss[next + 1 + n + i] + xss[next + 1 + n + i - 1])
@@ -4486,22 +4522,33 @@ fn acelcp(c: &mut Ctx, fc: &mut Fc, fe: &Fe, xss: &mut RV, next: &mut i32, matd:
     // to the next, as in the Fortran)
     let (mut n, mut mt, mut mf, mut mtt, mut ir, mut ik, mut nk) = (0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32);
     let (mut ll, mut lly, mut izap, mut law, mut lang, mut lep, mut na) = (0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32);
-    let (mut lct, mut nrr, mut npp, mut idis, mut nrint, mut llht, mut int) = (0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32);
+    let (mut lct, mut nrr, mut npp, mut idis, mut nrint, mut llht, mut int) =
+        (0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32);
     let (mut naa, mut ltt, mut m, mut izarec, mut nl, mut iint, mut nn) = (0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32);
     let (mut nc, mut nmu, mut nx, mut intx, mut last, mut lawnow, mut lee) = (0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32);
     let (mut llh, mut nd, mut ncyc, mut ng, mut nexcd, mut llx, mut intmu) = (0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32);
-    let (mut npsx, mut llad, mut mus, mut nra, mut npa, mut npep, mut intep) = (0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32);
+    let (mut npsx, mut llad, mut mus, mut nra, mut npa, mut npep, mut intep) =
+        (0i32, 0i32, 0i32, 0i32, 0i32, 0i32, 0i32);
     let (mut np, mut isocp, mut idone, mut iskip) = (0i32, 0i32, 0i32, 0i32);
-    let (mut e, mut y, mut en, mut ss, mut tt, mut amass, mut renorm) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
-    let (mut h, mut th, mut r1, mut r2, mut betasq, mut awprec, mut ee) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
-    let (mut avadd, mut avlab, mut avll, mut test, mut rkal, mut ep, mut akal) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
-    let (mut del, mut av, mut eavi, mut avl, mut avcm, mut sign, mut dele) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let (mut e, mut y, mut en, mut ss, mut tt, mut amass, mut renorm) =
+        (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let (mut h, mut th, mut r1, mut r2, mut betasq, mut awprec, mut ee) =
+        (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let (mut avadd, mut avlab, mut avll, mut test, mut rkal, mut ep, mut akal) =
+        (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let (mut del, mut av, mut eavi, mut avl, mut avcm, mut sign, mut dele) =
+        (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
     let (mut avav, mut tt1, mut tt2, mut apsx, mut xx, mut sum) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
-    let (mut xl, mut pl, mut yn, mut pn, mut rn, mut ecm, mut ea, mut eim) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
-    let (mut chek, mut dmu, mut e1l, mut e2l, mut chk, mut pp, mut disc) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
-    let (mut v1, mut v2, mut e1, mut e2, mut pp1, mut pp2, mut de) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
-    let (mut eav, mut ebar, mut ad, mut amuu, mut amulst, mut chklst) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
-    let (mut heat, mut g, mut epl, mut gl, mut gammsq, mut amun, mut eavlst) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let (mut xl, mut pl, mut yn, mut pn, mut rn, mut ecm, mut ea, mut eim) =
+        (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let (mut chek, mut dmu, mut e1l, mut e2l, mut chk, mut pp, mut disc) =
+        (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let (mut v1, mut v2, mut e1, mut e2, mut pp1, mut pp2, mut de) =
+        (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let (mut eav, mut ebar, mut ad, mut amuu, mut amulst, mut chklst) =
+        (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let (mut heat, mut g, mut epl, mut gl, mut gammsq, mut amun, mut eavlst) =
+        (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
 
     let iza = nint(za);
     let emc2 = AMASSN * AMU * CLIGHT * CLIGHT / EV / emev;
@@ -4796,7 +4843,7 @@ fn acelcp(c: &mut Ctx, fc: &mut Fc, fe: &Fe, xss: &mut RV, next: &mut i32, matd:
                 }
             }
 
-        //--continue searching for the mts that contribute
+            //--continue searching for the mts that contribute
         }
 
         //--now go back and look for angular distribution data
@@ -5904,7 +5951,8 @@ fn acelcp(c: &mut Ctx, fc: &mut Fc, fe: &Fe, xss: &mut RV, next: &mut i32, matd:
                                             eav = eav + y1 * (x2 - x1) * (x2 + x1) / 2.0;
                                             chk = chk + y1 * (x2 - x1);
                                         } else if intep == 2 {
-                                            xss[nx0 + 2 * npep + ki] = xss[nx0 + 2 * npep + ki - 1] + (y1 + y2) * (x2 - x1) / 2.0;
+                                            xss[nx0 + 2 * npep + ki] =
+                                                xss[nx0 + 2 * npep + ki - 1] + (y1 + y2) * (x2 - x1) / 2.0;
                                             eav = eav + (y1 * x1 + y2 * x2) * (x2 - x1) / 2.0;
                                             chk = chk + (y1 + y2) * (x2 - x1) / 2.0;
                                         }
@@ -5952,7 +6000,7 @@ fn acelcp(c: &mut Ctx, fc: &mut Fc, fe: &Fe, xss: &mut RV, next: &mut i32, matd:
                 }
             }
 
-        //--continue the loop over contributions to this production
+            //--continue the loop over contributions to this production
         }
 
         //--divide the heating contribution by the total xsec
@@ -5987,7 +6035,7 @@ fn acelcp(c: &mut Ctx, fc: &mut Fc, fe: &Fe, xss: &mut RV, next: &mut i32, matd:
         }
         xss[yh] = (*next - yh - 1) as f64;
 
-    //--continue loop over production types
+        //--continue loop over production types
     }
     fc.len2 = *next - 1;
     if izai <= 1 {
@@ -6150,7 +6198,7 @@ fn acelcp(c: &mut Ctx, fc: &mut Fc, fe: &Fe, xss: &mut RV, next: &mut i32, matd:
         }
         c.tosend(nin, 0, 0, &mut scr.at(1));
 
-    //--continue loop over mts
+        //--continue loop over mts
     }
 
     //--finished

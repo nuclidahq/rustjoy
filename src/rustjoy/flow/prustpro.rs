@@ -152,11 +152,8 @@ fn ensure_mf2_for_sigma1(pointwise: &Pointwise) -> Applied<Tape> {
     let Some(eval) = pointwise.evaluation() else {
         return Ok(text_tape);
     };
-    let eval_text = if eval.tape().mode == Mode::Text {
-        eval.tape().clone()
-    } else {
-        format::in_mode(eval.tape(), Mode::Text)?
-    };
+    let eval_text =
+        if eval.tape().mode == Mode::Text { eval.tape().clone() } else { format::in_mode(eval.tape(), Mode::Text)? };
     // Collect MF=2 records from eval_text (including the FEND that closes MF=2).
     let mut mf2_recs: Vec<&[u8]> = Vec::new();
     let mut in_mf2 = false;
@@ -299,10 +296,7 @@ impl Process for Linear {
         };
         let out = prepro::linear(input.tape(), &opts)?;
         let rec = record(self.describe(), &out.listing, &out.terminal);
-        Ok(Pointwise {
-            p: Processed::first(out.tape, rec, Vec::new(), "pointwise")?,
-            evaluation: Some(input.clone()),
-        })
+        Ok(Pointwise { p: Processed::first(out.tape, rec, Vec::new(), "pointwise")?, evaluation: Some(input.clone()) })
     }
 }
 
@@ -719,12 +713,7 @@ pub struct Spectra {
 
 impl Default for Spectra {
     fn default() -> Self {
-        Spectra {
-            tolerance: 0.001,
-            tolerance_table: Vec::new(),
-            min_spectrum: 0.0,
-            keep_evaluated: true,
-        }
+        Spectra { tolerance: 0.001, tolerance_table: Vec::new(), min_spectrum: 0.0, keep_evaluated: true }
     }
 }
 
@@ -834,9 +823,7 @@ impl Process for Select {
                     let m2 = if m2 <= 0 { 9999 } else { m2 };
                     let f2 = if f2 <= 0 { 99 } else { f2 };
                     let t2 = if t2 <= 0 { 999 } else { t2 };
-                    (mat == 0 || (m1..=m2).contains(&mat))
-                        && (f1..=f2).contains(&mf)
-                        && (t1..=t2).contains(&mt)
+                    (mat == 0 || (m1..=m2).contains(&mat)) && (f1..=f2).contains(&mf) && (t1..=t2).contains(&mt)
                 })
             });
             if state.sections.is_empty() {
@@ -1112,12 +1099,7 @@ pub fn prepro_merge_with(
     requests: &[(i32, i32, i32, i32, i32, i32)],
 ) -> Result<Library> {
     let inputs: Vec<MergeInput<'_>> = evaluations.iter().map(|e| MergeInput::Evaluation(e)).collect();
-    let opts = MergerOpts {
-        label: label.to_string(),
-        tape_number: 1,
-        by_za: false,
-        requests: requests.to_vec(),
-    };
+    let opts = MergerOpts { label: label.to_string(), tape_number: 1, by_za: false, requests: requests.to_vec() };
     prepro_merge_library(&inputs, &opts)
 }
 
@@ -1233,15 +1215,11 @@ pub fn prepro_mix(parts: &[(&Pointwise, i32, f64)], settings: &PreproMix) -> Res
         if tapes.len() == 1 {
             tapes[0].clone()
         } else {
-            prepro::merger(&tapes, &MergerOpts::default())
-                .map_err(|e| FlowError::prepro(1, "Mixer", e))?
-                .tape
+            prepro::merger(&tapes, &MergerOpts::default()).map_err(|e| FlowError::prepro(1, "Mixer", e))?.tape
         }
     };
-    let components: Vec<(i32, i32, f64)> = parts
-        .iter()
-        .map(|&(p, mt, density)| (p.material().za as i32, mt, density))
-        .collect();
+    let components: Vec<(i32, i32, f64)> =
+        parts.iter().map(|&(p, mt, density)| (p.material().za as i32, mt, density)).collect();
     let opts = MixerOpts {
         title: settings.title.clone(),
         za: settings.za,
@@ -1253,10 +1231,7 @@ pub fn prepro_mix(parts: &[(&Pointwise, i32, f64)], settings: &PreproMix) -> Res
     };
     let out = prepro::mixer(&combined, &opts).map_err(|e| FlowError::prepro(1, "Mixer", e))?;
     let rec = record("Mixer".into(), &out.listing, &out.terminal);
-    Ok(Pointwise {
-        p: Processed::first(out.tape, rec, Vec::new(), "pointwise")?,
-        evaluation: None,
-    })
+    Ok(Pointwise { p: Processed::first(out.tape, rec, Vec::new(), "pointwise")?, evaluation: None })
 }
 
 /// Output of [`sixpak`] (`SIXPAK`).
@@ -1279,9 +1254,7 @@ impl SixpakResult {
             return Ok(None);
         };
         let has_mat = mf9.records.iter().skip(1).any(|r| {
-            r.get(66..70)
-                .and_then(|f| std::str::from_utf8(f).ok()?.trim().parse::<i32>().ok())
-                .is_some_and(|m| m > 0)
+            r.get(66..70).and_then(|f| std::str::from_utf8(f).ok()?.trim().parse::<i32>().ok()).is_some_and(|m| m > 0)
         });
         if !has_mat {
             return Ok(None);

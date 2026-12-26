@@ -230,11 +230,7 @@ impl Ccccr {
     pub fn ccccr(&mut self, c: &mut Ctx) {
         //--initialize.
         let time = c.timer();
-        c.io.so(&format!(
-            "\n ccccr...produce cccc format output files{}{}s",
-            " ".repeat(28),
-            ffmt::f(time, 8, 1)
-        ));
+        c.io.so(&format!("\n ccccr...produce cccc format output files{}{}s", " ".repeat(28), ffmt::f(time, 8, 1)));
         c.io.se(&format!("\n ccccr...{}{}s", " ".repeat(60), ffmt::f(time, 8, 1)));
         self.e = RV::new(MAXE as usize + SLACK);
         self.next = 1;

@@ -1,7 +1,9 @@
 //! `acepa`: ACE photoatomic data (`iopt=4`) and the photoatomic fix path.
 
 use super::acecm::fix;
-use super::acefile::{read_header, read_xss_bin, read_xss_text, write_bin, write_dir, write_header_text, AceId, FirstLine, ALL_INTS};
+use super::acefile::{
+    read_header, read_xss_bin, read_xss_text, write_bin, write_dir, write_header_text, AceId, FirstLine, ALL_INTS,
+};
 use super::{rd_a, rd_f, Acer};
 use crate::endf::Ctx;
 use crate::farr::RV;
@@ -30,10 +32,7 @@ pub struct Pho {
 
 impl Pho {
     pub fn new() -> Pho {
-        Pho {
-            id: AceId::new(' '),
-            ..Default::default()
-        }
+        Pho { id: AceId::new(' '), ..Default::default() }
     }
 
     /// The 48 integers of the nxs and jxs blocks, in file order.
@@ -63,9 +62,8 @@ impl Pho {
 const NWSCR: i32 = 50000;
 const EMEV: f64 = 1.0e6;
 
-const VI: [f64; 21] = [
-    0.0, 0.005, 0.01, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 8.0,
-];
+const VI: [f64; 21] =
+    [0.0, 0.005, 0.01, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 8.0];
 const VC: [f64; 55] = [
     0.0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.08, 0.10, 0.12, 0.15, 0.18, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50,
     0.55, 0.60, 0.70, 0.80, 0.90, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2.0, 2.2, 2.4, 2.6, 2.8, 3.0, 3.2,
@@ -490,7 +488,11 @@ impl Acer {
                 // number that prints as zero.
                 let v = |j: i32| {
                     let k = jflo + i - 1 + nflo * (j - 1);
-                    if k < 1 { 0.0 } else { xss[k] }
+                    if k < 1 {
+                        0.0
+                    } else {
+                        xss[k]
+                    }
                 };
                 c.io.so(&format!(
                     "   {}{}{}  {}",

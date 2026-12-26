@@ -471,12 +471,7 @@ pub fn gengpg(c: &mut Ctx, igg: i32, ngg: &mut i32, egg: &mut RV) {
     ];
     c.io.so(&format!("\n gamma group structure......{}", names[igg as usize]));
     for ig in 1..=*ngg {
-        c.io.so(&format!(
-            " {}  {}  - {}",
-            ffmt::i(ig, 5),
-            ffmt::e1p(egg[ig], 12, 5),
-            ffmt::e1p(egg[ig + 1], 12, 5)
-        ));
+        c.io.so(&format!(" {}  {}  - {}", ffmt::i(ig, 5), ffmt::e1p(egg[ig], 12, 5), ffmt::e1p(egg[ig + 1], 12, 5)));
     }
 }
 

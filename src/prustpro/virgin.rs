@@ -11,8 +11,8 @@
 //! calls ENDIT after it), so the values carried to a next case keep their
 //! start values.
 
-use crate::prustpro::endfio::{fint, in9, out9, Endf};
 use crate::ffmt;
+use crate::prustpro::endfio::{fint, in9, out9, Endf};
 use crate::prustpro::fio::{self, Rd, L};
 use crate::prustpro::groupie::grope;
 
@@ -696,7 +696,10 @@ impl Virgin {
     }
 
     fn getza(&mut self) {
-        if self.izatot == self.lzatot && self.izarac == self.lzarac && self.mttot == self.lttot && self.mtract == self.ltract
+        if self.izatot == self.lzatot
+            && self.izarac == self.lzarac
+            && self.mttot == self.lttot
+            && self.mtract == self.ltract
         {
             let (a, b) = (self.emin[1], self.emax[1]);
             self.o9(a, 1);
@@ -1246,8 +1249,7 @@ impl Virgin {
         }
         self.xnow = self.eglow;
         for it in 1..=3 {
-            let same = self.nptab[it] == 0
-                || (it == 2 && self.izatot == self.izarac && self.mttot == self.mtract);
+            let same = self.nptab[it] == 0 || (it == 2 && self.izatot == self.izarac && self.mttot == self.mtract);
             if same {
                 // label 70
                 self.xstart[2] = self.xstart[1];
@@ -1355,7 +1357,9 @@ impl Virgin {
         for it in 1..=3 {
             let dx = self.xfin[it] - self.xstart[it];
             if dx > 0.0 {
-                self.ynow[it] = ((self.xnow - self.xstart[it]) * self.yfin[it] + (self.xfin[it] - self.xnow) * self.ystart[it]) / dx;
+                self.ynow[it] = ((self.xnow - self.xstart[it]) * self.yfin[it]
+                    + (self.xfin[it] - self.xnow) * self.ystart[it])
+                    / dx;
             } else {
                 self.ynow[it] = self.yfin[it];
             }
@@ -1514,7 +1518,8 @@ impl Virgin {
 
     fn pagout(&mut self, i: usize, it: usize) -> (f64, f64) {
         if !(i > 0 && i <= self.nptab[it]) {
-            let s = format!(" PAGOUT..INDEX={} (MUST BE 1 TO{})", ffmt::i(i as i32, 6), ffmt::i(self.nptab[it] as i32, 6));
+            let s =
+                format!(" PAGOUT..INDEX={} (MUST BE 1 TO{})", ffmt::i(i as i32, 6), ffmt::i(self.nptab[it] as i32, 6));
             self.both(s);
             return (0.0, 0.0);
         }

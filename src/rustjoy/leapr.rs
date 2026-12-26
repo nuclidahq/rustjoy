@@ -155,11 +155,7 @@ impl Leapr {
     pub fn leapr(&mut self, c: &mut Ctx) {
         //--initialize
         let time = c.timer();
-        c.io.so(&format!(
-            "\n leapr...compute thermal scattering law{}{}s",
-            " ".repeat(30),
-            f(time, 8, 1)
-        ));
+        c.io.so(&format!("\n leapr...compute thermal scattering law{}{}s", " ".repeat(30), f(time, 8, 1)));
         c.io.se(&format!("\n leapr...{}{}s", " ".repeat(60), f(time, 8, 1)));
 
         //--read user's global input
@@ -206,9 +202,7 @@ impl Leapr {
             e1p(self.smin, 10, 3)
         ));
         if isabt != 0 {
-            c.io.so(
-                "\n*** Warning.  isabt=1 pendf tapes CANNOT be processed by the NJOY THERMR module ***",
-            );
+            c.io.so("\n*** Warning.  isabt=1 pendf tapes CANNOT be processed by the NJOY THERMR module ***");
             c.mess("leapr", "isabt=1 pendf tapes CANNOT be", "processed by thermr.");
         }
         self.iel = 0;
@@ -301,10 +295,7 @@ impl Leapr {
             }
             if isecs > 0 {
                 self.arat = self.aws / self.awr;
-                c.io.so(&format!(
-                    "\n secondary scatterer...\n input alpha values divided by{}",
-                    f(self.arat, 7, 3)
-                ));
+                c.io.so(&format!("\n secondary scatterer...\n input alpha values divided by{}", f(self.arat, 7, 3)));
             }
             for itemp in 1..=ntempr {
                 let v = c.io.input.read(&[Kind::Real]);
@@ -353,11 +344,7 @@ impl Leapr {
                             c.io.so("\n s(kappa) for skold method");
                         }
                         for k in 1..=nka {
-                            c.io.so(&format!(
-                                "{}{}",
-                                e1p(self.dka * k as f64, 12, 4),
-                                e1p(self.ska[k], 12, 4)
-                            ));
+                            c.io.so(&format!("{}{}", e1p(self.dka * k as f64, 12, 4), e1p(self.ska[k], 12, 4)));
                         }
                     }
 
@@ -587,11 +574,7 @@ impl Leapr {
                 if maxt[k] > nalpha {
                     c.io.so(&format!(" {}      none", f(self.beta[k] * sc, 12, 4)));
                 } else {
-                    c.io.so(&format!(
-                        " {}{}",
-                        f(self.beta[k] * sc, 12, 4),
-                        f(self.alpha[maxt[k]] * sc / arat, 12, 4)
-                    ));
+                    c.io.so(&format!(" {}{}", f(self.beta[k] * sc, 12, 4), f(self.alpha[maxt[k]] * sc / arat, 12, 4)));
                 }
             }
         }
@@ -848,8 +831,22 @@ impl Leapr {
                     let be = betan[ibeta];
                     let s = if pre.is_empty() {
                         trans_beta(
-                            c, &mut sb, &mut etab, &mut etab_delta, &sd, nbt, &mut delta, be, &lap, &betan, nbeta,
-                            ibeta, ndmax, al, f0, None,
+                            c,
+                            &mut sb,
+                            &mut etab,
+                            &mut etab_delta,
+                            &sd,
+                            nbt,
+                            &mut delta,
+                            be,
+                            &lap,
+                            &betan,
+                            nbeta,
+                            ibeta,
+                            ndmax,
+                            al,
+                            f0,
+                            None,
                         )
                     } else {
                         match pre[ibeta as usize] {
@@ -864,8 +861,22 @@ impl Leapr {
                                 let w = sbw.get_or_insert_with(|| RV::new(sb.0.len()));
                                 let pt = Some((info.as_slice(), &sb));
                                 trans_beta(
-                                    c, w, &mut etab, &mut etab_delta, &sd, nbt, &mut delta, be, &lap, &betan, nbeta,
-                                    ibeta, ndmax, al, f0, pt,
+                                    c,
+                                    w,
+                                    &mut etab,
+                                    &mut etab_delta,
+                                    &sd,
+                                    nbt,
+                                    &mut delta,
+                                    be,
+                                    &lap,
+                                    &betan,
+                                    nbeta,
+                                    ibeta,
+                                    ndmax,
+                                    al,
+                                    f0,
+                                    pt,
                                 )
                             }
                         }
@@ -1035,11 +1046,7 @@ impl Leapr {
 
         //--write heading
         let time = c.timer();
-        c.io.so(&format!(
-            "\n discrete-oscillator part of scattering law{}{}s",
-            " ".repeat(26),
-            f(time, 8, 1)
-        ));
+        c.io.so(&format!("\n discrete-oscillator part of scattering law{}{}s", " ".repeat(26), f(time, 8, 1)));
         let mut sc = 1.0f64;
         if self.lat == 1 {
             sc = THERM / tev;
@@ -1369,11 +1376,7 @@ impl Leapr {
 
         //--write header
         let time = c.timer();
-        c.io.so(&format!(
-            "\n cold hydrogen or deuterium scattering{}{}s",
-            " ".repeat(31),
-            f(time, 8, 1)
-        ));
+        c.io.so(&format!("\n cold hydrogen or deuterium scattering{}{}s", " ".repeat(31), f(time, 8, 1)));
 
         //--allocate scratch storage
         let mut betan = RV::new(nbeta as usize);
@@ -1725,7 +1728,13 @@ impl Leapr {
                     jprt = 1;
                 }
                 if iprt == 1 && jprt == 1 && iprint == 2 {
-                    c.io.so(&format!("{}{}{}{}", f(self.beta[k], 10, 4), e1p(s1, 18, 5), e1p(s2, 20, 5), e1p(ss, 20, 5)));
+                    c.io.so(&format!(
+                        "{}{}{}{}",
+                        f(self.beta[k], 10, 4),
+                        e1p(s1, 18, 5),
+                        e1p(s2, 20, 5),
+                        e1p(ss, 20, 5)
+                    ));
                 }
             }
             if iprt == 1 {
@@ -2253,7 +2262,11 @@ impl Leapr {
                             }
                         }
                     } else if isym == 1 {
-                        let s = if ib < nbeta { self.ssm[(nbeta - ib + 1, j, nt)] } else { self.ssp[(ib - nbeta + 1, j, nt)] };
+                        let s = if ib < nbeta {
+                            self.ssm[(nbeta - ib + 1, j, nt)]
+                        } else {
+                            self.ssp[(ib - nbeta + 1, j, nt)]
+                        };
                         if ilog == 0 {
                             val = s * exp(be / 2.0);
                             val = sig76(val, small);
@@ -2518,7 +2531,15 @@ fn terps(sd: &RV, nsd: i32, delta: f64, be: f64) -> f64 {
 #[allow(clippy::too_many_arguments)]
 #[inline]
 fn sbfill_core(
-    nbt: i32, delta: &mut f64, be: f64, ls: &[f64], betan: &RV, nbeta: i32, lo: i32, hi: i32, mono: bool,
+    nbt: i32,
+    delta: &mut f64,
+    be: f64,
+    ls: &[f64],
+    betan: &RV,
+    nbeta: i32,
+    lo: i32,
+    hi: i32,
+    mono: bool,
     mut set: impl FnMut(i32, f64),
 ) -> i32 {
     let shade = 1.00001f64;
@@ -2641,8 +2662,17 @@ fn ascending_strict(betan: &RV, nbeta: i32) -> bool {
 /// set)), else the value in base (sb at the start of the alpha).
 #[allow(clippy::too_many_arguments)]
 fn sb_patch(
-    sb: &mut RV, lo: i32, hi: i32, i: i32, info: &[(f64, i32)], base: &RV, nbt: i32, ls: &[f64], betan: &RV,
-    nbeta: i32, mono: bool,
+    sb: &mut RV,
+    lo: i32,
+    hi: i32,
+    i: i32,
+    info: &[(f64, i32)],
+    base: &RV,
+    nbt: i32,
+    ls: &[f64],
+    betan: &RV,
+    nbeta: i32,
+    mono: bool,
 ) {
     let mut covered = lo;
     let mut ip = i;
@@ -2683,8 +2713,22 @@ fn sb_final(sb: &mut RV, info: &[(f64, i32)], nbt: i32, ls: &[f64], betan: &RV, 
 /// result does not depend on what sb held before.
 #[allow(clippy::too_many_arguments)]
 fn trans_beta(
-    c: &mut Ctx, sb: &mut RV, etab: &mut Vec<f64>, etab_delta: &mut f64, sd: &RV, nbt: i32, delta: &mut f64, be: f64,
-    lap: &[f64], betan: &RV, nbeta: i32, ibeta: i32, ndmax: i32, al: f64, f0: f64, pt: Option<(&[(f64, i32)], &RV)>,
+    c: &mut Ctx,
+    sb: &mut RV,
+    etab: &mut Vec<f64>,
+    etab_delta: &mut f64,
+    sd: &RV,
+    nbt: i32,
+    delta: &mut f64,
+    be: f64,
+    lap: &[f64],
+    betan: &RV,
+    nbeta: i32,
+    ibeta: i32,
+    ndmax: i32,
+    al: f64,
+    f0: f64,
+    pt: Option<(&[(f64, i32)], &RV)>,
 ) -> f64 {
     let tiny = 1.0e-30f64;
     let mut s = 0.0f64;
@@ -2734,7 +2778,16 @@ fn trans_beta(
 /// thread or little work: the caller then runs the serial loop.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn trans_pre(
-    sd: &RV, nbt: i32, delta: f64, lap: &[f64], betan: &RV, nbeta: i32, ndmax: i32, al: f64, f0: f64, base: &RV,
+    sd: &RV,
+    nbt: i32,
+    delta: f64,
+    lap: &[f64],
+    betan: &RV,
+    nbeta: i32,
+    ndmax: i32,
+    al: f64,
+    f0: f64,
+    base: &RV,
     nth: usize,
 ) -> (Vec<Option<(f64, f64, f64)>>, Vec<(f64, i32)>) {
     if nth <= 1 || nbeta < 2 || (nbeta as i64) * (nbt as i64) < 200_000 {
@@ -2802,8 +2855,22 @@ fn trans_pre(
                     wc.io.touched = false;
                     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         trans_beta(
-                            &mut wc, &mut sb, &mut etab, &mut etab_delta, sd, nbt, &mut d, be, lap, betan, nbeta,
-                            ibeta, ndmax, al, f0, Some((info_r.as_slice(), base)),
+                            &mut wc,
+                            &mut sb,
+                            &mut etab,
+                            &mut etab_delta,
+                            sd,
+                            nbt,
+                            &mut d,
+                            be,
+                            lap,
+                            betan,
+                            nbeta,
+                            ibeta,
+                            ndmax,
+                            al,
+                            f0,
+                            Some((info_r.as_slice(), base)),
                         )
                     }));
                     *slot = match r {
@@ -2861,11 +2928,9 @@ fn besk1(x: f64) -> f64 {
     if x <= test {
         let v = c0 * x;
         let u = v * v;
-        let bi1 = (((((((((c1 * u + c2) * u + c3) * u + c4) * u + c5) * u + c6) * u + c7) * u + c8) * u + c9) * u
-            + c10)
-            * v;
-        let bi3 = ((((((((c11 * u + c12) * u + c13) * u + c14) * u + c15) * u + c16) * u + c17) * u + c18) * u
-            + c19)
+        let bi1 =
+            (((((((((c1 * u + c2) * u + c3) * u + c4) * u + c5) * u + c6) * u + c7) * u + c8) * u + c9) * u + c10) * v;
+        let bi3 = ((((((((c11 * u + c12) * u + c13) * u + c14) * u + c15) * u + c16) * u + c17) * u + c18) * u + c19)
             * u
             + c20;
         c21 / x + bi1 * (log(c22 * x) + c23) - v * bi3
@@ -3361,11 +3426,7 @@ fn coher(c: &mut Ctx, lat: i32, natom: i32, b: &mut RV, nbe: &mut i32, maxb: &mu
 
     //--write header
     let time = c.timer();
-    c.io.so(&format!(
-        "\n bragg edges for coherent elastic scattering{}{}s",
-        " ".repeat(25),
-        f(time, 8, 1)
-    ));
+    c.io.so(&format!("\n bragg edges for coherent elastic scattering{}{}s", " ".repeat(25), f(time, 8, 1)));
 
     //--initialize.
     let twopis = powc(2.0 * PI, 2);
@@ -3619,7 +3680,8 @@ fn formf(lat: i32, l1: i32, l2: i32, l3: i32) -> f64 {
         1.0 + cos(2.0 * PI * (2 * l1 + 4 * l2 + 3 * l3) as f64 / 6.0)
     } else if lat == 3 {
         // beryllium oxide.
-        (1.0 + cos(2.0 * PI * (2 * l1 + 4 * l2 + 3 * l3) as f64 / 6.0)) * (c1 + c2 + c3 * cos(3.0 * PI * l3 as f64 / 4.0))
+        (1.0 + cos(2.0 * PI * (2 * l1 + 4 * l2 + 3 * l3) as f64 / 6.0))
+            * (c1 + c2 + c3 * cos(3.0 * PI * l3 as f64 / 4.0))
     } else if lat == 4 || lat == 5 {
         // fcc lattices.
         let e1 = 2.0 * PI * l1 as f64;

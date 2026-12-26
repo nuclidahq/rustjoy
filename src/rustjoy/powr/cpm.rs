@@ -15,7 +15,11 @@ pub(super) const EFLAG: f64 = 1.0e35;
 /// A 1-based real array whose reads below index 1 give 0 (the Fortran
 /// reads memory before the array there).
 fn rd0(v: &RV, i: i32) -> f64 {
-    if i < 1 { 0.0 } else { v[i] }
+    if i < 1 {
+        0.0
+    } else {
+        v[i]
+    }
 }
 
 impl Powr {
@@ -106,10 +110,8 @@ impl Powr {
         if iopt == 1 {
             c.io.so(&format!(" first {} mat(s) on ngendf will be processed.", ffmt::i(newmat, 2)));
         }
-        c.io.so(
-            "\n nina ntemp nsigz ref. sig0 ires pot. xsec mti mtc ip1 norf pos posr\n \
-             ---- ----- ----- --------- ---- --------- --- --- --- ---- --- ----",
-        );
+        c.io.so("\n nina ntemp nsigz ref. sig0 ires pot. xsec mti mtc ip1 norf pos posr\n \
+             ---- ----- ----- --------- ---- --------- --- --- --- ---- --- ----");
         self.nres = 0;
         self.nnina = 0;
         let mut k = 0;
@@ -329,9 +331,7 @@ impl Powr {
                     // '(3x,i6,f10.4,i6,i7)' with a real for the i6 item
                     let _ = (identa, f1p[index]);
                     c.io.flush_all();
-                    fatal_runtime(
-                        "Fortran runtime error: Expected INTEGER for item 3 in formatted transfer, got REAL",
-                    );
+                    fatal_runtime("Fortran runtime error: Expected INTEGER for item 3 in formatted transfer, got REAL");
                 }
             }
         }
@@ -698,10 +698,7 @@ impl Powr {
                     // 180
                     let eg = &self.egb.0[..ngnd1 as usize];
                     if self.ngn == ngnd {
-                        c.io.so(&format!(
-                            "\n group structure\n ---------------\n{}",
-                            rowsj(eg, 6, |x| pe(x, 12, 4))
-                        ));
+                        c.io.so(&format!("\n group structure\n ---------------\n{}", rowsj(eg, 6, |x| pe(x, 12, 4))));
                     }
                     if self.ngn != ngnd {
                         c.io.so(&format!(
@@ -902,8 +899,7 @@ impl Powr {
                             let loc = locnus + jg - 1;
                             let loca = l + lz;
                             let locf = l + lz;
-                            a[loc] = a[loc]
-                                + self.scr[loca + 1] * self.scr[loca + 2] * self.scr[locf] * self.cflux[jg];
+                            a[loc] = a[loc] + self.scr[loca + 1] * self.scr[loca + 2] * self.scr[locf] * self.cflux[jg];
                             lbl = 250;
                             continue;
                         }
@@ -1366,8 +1362,7 @@ impl Powr {
                     225 => {
                         let loca = l + lz;
                         let locf = 1 + nsigz - 1 + nzmax * nt * (jg - 1);
-                        snu[jg] = snu[jg]
-                            + self.scr[loca + 1] * self.scr[loca + 2] * self.scr[loca] / self.flux[locf];
+                        snu[jg] = snu[jg] + self.scr[loca + 1] * self.scr[loca + 2] * self.scr[loca] / self.flux[locf];
                         lbl = 185;
                     }
                     // save nu from file 6
@@ -1513,7 +1508,9 @@ impl Powr {
                             }
                             // write out results
                             let _ = nwfa;
-                            self.sf3out(c, xid, nmat, *jtemp, nsigz, nt, jfiss, &tempt, &sigz, &flxr, &locs, &mut fa, &a);
+                            self.sf3out(
+                                c, xid, nmat, *jtemp, nsigz, nt, jfiss, &tempt, &sigz, &flxr, &locs, &mut fa, &a,
+                            );
                             self.indf[nmat] = jfiss;
                         }
                         lbl = 470;

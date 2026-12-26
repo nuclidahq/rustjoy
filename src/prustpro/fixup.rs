@@ -1,8 +1,8 @@
 //! Port of FIXUP (PREPRO 2026-1): test and correct ENDF data. Input
 //! `FIXUP.INP`, listing `FIXUP.LST`, MT definitions `MT.DAT`.
 
-use crate::prustpro::endfio::{in9, out9, zaholm, Endf};
 use crate::ffmt::i;
+use crate::prustpro::endfio::{in9, out9, zaholm, Endf};
 use crate::prustpro::fio::{self, Rd, Val, L};
 use crate::prustpro::linear::rdi;
 
@@ -244,11 +244,8 @@ const MTADD6X: [&[(i32, i32)]; 11] = [
     &[(2, 3)],
 ];
 const MTMAPX: [i32; 3] = [516, 522, 501];
-const MTADPX: [&[(i32, i32)]; 3] = [
-    &[(515, 515), (517, 517)],
-    &[(534, 572)],
-    &[(502, 502), (504, 504), (516, 516), (522, 522), (526, 528)],
-];
+const MTADPX: [&[(i32, i32)]; 3] =
+    [&[(515, 515), (517, 517)], &[(534, 572)], &[(502, 502), (504, 504), (516, 516), (522, 522), (526, 528)]];
 
 pub fn run() -> ! {
     let mut f = Box::new(Fx::new());
@@ -888,16 +885,12 @@ impl Fx {
                         self.lst(format!("{} = ({}*{}) WARNING - Defining a Product", i(mti, 6), i(a, 3), i(b, 3)));
                     }
                     if a == b {
-                        self.lst(format!(
-                            "{} 2 Different MT Numbers Required for Ratio or Product",
-                            " ".repeat(12)
-                        ));
+                        self.lst(format!("{} 2 Different MT Numbers Required for Ratio or Product", " ".repeat(12)));
                         ierr += 1;
                     }
                 } else {
-                    let items: Vec<(u8, i32, i32)> = (1..=krange as usize)
-                        .map(|k| (self.msign[k], self.mtread[1][k], self.mtread[2][k]))
-                        .collect();
+                    let items: Vec<(u8, i32, i32)> =
+                        (1..=krange as usize).map(|k| (self.msign[k], self.mtread[1][k], self.mtread[2][k])).collect();
                     self.lst(fmt960(mti, &items));
                     for k in 1..=krange as usize {
                         if self.mtread[1][k] > self.mtread[2][k] {
@@ -950,11 +943,7 @@ impl Fx {
                 }
             }
             if self.make > 0 {
-                self.lst(format!(
-                    "{}\n Neutrons - ENDF-5 and Earlier Versions of ENDF\n{}",
-                    dash(),
-                    dash()
-                ));
+                self.lst(format!("{}\n Neutrons - ENDF-5 and Earlier Versions of ENDF\n{}", dash(), dash()));
                 for m in 1..=self.make as usize {
                     let (mt, k) = (self.mtmake[m], self.mtran5[m]);
                     let add = self.mtadd5;
@@ -966,11 +955,7 @@ impl Fx {
                     let add = self.mtadd6;
                     ierr += self.show_rule(mt, k, |j, n| add[j][n][m]);
                 }
-                self.lst(format!(
-                    "{}\n Photons, Electrons and Positrons - ENDF-6\n{}",
-                    dash(),
-                    dash()
-                ));
+                self.lst(format!("{}\n Photons, Electrons and Positrons - ENDF-6\n{}", dash(), dash()));
                 for m in 1..=self.makep.max(0) as usize {
                     let (mt, k) = (self.mtmakp[m], self.mtranp[m]);
                     let add = self.mtaddp;
@@ -1555,15 +1540,8 @@ impl Fx {
         let (t, c2) = (self.temp3, self.io.ld.c2);
         self.f6(1, t);
         self.f6(2, c2);
-        let s = format!(
-            "{}{}{} {} {}{}",
-            i(self.io.h.mf, 3),
-            i(self.io.h.mt, 4),
-            i(n2, 8),
-            self.f6s(1),
-            self.f6s(2),
-            msg
-        );
+        let s =
+            format!("{}{}{} {} {}{}", i(self.io.h.mf, 3), i(self.io.h.mt, 4), i(n2, 8), self.f6s(1), self.f6s(2), msg);
         self.both(s);
     }
 
@@ -2358,7 +2336,8 @@ impl Fx {
                         let k = self.i2a as usize;
                         let ic = self.i2c as usize;
                         self.xa[k] = xb;
-                        self.ya[k] = ((self.xa[k] - self.xclast) * self.yc[ic] + (self.xc[ic] - self.xa[k]) * self.yclast)
+                        self.ya[k] = ((self.xa[k] - self.xclast) * self.yc[ic]
+                            + (self.xc[ic] - self.xa[k]) * self.yclast)
                             / (self.xc[ic] - self.xclast);
                         lab = 240;
                     }
@@ -2744,11 +2723,8 @@ impl Fx {
             (875, 891),
         ];
         let inr = |t: &[(i32, i32)], v: i32| t.iter().any(|&(a, b)| v >= a && v <= b);
-        let (mferr, mterr) = if self.iverse >= 6 {
-            (!inr(&MFOK6, mf), !inr(&MTOK6, mt))
-        } else {
-            (!inr(&MFOK5, mf), !inr(&MTOK5, mt))
-        };
+        let (mferr, mterr) =
+            if self.iverse >= 6 { (!inr(&MFOK6, mf), !inr(&MTOK6, mt)) } else { (!inr(&MFOK5, mf), !inr(&MTOK5, mt)) };
         let head = format!("{}{}{}", i(mf, 3), i(mt, 4), " ".repeat(32));
         if mferr {
             if mterr {
@@ -2836,11 +2812,8 @@ impl Fx {
             let nrange = self.mtrang[mr].min(15);
             for nr in 1..=nrange.max(0) as usize {
                 let (a1, a2, a3) = (self.mtadd[1][nr][mr], self.mtadd[2][nr][mr], self.mtadd[3][nr][mr]);
-                let hit = if a3 != 0 {
-                    mt == a1 || mt == a2
-                } else {
-                    !(mt < a1.abs()) && (mt == a1.abs() || mt <= a2.abs())
-                };
+                let hit =
+                    if a3 != 0 { mt == a1 || mt == a2 } else { !(mt < a1.abs()) && (mt == a1.abs() || mt <= a2.abs()) };
                 if hit {
                     self.weight = 1.0;
                     let mut mtlist = mt;
@@ -2865,11 +2838,8 @@ impl Fx {
         loop {
             if self.xbnow == self.xcnow {
                 self.xanow = self.xbnow;
-                self.yanow = if self.myrats == 0 {
-                    self.ybnow + self.ycnow
-                } else {
-                    self.ratios(self.ybnow, self.ycnow)
-                };
+                self.yanow =
+                    if self.myrats == 0 { self.ybnow + self.ycnow } else { self.ratios(self.ybnow, self.ycnow) };
                 self.getb();
                 self.getc();
             } else if self.xbnow > self.xcnow {
@@ -2877,11 +2847,7 @@ impl Fx {
                 if self.i2b > 1 {
                     let ybterp = ((self.xcnow - self.xblast) * self.ybnow + (self.xbnow - self.xcnow) * self.yblast)
                         / (self.xbnow - self.xblast);
-                    self.yanow = if self.myrats == 0 {
-                        ybterp + self.ycnow
-                    } else {
-                        self.ratios(ybterp, self.ycnow)
-                    };
+                    self.yanow = if self.myrats == 0 { ybterp + self.ycnow } else { self.ratios(ybterp, self.ycnow) };
                 } else {
                     self.yanow = if self.myrats != 0 { 0.0 } else { self.ycnow };
                 }
@@ -2891,11 +2857,7 @@ impl Fx {
                 if self.i2c > 1 {
                     let ycterp = ((self.xbnow - self.xclast) * self.ycnow + (self.xcnow - self.xbnow) * self.yclast)
                         / (self.xcnow - self.xclast);
-                    self.yanow = if self.myrats == 0 {
-                        self.ybnow + ycterp
-                    } else {
-                        self.ratios(self.ybnow, ycterp)
-                    };
+                    self.yanow = if self.myrats == 0 { self.ybnow + ycterp } else { self.ratios(self.ybnow, ycterp) };
                 } else {
                     self.yanow = if self.myrats != 0 { 0.0 } else { self.ybnow };
                 }
@@ -2995,12 +2957,8 @@ impl Fx {
                             let (a, b) = (self.xalast, self.xanow);
                             self.f6(1, a);
                             self.f6(2, b);
-                            let s = format!(
-                                "{} E={} Next Point E={} Deleted",
-                                " ".repeat(39),
-                                self.f6s(1),
-                                self.f6s(2)
-                            );
+                            let s =
+                                format!("{} E={} Next Point E={} Deleted", " ".repeat(39), self.f6s(1), self.f6s(2));
                             self.lst(s);
                             lab = 10;
                             continue;
@@ -3130,13 +3088,7 @@ impl Fx {
         let n = self.n2a as usize;
         self.xa[1..=n].copy_from_slice(&self.xcore[1..=n]);
         self.ya[1..=n].copy_from_slice(&self.ycore[1..=n]);
-        let s = format!(
-            "{}{}{}{}",
-            i(self.mfcore, 3),
-            i(self.mtcore, 4),
-            i(self.n2core, 9),
-            i(self.n2a, 9)
-        );
+        let s = format!("{}{}{}{}", i(self.mfcore, 3), i(self.mtcore, 4), i(self.n2core, 9), i(self.n2a, 9));
         self.lst(s);
     }
 
@@ -3472,18 +3424,11 @@ impl Fx {
             };
             (!ok).then_some("Expected SEND or Line With Same MAT/MF/MT")
         } else if self.mfin > 0 {
-            let ok = if mt == 0 && mf == 0 {
-                mat == self.matin
-            } else {
-                mat == self.matin && mf == self.mfin && mt > 0
-            };
+            let ok =
+                if mt == 0 && mf == 0 { mat == self.matin } else { mat == self.matin && mf == self.mfin && mt > 0 };
             (!ok).then_some("Expected FEND or Line With Same MAT/MF AND POSITIVE MT")
         } else if self.matin > 0 {
-            let ok = if mt == 0 && mf == 0 && mat == 0 {
-                mat >= 0
-            } else {
-                mat == self.matin && mf > 0 && mt > 0
-            };
+            let ok = if mt == 0 && mf == 0 && mat == 0 { mat >= 0 } else { mat == self.matin && mf > 0 && mt > 0 };
             (!ok).then_some("Expected MEND or Line With Same MAT and Positive MF/MT")
         } else if self.matin == 0 {
             let ok = (mt == 0 && mf == 0 && mat < 0) || (mat > 0 && mf > 0 && mt > 0);
@@ -3547,21 +3492,14 @@ impl Fx {
             }
             ok
         } else if self.mfout > 0 {
-            let ok = if mt == 0 && mf == 0 {
-                mat == self.matout
-            } else {
-                mat == self.matout && mf == self.mfout && mt > 0
-            };
+            let ok =
+                if mt == 0 && mf == 0 { mat == self.matout } else { mat == self.matout && mf == self.mfout && mt > 0 };
             if !ok {
                 warn(self, "Expected FEND or Line With Same MAT/MF and Positive MT");
             }
             ok
         } else if self.matout > 0 {
-            let ok = if mt == 0 && mf == 0 && mat == 0 {
-                mat >= 0
-            } else {
-                mat == self.matout && mf > 0 && mt > 0
-            };
+            let ok = if mt == 0 && mf == 0 && mat == 0 { mat >= 0 } else { mat == self.matout && mf > 0 && mt > 0 };
             if !ok {
                 warn(self, "Expected MEND or Line With Same MAT and Positive MF/MT");
             }

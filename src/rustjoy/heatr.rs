@@ -29,30 +29,136 @@ const SLACK: usize = 4096;
 
 /// 64-point Gauss-Legendre abscissae and weights (disbar, getsix, hgetco).
 const QP64: [f64; 64] = [
-    -9.99305042E-01, -9.96340117E-01, -9.91013371E-01, -9.83336254E-01, -9.73326828E-01, -9.61008800E-01,
-    -9.46411375E-01, -9.29569172E-01, -9.10522137E-01, -8.89315446E-01, -8.65999398E-01, -8.40629296E-01,
-    -8.13265315E-01, -7.83972359E-01, -7.52819907E-01, -7.19881850E-01, -6.85236313E-01, -6.48965471E-01,
-    -6.11155355E-01, -5.71895646E-01, -5.31279464E-01, -4.89403146E-01, -4.46366017E-01, -4.02270158E-01,
-    -3.57220158E-01, -3.11322872E-01, -2.64687162E-01, -2.17423644E-01, -1.69644420E-01, -1.21462819E-01,
-    -7.29931218E-02, -2.43502927E-02, 2.43502927E-02, 7.29931218E-02, 1.21462819E-01, 1.69644420E-01,
-    2.17423644E-01, 2.64687162E-01, 3.11322872E-01, 3.57220158E-01, 4.02270158E-01, 4.46366017E-01,
-    4.89403146E-01, 5.31279464E-01, 5.71895646E-01, 6.11155355E-01, 6.48965471E-01, 6.85236313E-01,
-    7.19881850E-01, 7.52819907E-01, 7.83972359E-01, 8.13265315E-01, 8.40629296E-01, 8.65999398E-01,
-    8.89315446E-01, 9.10522137E-01, 9.29569172E-01, 9.46411375E-01, 9.61008800E-01, 9.73326828E-01,
-    9.83336254E-01, 9.91013371E-01, 9.96340117E-01, 9.99305042E-01,
+    -9.99305042E-01,
+    -9.96340117E-01,
+    -9.91013371E-01,
+    -9.83336254E-01,
+    -9.73326828E-01,
+    -9.61008800E-01,
+    -9.46411375E-01,
+    -9.29569172E-01,
+    -9.10522137E-01,
+    -8.89315446E-01,
+    -8.65999398E-01,
+    -8.40629296E-01,
+    -8.13265315E-01,
+    -7.83972359E-01,
+    -7.52819907E-01,
+    -7.19881850E-01,
+    -6.85236313E-01,
+    -6.48965471E-01,
+    -6.11155355E-01,
+    -5.71895646E-01,
+    -5.31279464E-01,
+    -4.89403146E-01,
+    -4.46366017E-01,
+    -4.02270158E-01,
+    -3.57220158E-01,
+    -3.11322872E-01,
+    -2.64687162E-01,
+    -2.17423644E-01,
+    -1.69644420E-01,
+    -1.21462819E-01,
+    -7.29931218E-02,
+    -2.43502927E-02,
+    2.43502927E-02,
+    7.29931218E-02,
+    1.21462819E-01,
+    1.69644420E-01,
+    2.17423644E-01,
+    2.64687162E-01,
+    3.11322872E-01,
+    3.57220158E-01,
+    4.02270158E-01,
+    4.46366017E-01,
+    4.89403146E-01,
+    5.31279464E-01,
+    5.71895646E-01,
+    6.11155355E-01,
+    6.48965471E-01,
+    6.85236313E-01,
+    7.19881850E-01,
+    7.52819907E-01,
+    7.83972359E-01,
+    8.13265315E-01,
+    8.40629296E-01,
+    8.65999398E-01,
+    8.89315446E-01,
+    9.10522137E-01,
+    9.29569172E-01,
+    9.46411375E-01,
+    9.61008800E-01,
+    9.73326828E-01,
+    9.83336254E-01,
+    9.91013371E-01,
+    9.96340117E-01,
+    9.99305042E-01,
 ];
 const QW64: [f64; 64] = [
-    1.78328072E-03, 4.14703326E-03, 6.50445797E-03, 8.84675983E-03, 1.11681395E-02, 1.34630479E-02,
-    1.57260305E-02, 1.79517158E-02, 2.01348232E-02, 2.22701738E-02, 2.43527026E-02, 2.63774697E-02,
-    2.83396726E-02, 3.02346571E-02, 3.20579284E-02, 3.38051618E-02, 3.54722133E-02, 3.70551285E-02,
-    3.85501532E-02, 3.99537411E-02, 4.12625632E-02, 4.24735151E-02, 4.35837245E-02, 4.45905582E-02,
-    4.54916279E-02, 4.62847966E-02, 4.69681828E-02, 4.75401657E-02, 4.79993886E-02, 4.83447622E-02,
-    4.85754674E-02, 4.86909570E-02, 4.86909570E-02, 4.85754674E-02, 4.83447622E-02, 4.79993886E-02,
-    4.75401657E-02, 4.69681828E-02, 4.62847966E-02, 4.54916279E-02, 4.45905582E-02, 4.35837245E-02,
-    4.24735151E-02, 4.12625632E-02, 3.99537411E-02, 3.85501532E-02, 3.70551285E-02, 3.54722133E-02,
-    3.38051618E-02, 3.20579284E-02, 3.02346571E-02, 2.83396726E-02, 2.63774697E-02, 2.43527026E-02,
-    2.22701738E-02, 2.01348232E-02, 1.79517158E-02, 1.57260305E-02, 1.34630479E-02, 1.11681395E-02,
-    8.84675983E-03, 6.50445797E-03, 4.14703326E-03, 1.78328072E-03,
+    1.78328072E-03,
+    4.14703326E-03,
+    6.50445797E-03,
+    8.84675983E-03,
+    1.11681395E-02,
+    1.34630479E-02,
+    1.57260305E-02,
+    1.79517158E-02,
+    2.01348232E-02,
+    2.22701738E-02,
+    2.43527026E-02,
+    2.63774697E-02,
+    2.83396726E-02,
+    3.02346571E-02,
+    3.20579284E-02,
+    3.38051618E-02,
+    3.54722133E-02,
+    3.70551285E-02,
+    3.85501532E-02,
+    3.99537411E-02,
+    4.12625632E-02,
+    4.24735151E-02,
+    4.35837245E-02,
+    4.45905582E-02,
+    4.54916279E-02,
+    4.62847966E-02,
+    4.69681828E-02,
+    4.75401657E-02,
+    4.79993886E-02,
+    4.83447622E-02,
+    4.85754674E-02,
+    4.86909570E-02,
+    4.86909570E-02,
+    4.85754674E-02,
+    4.83447622E-02,
+    4.79993886E-02,
+    4.75401657E-02,
+    4.69681828E-02,
+    4.62847966E-02,
+    4.54916279E-02,
+    4.45905582E-02,
+    4.35837245E-02,
+    4.24735151E-02,
+    4.12625632E-02,
+    3.99537411E-02,
+    3.85501532E-02,
+    3.70551285E-02,
+    3.54722133E-02,
+    3.38051618E-02,
+    3.20579284E-02,
+    3.02346571E-02,
+    2.83396726E-02,
+    2.63774697E-02,
+    2.43527026E-02,
+    2.22701738E-02,
+    2.01348232E-02,
+    1.79517158E-02,
+    1.57260305E-02,
+    1.34630479E-02,
+    1.11681395E-02,
+    8.84675983E-03,
+    6.50445797E-03,
+    4.14703326E-03,
+    1.78328072E-03,
 ];
 /// 4-point Gauss-Legendre (capdam, anadam, tabdam, tabsq6, tabsqr).
 const QP4: [f64; 4] = [-0.86114e0, -0.33998e0, 0.33998e0, 0.86114e0];
@@ -1007,7 +1113,8 @@ impl Heatr {
                                     }
                                 }
                                 if idone == 0 {
-                                    let strng = format!("mf4 and 6 missing, isotropy assumed for mt {}", ffmt::i(mtd, 3));
+                                    let strng =
+                                        format!("mf4 and 6 missing, isotropy assumed for mt {}", ffmt::i(mtd, 3));
                                     c.mess("hinit", &strng, " ");
                                     self.nmiss4 += 1;
                                     self.miss4[self.nmiss4 as usize] = mtd;
@@ -1324,7 +1431,8 @@ impl Heatr {
                 if zar != zero {
                     let test = 3000.0;
                     if ielem != 0 || zar.abs() >= test {
-                        let strng = format!("mf6, mt{} does not give recoil za={}", ffmt::i(c.mth, 3), ffmt::i(nint(zar), 6));
+                        let strng =
+                            format!("mf6, mt{} does not give recoil za={}", ffmt::i(c.mth, 3), ffmt::i(nint(zar), 6));
                         if c.mth == 102 {
                             c.mess("hinit", &strng, "photon momentum recoil used.");
                         } else if c.mth != 10 {
@@ -1674,7 +1782,8 @@ impl Heatr {
                         if self.mt458 == 1 {
                             qendf = self.c458[15];
                             self.q = qendf - self.qdel;
-                            let strng1 = format!("changed q from {} to {}", ffmt::e1p(qendf, 14, 6), ffmt::e1p(self.q, 14, 6));
+                            let strng1 =
+                                format!("changed q from {} to {}", ffmt::e1p(qendf, 14, 6), ffmt::e1p(self.q, 14, 6));
                             let strng2 = format!("for mt {} by taking out delayed components", ffmt::i(c.mth, 3));
                             c.mess("nheat", &strng1, &strng2);
                         } else {
@@ -1749,7 +1858,9 @@ impl Heatr {
                     nwm = nwmax;
                     nwa = na;
                     let q = self.q;
-                    self.conbar(c, e, &mut ebar, &mut dame, nendf, nscr, matd, mtd, &mut a, nwa, &mut d, nwm, &mut yld, q);
+                    self.conbar(
+                        c, e, &mut ebar, &mut dame, nendf, nscr, matd, mtd, &mut a, nwa, &mut d, nwm, &mut yld, q,
+                    );
                     lbl = 180;
                 }
                 170 => {
@@ -2017,15 +2128,17 @@ impl Heatr {
                         self.disbar(c, e, &mut ebar, &mut dame, q, za, awr, nend4, matd, mtd, &mut a, nwa);
                     }
                     if icon == 2 {
-                        self.conbar(c, e, &mut ebar, &mut dame, nendf, nscr, matd, mtd, &mut a, nwa, &mut d, nwm, &mut yld, q);
+                        self.conbar(
+                            c, e, &mut ebar, &mut dame, nendf, nscr, matd, mtd, &mut a, nwa, &mut d, nwm, &mut yld, q,
+                        );
                     }
                     if icon == 0 && self.idame > 0 {
                         self.capdam(c, e, &mut dame, q, za, awr, mtd);
                     }
                     if icon < 0 {
                         self.sixbar(
-                            c, e, &mut ebar, &mut yld, &mut dame, nend6, &mut a, nwa, nscr, &mut d, nwm, n6, j6, &mut irec,
-                            &mut jrec, &mut iflag,
+                            c, e, &mut ebar, &mut yld, &mut dame, nend6, &mut a, nwa, nscr, &mut d, nwm, n6, j6,
+                            &mut irec, &mut jrec, &mut iflag,
                         );
                     }
                     if yld0 == zero {
@@ -2313,7 +2426,10 @@ impl Heatr {
                         let i6g = self.i6g as usize;
                         if !(irec > 0 && self.mt6no[i6g] > 0) {
                             if self.iprint == 1 && self.i6g > 0 && self.izap != 0 && iflag == 0 {
-                                c.io.so(&format!("\n   no explicit file 6 photon production for mt{}", ffmt::i(mtd, 3)));
+                                c.io.so(&format!(
+                                    "\n   no explicit file 6 photon production for mt{}",
+                                    ffmt::i(mtd, 3)
+                                ));
                             }
                             if self.mt6no[i6g] != 0 {
                                 if c.mth != 102 {
@@ -3021,7 +3137,17 @@ impl Heatr {
 }
 
 /// `hgetco`: Legendre coefficients from raw ENDF data (fl is 1-based).
-fn hgetco(c: &mut Ctx, fl: &mut [f64; 66], nl: &mut i32, lcd: i32, cv: &F, lct: i32, ltt: i32, awr: f64, idis: &mut i32) {
+fn hgetco(
+    c: &mut Ctx,
+    fl: &mut [f64; 66],
+    nl: &mut i32,
+    lcd: i32,
+    cv: &F,
+    lct: i32,
+    ltt: i32,
+    awr: f64,
+    idis: &mut i32,
+) {
     let toler = 1.0e-6f64;
     let rtoler = 1.0e6f64;
     let half = 0.5e0f64;
@@ -3945,7 +4071,11 @@ impl Heatr {
 
                     //--error for awp=0. for non photons
                     if self.zap != 0.0 && self.awp == 0.0 {
-                        let strng = format!("awp is zero for for mt{} particle {}", ffmt::i(c.mth, 3), ffmt::i(nint(self.zap), 5));
+                        let strng = format!(
+                            "awp is zero for for mt{} particle {}",
+                            ffmt::i(c.mth, 3),
+                            ffmt::i(nint(self.zap), 5)
+                        );
                         c.error("sixbar", &strng, " ");
                     }
                     *iflag = 0;
@@ -3963,7 +4093,8 @@ impl Heatr {
                     }
 
                     //--warning for law=0.
-                    let strng = format!("no distribution for mt{} particle {}", ffmt::i(c.mth, 3), ffmt::i(nint(self.zap), 5));
+                    let strng =
+                        format!("no distribution for mt{} particle {}", ffmt::i(c.mth, 3), ffmt::i(nint(self.zap), 5));
                     c.mess("sixbar", &strng, " ");
                     *ebar = -2.0;
                     return;
@@ -4332,7 +4463,8 @@ impl Heatr {
             }
             return;
         }
-        let lab = (law == 1 && self.lct == 1) || (law == 1 && self.lct == 3 && zap > 2004.0) || (law == 1 && zap == 0.0);
+        let lab =
+            (law == 1 && self.lct == 1) || (law == 1 && self.lct == 3 && zap > 2004.0) || (law == 1 && zap == 0.0);
         if lab {
             //--law 1 for lab system.
             //--trapazoidal energy integration, and
@@ -4627,7 +4759,17 @@ impl Heatr {
     /// Legendre coefficients of the double-differential cross section at
     /// lab secondary energy ep, from File 6 cm data in cnow (ep=0 to
     /// initialize). term is 1-based.
-    fn h6cm(&mut self, c: &mut Ctx, ep: f64, epnext: &mut f64, term: &mut [f64; 3], nl: i32, lang: i32, lep: i32, cnow: &mut F) {
+    fn h6cm(
+        &mut self,
+        c: &mut Ctx,
+        ep: f64,
+        epnext: &mut f64,
+        term: &mut [f64; 3],
+        nl: i32,
+        lang: i32,
+        lep: i32,
+        cnow: &mut F,
+    ) {
         const IMAX: usize = 10;
         let tol = 0.02e0f64;
         let emax = 1.0e10f64;
@@ -4726,7 +4868,8 @@ impl Heatr {
         for l in 1..=nlu {
             term[l] = 0.0;
         }
-        let (e, xc, epmax, elmax, eps, na) = (self.h6.e, self.h6.xc, self.h6.epmax, self.h6.elmax, self.h6.eps, self.h6.na);
+        let (e, xc, epmax, elmax, eps, na) =
+            (self.h6.e, self.h6.xc, self.h6.epmax, self.h6.elmax, self.h6.eps, self.h6.na);
         // epnxt is read unset when ndnow = npnow = 0 (no data at all)
         let mut epnxt = 0.0f64;
         if self.h6.ndnow == self.h6.npnow {
@@ -4930,7 +5073,17 @@ impl Heatr {
     // ================================================================ h6ddx
     /// Continuum double-differential cross section at secondary energy ep
     /// and cm cosine w from a File 6 subsection (ep=0 to initialize).
-    fn h6ddx(&mut self, c: &mut Ctx, ep: f64, epnext: &mut f64, epmax: &mut f64, w: f64, cnow: &mut F, lang: i32, lep: i32) -> f64 {
+    fn h6ddx(
+        &mut self,
+        c: &mut Ctx,
+        ep: f64,
+        epnext: &mut f64,
+        epmax: &mut f64,
+        w: f64,
+        cnow: &mut F,
+        lang: i32,
+        lep: i32,
+    ) -> f64 {
         const NLMAX: i32 = 65;
         let up = 1.00001e0f64;
         let dn = 0.99999e0f64;
@@ -5088,7 +5241,15 @@ impl Heatr {
             let mut ia = 1;
             while ia <= na {
                 if w >= cnow[ii + 1 + ia] && w <= cnow[ii + 3 + ia] {
-                    c.terp1(cnow[ii + 1 + ia], cnow[ii + 2 + ia], cnow[ii + 3 + ia], cnow[ii + 4 + ia], w, &mut tii, inn);
+                    c.terp1(
+                        cnow[ii + 1 + ia],
+                        cnow[ii + 2 + ia],
+                        cnow[ii + 3 + ia],
+                        cnow[ii + 4 + ia],
+                        w,
+                        &mut tii,
+                        inn,
+                    );
                 }
                 ia += 2;
             }
@@ -5096,7 +5257,15 @@ impl Heatr {
             ia = 1;
             while ia <= na {
                 if w >= cnow[jj + 1 + ia] && w <= cnow[jj + 3 + ia] {
-                    c.terp1(cnow[jj + 1 + ia], cnow[jj + 2 + ia], cnow[jj + 3 + ia], cnow[jj + 4 + ia], w, &mut tjj, inn);
+                    c.terp1(
+                        cnow[jj + 1 + ia],
+                        cnow[jj + 2 + ia],
+                        cnow[jj + 3 + ia],
+                        cnow[jj + 4 + ia],
+                        w,
+                        &mut tjj,
+                        inn,
+                    );
                 }
                 ia += 2;
             }
@@ -5127,7 +5296,16 @@ impl Heatr {
     // ================================================================ h6dis
     /// Double-differential cross section for discrete energy i and cm
     /// cosine w from a File 6 subsection (i=0 to initialize).
-    fn h6dis(&mut self, c: &mut Ctx, i: i32, epnext: &mut f64, epmax: &mut f64, w: f64, cnow: &mut F, lang: i32) -> f64 {
+    fn h6dis(
+        &mut self,
+        c: &mut Ctx,
+        i: i32,
+        epnext: &mut f64,
+        epmax: &mut f64,
+        w: f64,
+        cnow: &mut F,
+        lang: i32,
+    ) -> f64 {
         let zero = 0.0f64;
         let mut p = [0.0f64; 66];
 
@@ -5186,7 +5364,15 @@ impl Heatr {
             let mut ia = 1;
             while ia <= na - 2 {
                 if w >= cnow[inow + 1 + ia] && w <= cnow[inow + 3 + ia] {
-                    c.terp1(cnow[inow + 1 + ia], cnow[inow + 2 + ia], cnow[inow + 3 + ia], cnow[inow + 4 + ia], w, &mut t, inn);
+                    c.terp1(
+                        cnow[inow + 1 + ia],
+                        cnow[inow + 2 + ia],
+                        cnow[inow + 3 + ia],
+                        cnow[inow + 4 + ia],
+                        w,
+                        &mut t,
+                        inn,
+                    );
                 }
                 ia += 2;
             }
@@ -5263,7 +5449,18 @@ impl Heatr {
     // =============================================================== tabsq6
     /// Average photon recoil and damage energy for File 6 capture photons.
     /// The data are cc(iraw...), the photon yield is the TAB1 at cc(1).
-    fn tabsq6(&mut self, c: &mut Ctx, g: &mut f64, h: &mut f64, cc: &mut RV, iraw: i32, _law: i32, z: f64, awr: f64, e: f64) {
+    fn tabsq6(
+        &mut self,
+        c: &mut Ctx,
+        g: &mut f64,
+        h: &mut f64,
+        cc: &mut RV,
+        iraw: i32,
+        _law: i32,
+        z: f64,
+        awr: f64,
+        e: f64,
+    ) {
         let a = |k: i32| iraw + k - 1;
         let ein = 2.0 * self.tm;
         let rein = 1.0 / ein;
@@ -5330,7 +5527,18 @@ impl Heatr {
 
     // ============================================================== hgam102
     /// The relativistic discrete gamma (or its recoil) of mf6/mt102.
-    fn hgam102(&mut self, e: f64, ebar: &mut f64, dame: &mut f64, disc102: f64, irec: i32, zp: f64, ap: f64, zt: f64, at: f64) {
+    fn hgam102(
+        &mut self,
+        e: f64,
+        ebar: &mut f64,
+        dame: &mut f64,
+        disc102: f64,
+        irec: i32,
+        zp: f64,
+        ap: f64,
+        zt: f64,
+        at: f64,
+    ) {
         if irec == 0 {
             *ebar = disc102 + e * self.awr / (1.0 + self.awr);
             *dame = 0.0;
@@ -5794,7 +6002,8 @@ impl Heatr {
                         if k != jm1 {
                             let kp1 = k + 1;
                             for ii in kp1..=jm1 {
-                                r[(k - 1) * imax + j] = r[(k - 1) * imax + j] + r[(ii - 1) * imax + j] * aa[(k - 1) * imax + ii];
+                                r[(k - 1) * imax + j] =
+                                    r[(k - 1) * imax + j] + r[(ii - 1) * imax + j] * aa[(k - 1) * imax + ii];
                             }
                         }
                     }
@@ -6388,7 +6597,11 @@ impl Heatr {
                                         if ik == nk && nk > 1 {
                                             let mut subtot = -cv[npkk];
                                             subtot = sigfig(subtot, 9, 0);
-                                            c.io.so(&format!("{}subtot   {}", " ".repeat(48), ffmt::e1p(subtot, 14, 4)));
+                                            c.io.so(&format!(
+                                                "{}subtot   {}",
+                                                " ".repeat(48),
+                                                ffmt::e1p(subtot, 14, 4)
+                                            ));
                                         }
                                     }
                                 } else {
@@ -6431,7 +6644,11 @@ impl Heatr {
                                                 c.io.so(&e14_lines(&[e, ebarp, egamp, edamp, xp, yp, hp, damep], 8));
                                             }
                                             if ik == nk {
-                                                c.io.so(&format!(" {}{} pc", ffmt::e1p(e, 14, 4), ffmt::f(cerr, 10, 1)));
+                                                c.io.so(&format!(
+                                                    " {}{} pc",
+                                                    ffmt::e1p(e, 14, 4),
+                                                    ffmt::f(cerr, 10, 1)
+                                                ));
                                             }
                                         }
                                     } else {
@@ -6493,7 +6710,11 @@ impl Heatr {
                                         if ik == nk && nk > 1 {
                                             let mut subtot = -cv[npkk];
                                             subtot = sigfig(subtot, 9, 0);
-                                            c.io.so(&format!("{}subtot   {}", " ".repeat(48), ffmt::e1p(subtot, 14, 4)));
+                                            c.io.so(&format!(
+                                                "{}subtot   {}",
+                                                " ".repeat(48),
+                                                ffmt::e1p(subtot, 14, 4)
+                                            ));
                                         }
                                     }
                                 }
@@ -6600,7 +6821,19 @@ impl Heatr {
     // =============================================================== gambar
     /// Mean energy for continuous photon spectra (File 15) and the photon
     /// recoil correction for capture (e=0 to initialize).
-    fn gambar(&mut self, c: &mut Ctx, e: f64, ebar: &mut f64, esqb: &mut f64, esqd: &mut f64, nin: i32, matd: i32, mtd: i32, a: &mut RV, nwamax: i32) {
+    fn gambar(
+        &mut self,
+        c: &mut Ctx,
+        e: f64,
+        ebar: &mut f64,
+        esqb: &mut f64,
+        esqd: &mut f64,
+        nin: i32,
+        matd: i32,
+        mtd: i32,
+        a: &mut RV,
+        nwamax: i32,
+    ) {
         let small = 1.0e-10f64;
         let up = 1.000001e0f64;
         let zero = 0.0f64;

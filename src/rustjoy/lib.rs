@@ -46,57 +46,59 @@ pub mod covr;
 #[warn(clippy::all, unused_assignments)]
 pub mod deck;
 pub mod dtfr;
-pub mod errorr;
-pub mod gaminr;
 pub mod endf;
+pub mod errorr;
 pub mod farr;
 #[warn(clippy::all, unused_assignments)]
 #[path = "../common/ffmt.rs"]
 pub mod ffmt;
+pub mod gaminr;
 pub mod gaspr;
 pub mod graph;
 pub mod groupr;
 pub mod powr;
 #[warn(clippy::all, unused_assignments)]
 pub mod prelude;
+// the tables keep their lines
+#[rustfmt::skip]
 pub mod groupr_tables;
-pub mod heatr;
-pub mod leapr;
+pub mod acer;
 pub mod ccccr;
 #[warn(clippy::all, unused_assignments)]
 mod container;
-pub mod matxsr;
-pub mod mixr;
 pub mod fio;
 #[warn(clippy::all, unused_assignments)]
 pub mod flow;
 #[warn(clippy::all, unused_assignments)]
 #[path = "../common/fmath.rs"]
 pub mod fmath;
+pub mod heatr;
+pub mod leapr;
 pub mod mathm;
+pub mod matxsr;
+pub mod mixr;
 pub mod moder;
+pub mod plotr;
 #[warn(clippy::all, unused_assignments)]
 #[path = "../common/prefetch.rs"]
 pub mod prefetch;
 #[warn(clippy::all, unused_assignments)]
-#[path = "../common/simd2.rs"]
-pub(crate) mod simd2;
+pub mod prepro;
+#[path = "../prustpro/mod.rs"]
+pub mod prustpro;
 pub mod purr;
-pub mod thermr;
-pub mod unresr;
 pub mod reconr;
 #[warn(clippy::all, unused_assignments)]
 mod records;
 pub mod resxsr;
 pub mod samm;
 #[warn(clippy::all, unused_assignments)]
-pub mod tape;
-pub mod util;
-pub mod acer;
-pub mod plotr;
+#[path = "../common/simd2.rs"]
+pub(crate) mod simd2;
 #[warn(clippy::all, unused_assignments)]
-pub mod prepro;
+pub mod tape;
+pub mod thermr;
+pub mod unresr;
+pub mod util;
 pub mod viewr;
 pub mod wimsr;
-#[path = "../prustpro/mod.rs"]
-pub mod prustpro;

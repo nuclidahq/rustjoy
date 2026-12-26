@@ -425,8 +425,7 @@ impl Groupr {
                                     if lidp == 1 {
                                         sigc = ((2.0 * powc(eta, 2) / powc(wn, 2)) / (1.0 - powc(wqp, 2)))
                                             * ((1.0 + powc(wqp, 2)) / (1.0 - powc(wqp, 2))
-                                                + sign * cos(eta * log((1.0 + wqp) / (1.0 - wqp)))
-                                                    / (2.0 * spi + 1.0));
+                                                + sign * cos(eta * log((1.0 + wqp) / (1.0 - wqp))) / (2.0 * spi + 1.0));
                                     }
                                     if lidp == 0 {
                                         *prob = *prob / (1.0 - wqp);
@@ -789,7 +788,17 @@ impl Groupr {
                 let cp = CoPar { awr: self.awr, awrp: self.awrp, izap: self.izap, izat: self.izat };
                 let lct = self.lct;
                 let s = &mut self.sv;
-                getco(c, &cp, &mut s.fl_fhi[1..], &mut s.fl_nhi, *lcd, &mut fls.0[(iraw - 1) as usize..], lct, ltt, idis);
+                getco(
+                    c,
+                    &cp,
+                    &mut s.fl_fhi[1..],
+                    &mut s.fl_nhi,
+                    *lcd,
+                    &mut fls.0[(iraw - 1) as usize..],
+                    lct,
+                    ltt,
+                    idis,
+                );
                 s.fl_nne += 1;
                 if s.fl_nne as f64 > fls[5 + 2 * s.fl_ir] {
                     s.fl_ir += 1;
@@ -826,7 +835,15 @@ impl Groupr {
                 }
                 for i in done + 1..=*nle {
                     if i <= nlmax {
-                        c.terp1(s.fl_elo, s.fl_flo[i as usize], s.fl_ehi, s.fl_fhi[i as usize], e, &mut fle[i], s.fl_int);
+                        c.terp1(
+                            s.fl_elo,
+                            s.fl_flo[i as usize],
+                            s.fl_ehi,
+                            s.fl_fhi[i as usize],
+                            e,
+                            &mut fle[i],
+                            s.fl_int,
+                        );
                     } else {
                         fle[i] = 0.0;
                     }
@@ -1082,7 +1099,8 @@ impl Groupr {
                     aed[(il, ig)] = 0.0;
                 }
             }
-            let (l2, l3, ncyc, nlo, nhi, elo, ehi) = (s.ae_l2, s.ae_l3, s.ae_ncyc, s.ae_nlo, s.ae_nhi, s.ae_elo, s.ae_ehi);
+            let (l2, l3, ncyc, nlo, nhi, elo, ehi) =
+                (s.ae_l2, s.ae_l3, s.ae_ncyc, s.ae_nlo, s.ae_nhi, s.ae_elo, s.ae_ehi);
             let mut k1 = 1;
             let mut k2 = 1;
             let mut fl = [0.0f64; 21];
@@ -1833,7 +1851,8 @@ impl Groupr {
                             let delta = (tmp[ln + 2 * ip] - tmp[ln + 2 * ip - 2]).abs();
                             if delta >= eps * tmp[ln + 2 * ip - 2] {
                                 let ee = tmp[ln + 2 * ip - 3]
-                                    + eps * tmp[ln + 2 * ip - 2] * (tmp[ln + 2 * ip - 1] - tmp[ln + 2 * ip - 3]) / delta;
+                                    + eps * tmp[ln + 2 * ip - 2] * (tmp[ln + 2 * ip - 1] - tmp[ln + 2 * ip - 3])
+                                        / delta;
                                 if ee < self.econst {
                                     self.econst = ee;
                                 }
@@ -1859,7 +1878,10 @@ impl Groupr {
                                     let delta = (tmp[ln + 2 * ip] - tmp[ln + 2 * ip - 2]).abs();
                                     if delta >= eps * tmp[ln + 2 * ip - 2] {
                                         let ee = tmp[ln + 2 * ip - 3]
-                                            + eps * tmp[ln + 2 * ip - 2] * (tmp[ln + 2 * ip - 1] - tmp[ln + 2 * ip - 3]) / delta;
+                                            + eps
+                                                * tmp[ln + 2 * ip - 2]
+                                                * (tmp[ln + 2 * ip - 1] - tmp[ln + 2 * ip - 3])
+                                                / delta;
                                         if ee < self.econst {
                                             self.econst = ee;
                                         }
@@ -2033,7 +2055,18 @@ impl Groupr {
                             e2 = ebig;
                         }
                         let mut s = 0.0f64;
-                        self.anased(c, &mut s, ed, &mut ethi, &mut idisc, e1, e2, &mut sd.0[(lnow - 1) as usize..], &mut ip, &mut ir);
+                        self.anased(
+                            c,
+                            &mut s,
+                            ed,
+                            &mut ethi,
+                            &mut idisc,
+                            e1,
+                            e2,
+                            &mut sd.0[(lnow - 1) as usize..],
+                            &mut ip,
+                            &mut ir,
+                        );
                         s = s * pe;
                         sed[(ikt, ig)] = sed[(ikt, ig)] + s;
                     }
@@ -2445,9 +2478,8 @@ impl Groupr {
                     *g = *g + ans;
                     continue;
                 };
-                let mut te = |x: f64, sg: f64| {
-                    (4.0 * theta * pow(x, fivhaf) / 10.0 + sg * (ab * x * x / 2.0)) * e1(c, x)
-                };
+                let mut te =
+                    |x: f64, sg: f64| (4.0 * theta * pow(x, fivhaf) / 10.0 + sg * (ab * x * x / 2.0)) * e1(c, x);
                 let t1 = te(bb, -1.0) - te(aa, -1.0);
                 let t2 = te(bp, sbp) - te(ap, sap);
                 let mut tg = |x: f64, sg: f64| (theta * x + sg * (2.0 * ab * sqrt(x))) * gami(c, thrhaf, x);
@@ -2702,7 +2734,15 @@ pub(super) fn getco(
                         break;
                     }
                     if x <= cv(cdat, ipc + 7) {
-                        c.terp1(cv(cdat, ipc + 5), cv(cdat, ipc + 6), cv(cdat, ipc + 7), cv(cdat, ipc + 8), x, &mut y, intn);
+                        c.terp1(
+                            cv(cdat, ipc + 5),
+                            cv(cdat, ipc + 6),
+                            cv(cdat, ipc + 7),
+                            cv(cdat, ipc + 8),
+                            x,
+                            &mut y,
+                            intn,
+                        );
                         break;
                     }
                     ipc += 2;
@@ -2803,7 +2843,8 @@ fn coulomb_y(cp: &CoPar, cdat: &[f64], x: f64, p: &mut [f64; 66]) -> f64 {
         }
         let mut cs1 = c4(cv(8 + np), cv(9 + np)).divr(2.0);
         for it in 1..=nt {
-            cs1 = cs1.add(c4(cv(8 + np + 2 * it), cv(9 + np + 2 * it)).mulr((2 * it + 1) as f64 * p[it as usize]).divr(2.0));
+            cs1 = cs1
+                .add(c4(cv(8 + np + 2 * it), cv(9 + np + 2 * it)).mulr((2 * it + 1) as f64 * p[it as usize]).divr(2.0));
         }
         let carg1 = iunit.mul(Cx(eta, 0.0)).mul(Cx(log((1.0 - x) / 2.0), 0.0));
         let sigi = (-2.0 * eta / (1.0 - x)) * cs1.mul(carg1.exp()).0;
@@ -2873,8 +2914,16 @@ impl EGrid {
     /// The first point after the first one with ee <= energy, or 0.
     fn find(&self, ee: f64) -> i32 {
         let e = self.e.get(1..).unwrap_or(&[]);
-        let i = if self.sorted { e.partition_point(|e| *e < ee) } else { e.iter().position(|e| ee <= *e).unwrap_or(e.len()) };
-        if i < e.len() { i as i32 + 1 } else { 0 }
+        let i = if self.sorted {
+            e.partition_point(|e| *e < ee)
+        } else {
+            e.iter().position(|e| ee <= *e).unwrap_or(e.len())
+        };
+        if i < e.len() {
+            i as i32 + 1
+        } else {
+            0
+        }
     }
 }
 

@@ -32,8 +32,8 @@ use crate::fio::{Exit, Io, Kind};
 use crate::samm::Samm;
 use crate::tape::{Tape, TapeStore};
 use crate::{
-    broadr, ccccr, covr, dtfr, errorr, gaminr, gaspr, groupr, heatr, leapr, matxsr, mixr, moder, powr, purr, reconr, resxsr, thermr,
-    plotr, unresr, util, viewr, wimsr, acer,
+    acer, broadr, ccccr, covr, dtfr, errorr, gaminr, gaspr, groupr, heatr, leapr, matxsr, mixr, moder, plotr, powr,
+    purr, reconr, resxsr, thermr, unresr, util, viewr, wimsr,
 };
 
 /// Options for a run.

@@ -191,7 +191,17 @@ impl Rml {
         self.nresg = vec![0; g];
         self.nent = vec![0; g];
         self.next = vec![0; g];
-        for a in [&mut self.chspin7, &mut self.bndry, &mut self.rdeff, &mut self.rdtru, &mut self.zke, &mut self.zkfe, &mut self.zkte, &mut self.zeta7, &mut self.echan] {
+        for a in [
+            &mut self.chspin7,
+            &mut self.bndry,
+            &mut self.rdeff,
+            &mut self.rdtru,
+            &mut self.zke,
+            &mut self.zkfe,
+            &mut self.zkte,
+            &mut self.zeta7,
+            &mut self.echan,
+        ] {
             *a = A2::new(MAXNCHAN, MAXNGROUP);
         }
         self.gamma = A2::new(MAXNCHAN, MAXNRES);
@@ -526,7 +536,15 @@ impl Recent {
             }
             // 30
             let rm = &self.rm;
-            let f = [o9(rm.ema[i]), o9(rm.emb[i]), o9(rm.spina[i]), o9(rm.spinb[i]), o9(rm.qqq[i]), o9(rm.pa[i]), o9(rm.pb[i])];
+            let f = [
+                o9(rm.ema[i]),
+                o9(rm.emb[i]),
+                o9(rm.spina[i]),
+                o9(rm.spinb[i]),
+                o9(rm.qqq[i]),
+                o9(rm.pa[i]),
+                o9(rm.pb[i]),
+            ];
             if self.imedit != 0 {
                 let mut t = L::new();
                 t.i(i as i32, 4).b(&f[0]).b(&f[1]).i(rm.kza[i], 11).i(rm.kzb[i], 11).b(&f[2]).b(&f[3]).nl();
@@ -716,7 +734,14 @@ impl Recent {
                     self.kres_sum += 1;
                     if self.kres_sum > MAXNRES as i32 {
                         let mut t = L::new();
-                        t.nl().nl().s(" ERROR - Number of resonances").i(self.kres_sum, 8).s(" exceeds maximum").s(" allowed").i(MAXNRES as i32, 8).nl();
+                        t.nl()
+                            .nl()
+                            .s(" ERROR - Number of resonances")
+                            .i(self.kres_sum, 8)
+                            .s(" exceeds maximum")
+                            .s(" allowed")
+                            .i(MAXNRES as i32, 8)
+                            .nl();
                         t.s("         Increase MaxNres and try again.").nl();
                         t.s("         Execution Terminated.").nl().nl().nl().nl();
                         self.e.tty(&t);
@@ -785,7 +810,12 @@ impl Recent {
         rm.nres = rm.nresg[g2];
         if self.kres_sum != self.rm.nresg[g2] {
             let mut t = L::new();
-            t.s(" ERROR - Nresg/KresSum=").i(self.rm.ngroup, 8).i(self.rm.nresg[g2], 8).i(self.kres_sum, 8).s(" MUST be equal.").nl();
+            t.s(" ERROR - Nresg/KresSum=")
+                .i(self.rm.ngroup, 8)
+                .i(self.rm.nresg[g2], 8)
+                .i(self.kres_sum, 8)
+                .s(" MUST be equal.")
+                .nl();
             t.s("         Execution Terminated.").nl().nl().nl().nl();
             self.e.lst(&t);
             self.e.tty(&t);
@@ -853,7 +883,12 @@ impl Recent {
             }
             if self.rm.ishift[j] != 0 {
                 let mut t = L::new();
-                t.s(&rule('-', 78)).nl().s(" WARNING...IShift=").i(self.rm.ishift[j], 5).s(" LRF=7 Shift Option Used").nl();
+                t.s(&rule('-', 78))
+                    .nl()
+                    .s(" WARNING...IShift=")
+                    .i(self.rm.ishift[j], 5)
+                    .s(" LRF=7 Shift Option Used")
+                    .nl();
                 self.e.lst(&t);
                 self.e.tty(&t);
                 self.rm.ishift[j] = 1;
@@ -864,7 +899,12 @@ impl Recent {
             if self.rm.spin[j] % half != zero {
                 let mut t = L::new();
                 t.s(" ERROR - Quantum Numbers for Spin Group ").nl();
-                t.s("         Number ").i(jj, 3).s(" spin =").f(self.rm.spin[j], 10, 5).s("(MUST be multiple of 1/2)").nl();
+                t.s("         Number ")
+                    .i(jj, 3)
+                    .s(" spin =")
+                    .f(self.rm.spin[j], 10, 5)
+                    .s("(MUST be multiple of 1/2)")
+                    .nl();
                 t.s("         Execution Terminated.").nl().nl().nl().nl();
                 self.e.lst(&t);
                 self.e.tty(&t);
@@ -883,7 +923,8 @@ impl Recent {
                     rm.nent[j] += 1;
                     if rm.goj[j] == zero {
                         let ipu = ip as usize;
-                        rm.goj[j] = (two * rm.spin[j].abs() + one) / ((two * rm.spina[ipu].abs() + one) * (two * rm.spinb[ipu].abs() + one));
+                        rm.goj[j] = (two * rm.spin[j].abs() + one)
+                            / ((two * rm.spina[ipu].abs() + one) * (two * rm.spinb[ipu].abs() + one));
                     }
                 } else if ip > 2 {
                     rm.next[j] += 1;
@@ -911,7 +952,11 @@ impl Recent {
                         let mut t = L::new();
                         t.s(" *** Parity problem ***").nl();
                         t.s("     Group and channel #").i(jj, 5).i(nn, 5).nl();
-                        t.s("     Spin, L, Chspin7 =").f(rm.spin[j], 7, 1).i(rm.lspin[(n, j)], 4).f(rm.chspin7[(n, j)], 7, 1).nl();
+                        t.s("     Spin, L, Chspin7 =")
+                            .f(rm.spin[j], 7, 1)
+                            .i(rm.lspin[(n, j)], 4)
+                            .f(rm.chspin7[(n, j)], 7, 1)
+                            .nl();
                         self.e.lst(&t);
                     }
                 }
@@ -921,17 +966,36 @@ impl Recent {
                 let smin = (sa.abs() - sb.abs()).abs();
                 let smax = sa.abs() + sb.abs();
                 let err80 = |t: &mut L| {
-                    t.nl().s(" ****** Error in quantum numbers for").x(1).s("Group Number").i(jj, 3).s(" and Channel Number").i(nn, 2).nl();
+                    t.nl()
+                        .s(" ****** Error in quantum numbers for")
+                        .x(1)
+                        .s("Group Number")
+                        .i(jj, 3)
+                        .s(" and Channel Number")
+                        .i(nn, 2)
+                        .nl();
                 };
                 if ch.abs() < smin {
                     let mut t = L::new();
                     err80(&mut t);
-                    t.s(" ******* |Chspin|<|Spina-Spinb|=Smin").x(3).f(ch, 5, 1).f(sa, 5, 1).f(sb, 5, 1).f(smin, 5, 1).nl();
+                    t.s(" ******* |Chspin|<|Spina-Spinb|=Smin")
+                        .x(3)
+                        .f(ch, 5, 1)
+                        .f(sa, 5, 1)
+                        .f(sb, 5, 1)
+                        .f(smin, 5, 1)
+                        .nl();
                     self.e.lst(&t);
                 } else if ch.abs() > smax {
                     let mut t = L::new();
                     err80(&mut t);
-                    t.s(" ******* |Chspin|>|Spina+Spinb|=Smax").x(3).f(ch, 5, 1).f(sa, 5, 1).f(sb, 5, 1).f(smax, 5, 1).nl();
+                    t.s(" ******* |Chspin|>|Spina+Spinb|=Smax")
+                        .x(3)
+                        .f(ch, 5, 1)
+                        .f(sa, 5, 1)
+                        .f(sb, 5, 1)
+                        .f(smax, 5, 1)
+                        .nl();
                     self.e.lst(&t);
                 }
                 let rm = &self.rm;
@@ -954,7 +1018,9 @@ impl Recent {
                         // record stops at item 2 with a run-time error
                         t.s(w).x(3).f(sp, 5, 1);
                         self.e.lst(&t);
-                        crate::prustpro::endfio_sr::fatal("Fortran runtime error: Expected REAL for item 2 in formatted transfer, got INTEGER");
+                        crate::prustpro::endfio_sr::fatal(
+                            "Fortran runtime error: Expected REAL for item 2 in formatted transfer, got INTEGER",
+                        );
                     }
                 }
             }
@@ -1443,9 +1509,23 @@ fn xdotq(n: i32, x: &[[f64; 2]], y: &[[f64; 2]]) -> (f64, f64) {
     }
     let mut i = m + 1;
     while i <= n {
-        st = st + x[i][0] * y[i][0] - x[i][1] * y[i][1] + x[i + 1][0] * y[i + 1][0] - x[i + 1][1] * y[i + 1][1] + x[i + 2][0] * y[i + 2][0] - x[i + 2][1] * y[i + 2][1] + x[i + 3][0] * y[i + 3][0] - x[i + 3][1] * y[i + 3][1] + x[i + 4][0] * y[i + 4][0]
+        st = st + x[i][0] * y[i][0] - x[i][1] * y[i][1] + x[i + 1][0] * y[i + 1][0] - x[i + 1][1] * y[i + 1][1]
+            + x[i + 2][0] * y[i + 2][0]
+            - x[i + 2][1] * y[i + 2][1]
+            + x[i + 3][0] * y[i + 3][0]
+            - x[i + 3][1] * y[i + 3][1]
+            + x[i + 4][0] * y[i + 4][0]
             - x[i + 4][1] * y[i + 4][1];
-        sti = sti + x[i][1] * y[i][0] + x[i][0] * y[i][1] + x[i + 1][1] * y[i + 1][0] + x[i + 1][0] * y[i + 1][1] + x[i + 2][1] * y[i + 2][0] + x[i + 2][0] * y[i + 2][1] + x[i + 3][1] * y[i + 3][0] + x[i + 3][0] * y[i + 3][1] + x[i + 4][1] * y[i + 4][0]
+        sti = sti
+            + x[i][1] * y[i][0]
+            + x[i][0] * y[i][1]
+            + x[i + 1][1] * y[i + 1][0]
+            + x[i + 1][0] * y[i + 1][1]
+            + x[i + 2][1] * y[i + 2][0]
+            + x[i + 2][0] * y[i + 2][1]
+            + x[i + 3][1] * y[i + 3][0]
+            + x[i + 3][0] * y[i + 3][1]
+            + x[i + 4][1] * y[i + 4][0]
             + x[i + 4][0] * y[i + 4][1];
         i += 5;
     }
@@ -1995,8 +2075,11 @@ impl Rml {
                 let ij = ijkl(j, i);
                 for k in 1..=n {
                     let jk = ijkl(k, j);
-                    self.xqr[(k, i)] = self.xqr[(k, i)] + self.yinv[(1, ij)] * self.rmat[(1, jk)] - self.yinv[(2, ij)] * self.rmat[(2, jk)];
-                    self.xqi[(k, i)] = self.xqi[(k, i)] + self.yinv[(1, ij)] * self.rmat[(2, jk)] + self.yinv[(2, ij)] * self.rmat[(1, jk)];
+                    self.xqr[(k, i)] = self.xqr[(k, i)] + self.yinv[(1, ij)] * self.rmat[(1, jk)]
+                        - self.yinv[(2, ij)] * self.rmat[(2, jk)];
+                    self.xqi[(k, i)] = self.xqi[(k, i)]
+                        + self.yinv[(1, ij)] * self.rmat[(2, jk)]
+                        + self.yinv[(2, ij)] * self.rmat[(1, jk)];
                 }
             }
         }
@@ -2064,7 +2147,8 @@ impl Rml {
                 for i in 1..=nent {
                     let zz = self.zke[(i, kg)] * self.zke[(i, kg)];
                     let ij = (j * (j - 1)) / 2 + i;
-                    self.crss[ip] = self.crss[ip] + (self.xxxxr[ij] * self.xxxxr[ij] + self.xxxxi[ij] * self.xxxxi[ij]) / zz;
+                    self.crss[ip] =
+                        self.crss[ip] + (self.xxxxr[ij] * self.xxxxr[ij] + self.xxxxi[ij] * self.xxxxi[ij]) / zz;
                 }
             }
         }
@@ -2165,7 +2249,15 @@ pub(crate) struct Cool {
 
 impl Default for Cool {
     fn default() -> Cool {
-        Cool { f: [0.0; MAXL + 3], fpr: [0.0; MAXL + 3], g: [0.0; MAXL + 3], gpr: [0.0; MAXL + 3], sigcool: [0.0; MAXL + 3], cool2_xl: 0.0, cool2_fjwkb: 0.0 }
+        Cool {
+            f: [0.0; MAXL + 3],
+            fpr: [0.0; MAXL + 3],
+            g: [0.0; MAXL + 3],
+            gpr: [0.0; MAXL + 3],
+            sigcool: [0.0; MAXL + 3],
+            cool2_xl: 0.0,
+            cool2_fjwkb: 0.0,
+        }
     }
 }
 
@@ -2456,7 +2548,14 @@ impl Cool {
         let mmmxxx = 100000;
         let small = 0.000001f64;
         let euler = 0.577215664901532860606512f64;
-        let ber = [0.0, 0.1666666666666666666666666666666666667f64, -0.0333333333333333333333333333333333333, 0.0238095238095238095238095238095238095, -0.0333333333333333333333333333333333333, 0.0757575757575757575757575757575757576];
+        let ber = [
+            0.0,
+            0.1666666666666666666666666666666666667f64,
+            -0.0333333333333333333333333333333333333,
+            0.0238095238095238095238095238095238095,
+            -0.0333333333333333333333333333333333333,
+            0.0757575757575757575757575757575757576,
+        ];
         let eta = eeta;
         let peta = eta.abs();
         let mut sigma0;
@@ -2531,7 +2630,8 @@ impl Cool {
             let xl = (l - 1) as f64;
             let tempx = sqrt(xl * xl + eta * eta);
             let t = eta / (xl - one);
-            self.g[lu] = (two * xl - one) / tempx * (eta / (xl - one) + xl / rho) * self.g[lu - 1] - xl / tempx * sqrt(one + t * t) * self.g[lu - 2];
+            self.g[lu] = (two * xl - one) / tempx * (eta / (xl - one) + xl / rho) * self.g[lu - 1]
+                - xl / tempx * sqrt(one + t * t) * self.g[lu - 2];
             if self.g[lu].abs() > 1.0e+12 && l > lnow {
                 limit = l;
                 break;
@@ -2573,7 +2673,9 @@ impl Cool {
             let xl = l as f64;
             let temp2 = sqrt((xl + one) * (xl + one) + eta * eta);
             let t = eta / (xl + two);
-            let fp = ((two * xl + three) * (eta / (xl + two) + (xl + one) / rho) * fp1 - (xl + one) * sqrt(one + t * t) * fp2) / temp2;
+            let fp = ((two * xl + three) * (eta / (xl + two) + (xl + one) / rho) * fp1
+                - (xl + one) * sqrt(one + t * t) * fp2)
+                / temp2;
             fp2 = fp1;
             fp1 = fp;
         }
@@ -2582,7 +2684,9 @@ impl Cool {
             let xl = l as f64;
             let temp2 = sqrt((xl + one) * (xl + one) + eta * eta);
             let t = eta / (xl + two);
-            let fp = ((two * xl + three) * (eta / (xl + two) + (xl + one) / rho) * fp1 - (xl + one) * sqrt(one + t * t) * fp2) / temp2;
+            let fp = ((two * xl + three) * (eta / (xl + two) + (xl + one) / rho) * fp1
+                - (xl + one) * sqrt(one + t * t) * fp2)
+                / temp2;
             self.f[(l + 1) as usize] = fp;
             fp2 = fp1;
             fp1 = fp;
@@ -2766,8 +2870,18 @@ fn asymp1(eeta: f64) -> (f64, f64, f64) {
     let seta = sqrt(ceta);
     let temp = 1.0f64 / (ceta * ceta);
     let t2 = temp * temp;
-    let u = 1.223404016f64 * seta * (1.0 + t2 * (0.04959570165 + temp * (-0.008888888889 + t2 * (0.002455199181 + temp * (-0.0009108958061 + t2 * 0.0002534684115)))));
-    let upr = -0.7078817734f64 * (1.0 + temp * (-0.1728260369 + t2 * (0.0003174603174 + temp * (-0.003581214850 + t2 * (0.0003117824680 - temp * 0.0009073966427))))) / seta;
+    let u = 1.223404016f64
+        * seta
+        * (1.0
+            + t2 * (0.04959570165
+                + temp * (-0.008888888889 + t2 * (0.002455199181 + temp * (-0.0009108958061 + t2 * 0.0002534684115)))));
+    let upr = -0.7078817734f64
+        * (1.0
+            + temp
+                * (-0.1728260369
+                    + t2 * (0.0003174603174
+                        + temp * (-0.003581214850 + t2 * (0.0003117824680 - temp * 0.0009073966427)))))
+        / seta;
     let rhoi = 2.0 * eta;
     (rhoi, u, upr)
 }
@@ -2879,7 +2993,10 @@ fn taylor(eeta: f64, rrho: f64, u: &mut f64, upr: &mut f64, rhoi: &mut f64) {
             for n in 1..=100usize {
                 let xn = (n - 1) as f64;
                 if n >= nstart {
-                    a[n] = -(delta * (xn - one) * (xn - two) * a[n - 1] + (*rhoi - two * eta) * (delta * delta) * a[n - 2] + (delta * delta * delta) * a[n - 3]) / (*rhoi * (xn - one) * xn);
+                    a[n] = -(delta * (xn - one) * (xn - two) * a[n - 1]
+                        + (*rhoi - two * eta) * (delta * delta) * a[n - 2]
+                        + (delta * delta * delta) * a[n - 3])
+                        / (*rhoi * (xn - one) * xn);
                     if a[n] > bigger {
                         nstop = n;
                         break;

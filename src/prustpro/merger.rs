@@ -2,8 +2,8 @@
 //! into one file in MAT/MF/MT order. Input `MERGER.INP`, listing
 //! `MERGER.LST`.
 
-use crate::prustpro::endfio::{fint, in9, Endf};
 use crate::ffmt::i;
+use crate::prustpro::endfio::{fint, in9, Endf};
 use crate::prustpro::fio::{self, Rd, L};
 use crate::prustpro::linear::{blank, rdi};
 
@@ -93,7 +93,15 @@ impl Merger {
                 ended = true;
                 break;
             };
-            let v = [rdi(&l, 0, 6), rdi(&l, 6, 2), rdi(&l, 8, 3), rdi(&l, 11, 6), rdi(&l, 17, 2), rdi(&l, 19, 3), rdi(&l, 22, 11)];
+            let v = [
+                rdi(&l, 0, 6),
+                rdi(&l, 6, 2),
+                rdi(&l, 8, 3),
+                rdi(&l, 11, 6),
+                rdi(&l, 17, 2),
+                rdi(&l, 19, 3),
+                rdi(&l, 22, 11),
+            ];
             // items before a bad one are stored
             let mut bad = false;
             for (k, x) in v.iter().enumerate() {
@@ -247,14 +255,7 @@ pub fn run() -> ! {
         m.igethow = 1;
     }
     let messy = [" MAT", "  ZA"];
-    let s = L::new()
-        .s(" Merged File Label\n")
-        .s(&dash())
-        .s("\n ")
-        .b(&kcard)
-        .s(&i(ktape, 4))
-        .s("\n")
-        .s(&dash());
+    let s = L::new().s(" Merged File Label\n").s(&dash()).s("\n ").b(&kcard).s(&i(ktape, 4)).s("\n").s(&dash());
     m.io.lst(&s);
     m.io.lst(format!(" Retrieval Criteria-----------       {}", messy[m.igethow as usize]));
     fio::out(&s);
@@ -280,7 +281,11 @@ pub fn run() -> ! {
         nunit += 1;
     }
     if !found_end {
-        m.io.both(format!("{}\n ERROR - Over{} Units Specified for Merge\n Execution Terminated", dash(), i(MAXTAPE as i32, 5)));
+        m.io.both(format!(
+            "{}\n ERROR - Over{} Units Specified for Merge\n Execution Terminated",
+            dash(),
+            i(MAXTAPE as i32, 5)
+        ));
         m.io.enderror();
     }
     m.nunit = nunit - 1;
@@ -363,7 +368,9 @@ pub fn run() -> ! {
     }
     if kunit <= 0 {
         let e = format!(" {}", "=".repeat(72));
-        m.io.both(format!("{e}\n ERROR - ALL data files are EMPTY = Check input and files.\n         Execution terminated\n{e}"));
+        m.io.both(format!(
+            "{e}\n ERROR - ALL data files are EMPTY = Check input and files.\n         Execution terminated\n{e}"
+        ));
         m.io.enderror();
     }
     // SAVEd locals
@@ -469,13 +476,23 @@ pub fn run() -> ! {
             let idl = |m: &Merger, ism: usize| format!("{}{}{}{}", i(m.izatab[ism], 7), i(mat, 5), i(mf, 3), i(mt, 4));
             match h {
                 H::L280 => {
-                    let s = format!("{}       {}{} Section is NOT in MAT/MF/MT Order (Skipped)", idl(&m, ismall), i(t, 6), i(m.nowish[kwish], 8));
+                    let s = format!(
+                        "{}       {}{} Section is NOT in MAT/MF/MT Order (Skipped)",
+                        idl(&m, ismall),
+                        i(t, 6),
+                        i(m.nowish[kwish], 8)
+                    );
                     m.io.both(&s);
                     mtsort += 1;
                     g = G::L310;
                 }
                 H::L300 => {
-                    let s = format!("{}       {}{} Duplicate MAT/MF/MT (Skipped)", idl(&m, ismall), i(t, 6), i(m.nowish[kwish], 8));
+                    let s = format!(
+                        "{}       {}{} Duplicate MAT/MF/MT (Skipped)",
+                        idl(&m, ismall),
+                        i(t, 6),
+                        i(m.nowish[kwish], 8)
+                    );
                     m.io.both(&s);
                     mtdup += 1;
                     g = G::L310;

@@ -6,7 +6,7 @@ use crate::endf::Ctx;
 use crate::farr::F;
 use crate::ffmt;
 use crate::fio::Status;
-use crate::fmath::{int, log10, nint, powi, ipow};
+use crate::fmath::{int, ipow, log10, nint, powi};
 
 pub mod physics {
     pub const PI: f64 = 3.141592653589793238e0;
@@ -128,10 +128,7 @@ struct Tabs {
 fn tables() -> &'static Tabs {
     static P10: [f64; 2 * P10_OFF as usize + 1] = include!("pow10.in");
     static T: std::sync::OnceLock<Tabs> = std::sync::OnceLock::new();
-    T.get_or_init(|| Tabs {
-        p10: &P10,
-        pw: (-POW_OFF..=POW_OFF).map(|n| powi(10.0, n)).collect(),
-    })
+    T.get_or_init(|| Tabs { p10: &P10, pw: (-POW_OFF..=POW_OFF).map(|n| powi(10.0, n)).collect() })
 }
 
 /// powi(10, n) from the table (the same bits), or None outside it.
@@ -297,12 +294,7 @@ pub fn dater() -> String {
 /// `wclock`: hh:mm:ss
 pub fn wclock() -> String {
     let tm = now_tm();
-    zero_fill(format!(
-        "{}:{}:{}",
-        ffmt::i(tm.tm_hour, 2),
-        ffmt::i(tm.tm_min, 2),
-        ffmt::i(tm.tm_sec, 2)
-    ))
+    zero_fill(format!("{}:{}:{}", ffmt::i(tm.tm_hour, 2), ffmt::i(tm.tm_min, 2), ffmt::i(tm.tm_sec, 2)))
 }
 
 extern "C" {

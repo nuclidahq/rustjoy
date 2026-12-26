@@ -2,8 +2,8 @@
 //! FORTRAN, C and C++ number format. Reads `ENDFB.IN`, writes `ENDFB.OUT`
 //! and the report `ENDF2C.LST`. No input parameters.
 
-use crate::prustpro::endfio::{ctl, dp, in9, out10, Endf};
 use crate::ffmt;
+use crate::prustpro::endfio::{ctl, dp, in9, out10, Endf};
 use crate::prustpro::fio::{self, Rd, L};
 
 struct E2c {
@@ -133,14 +133,10 @@ impl E2c {
             self.write11();
         }
         let c = ctl(self.mat, self.mf, self.mt);
-        self.io.u.write(
-            11,
-            format!(" {}**** Program ENDF2C (Version 2026-1) ***{}{}", "*".repeat(13), "*".repeat(12), c),
-        );
-        self.io.u.write(
-            11,
-            format!("     Convert ENDF Data to Standard FORTRAN, C and C++ Format      {}", c),
-        );
+        self.io
+            .u
+            .write(11, format!(" {}**** Program ENDF2C (Version 2026-1) ***{}{}", "*".repeat(13), "*".repeat(12), c));
+        self.io.u.write(11, format!("     Convert ENDF Data to Standard FORTRAN, C and C++ Format      {}", c));
         // copy to SEND: format (22x,44A1,i4,i2,i3)
         loop {
             let l = fio::pad(self.io.u.read_req(10), 75);
@@ -187,9 +183,7 @@ pub fn run() -> ! {
     let l = e.line();
     fio::out(&l);
     e.io.u.write(3, &l);
-    let colhdr = format!(
-        " Input       Output         Fractional Diff.    MAT MF  MT  Seq# Format\n{dash}"
-    );
+    let colhdr = format!(" Input       Output         Fractional Diff.    MAT MF  MT  Seq# Format\n{dash}");
     let mut have = false;
     if e.mf == 0 && e.mt == 0 {
         e.write11();

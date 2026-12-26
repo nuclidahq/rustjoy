@@ -5,8 +5,8 @@
 //!
 //! Arrays are 1-based as in the Fortran.
 
-use crate::prustpro::endfio::{f9s, fint, in9, out9, Endf};
 use crate::ffmt::{f, i};
+use crate::prustpro::endfio::{f9s, fint, in9, out9, Endf};
 use crate::prustpro::fio::{self, Rd, L};
 use crate::prustpro::linear::{blank, rdi};
 
@@ -906,7 +906,13 @@ impl Lg {
         out9(self.e, &mut self.field6[0]);
         let head = format!("{}{}{}", i(self.izalst, 7), i(self.matlst, 5), i(self.mtlst, 4));
         let s = if self.legin == self.leguse {
-            L::new().s(&head).b(&self.field6[0]).s(&i(self.legin, 5)).s(&" ".repeat(17)).s(&i(self.n2out as i32, 11)).s(&f(sumx, 11, 6))
+            L::new()
+                .s(&head)
+                .b(&self.field6[0])
+                .s(&i(self.legin, 5))
+                .s(&" ".repeat(17))
+                .s(&i(self.n2out as i32, 11))
+                .s(&f(sumx, 11, 6))
         } else {
             L::new()
                 .s(&head)
@@ -1047,7 +1053,8 @@ impl Lg {
                 }
                 ii = 1;
                 let pc = 100.0 * (self.fl[l] - self.flold[l]) / self.flold[l];
-                let s = format!("{}{}{}{}", i(l as i32, 6), f(self.flold[l], 12, 6), f(self.fl[l], 12, 6), f(pc, 12, 6));
+                let s =
+                    format!("{}{}{}{}", i(l as i32, 6), f(self.flold[l], 12, 6), f(self.fl[l], 12, 6), f(pc, 12, 6));
                 self.lst(&s);
             }
             if ii != 0 {
@@ -1063,7 +1070,11 @@ impl Lg {
         if self.leguse > 0 {
             for k in 1..=self.leguse as usize {
                 if self.fl[k].abs() > 1.0 {
-                    let s = format!("{d}\n WARNING - Legendre Coefficient={}{} (Expect -1 TO 1)", i(k as i32, 4), f(self.fl[k], 11, 6));
+                    let s = format!(
+                        "{d}\n WARNING - Legendre Coefficient={}{} (Expect -1 TO 1)",
+                        i(k as i32, 4),
+                        f(self.fl[k], 11, 6)
+                    );
                     self.lst(&s);
                 }
             }
@@ -1197,7 +1208,8 @@ impl Lg {
                                         break;
                                     }
                                 }
-                                let yaprox = terp(xnkm1, self.xmuout[km2], self.xmuout[n], self.ptout[km2], self.ptout[n]);
+                                let yaprox =
+                                    terp(xnkm1, self.xmuout[km2], self.xmuout[n], self.ptout[km2], self.ptout[n]);
                                 if (ynkm1 - yaprox).abs() <= (self.erruse * ynkm1).abs() {
                                     self.xmuout[km1] = xnkm1;
                                     self.ptout[km1] = ynkm1;
@@ -1298,7 +1310,13 @@ impl Lg {
         let mut n2combo = 0;
         let g: G;
         if !(0..=4).contains(&ltt) {
-            let s = format!("{}{}{} LTT={} Expect 0 to 4...Section Copied.", i(iza, 7), i(self.io.h.mat, 5), i(self.io.h.mt, 4), i(ltt, 6));
+            let s = format!(
+                "{}{}{} LTT={} Expect 0 to 4...Section Copied.",
+                i(iza, 7),
+                i(self.io.h.mat, 5),
+                i(self.io.h.mt, 4),
+                i(ltt, 6)
+            );
             self.lst(&s);
             g = G::L110;
         } else {
@@ -1770,7 +1788,8 @@ pub fn run() -> ! {
         if !go120 {
             let rec = match s.io.u.read(2) {
                 Rd::Line(l) => {
-                    let v = [rdi(&l, 0, 6), rdi(&l, 6, 2), rdi(&l, 8, 3), rdi(&l, 11, 6), rdi(&l, 17, 2), rdi(&l, 19, 3)];
+                    let v =
+                        [rdi(&l, 0, 6), rdi(&l, 6, 2), rdi(&l, 8, 3), rdi(&l, 11, 6), rdi(&l, 17, 2), rdi(&l, 19, 3)];
                     if v.iter().all(|x| x.is_some()) {
                         Some((v.map(|x| x.unwrap()), fio::rd_a(&l, 22, 44)))
                     } else {

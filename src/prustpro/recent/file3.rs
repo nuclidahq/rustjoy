@@ -192,7 +192,12 @@ impl Recent {
             }
             let mut t = L::new();
             t.s(&rule('=', 78)).nl().s(" Combining File 2 and File 3 Data").nl().s(&rule('=', 78)).nl();
-            t.s(" Reaction   MT  File 2  File 3  Combined").nl().s("                Points  Points    Points Comments").nl().s(&rule('=', 78)).nl();
+            t.s(" Reaction   MT  File 2  File 3  Combined")
+                .nl()
+                .s("                Points  Points    Points Comments")
+                .nl()
+                .s(&rule('=', 78))
+                .nl();
             self.e.both(&t);
         }
         // 100
@@ -340,14 +345,22 @@ impl Recent {
                         if mtaddi == 19 {
                             let mut t = L::new();
                             Self::react_line(&mut t, &reacts, mtaddi);
-                            t.i(izero, 8).i(izero, 8).i(izero, 10).s(" No Background. Never Output for first chance fission").nl();
+                            t.i(izero, 8)
+                                .i(izero, 8)
+                                .i(izero, 10)
+                                .s(" No Background. Never Output for first chance fission")
+                                .nl();
                             self.e.both(&t);
                             break 'one;
                         }
                         if self.imback != 1 {
                             let mut t = L::new();
                             Self::react_line(&mut t, &reacts, mtaddi);
-                            t.i(izero, 8).i(izero, 8).i(izero, 10).s(" No Background. No Output (as per Input Parameter)").nl();
+                            t.i(izero, 8)
+                                .i(izero, 8)
+                                .i(izero, 10)
+                                .s(" No Background. No Output (as per Input Parameter)")
+                                .nl();
                             self.e.both(&t);
                             break 'one;
                         }
@@ -366,9 +379,25 @@ impl Recent {
                         Self::react_line(&mut t, &reacts, mtaddi);
                         t.i(nout2, 8).i(izero, 8).i(nout2, 10).s(" No Background. Output Resonance Part.").nl();
                         self.e.both(&t);
-                        let mut c = Card { c1: self.za, c2: self.awr, l1: izero, l2: izero, n1: izero, n2: izero, ..Default::default() };
+                        let mut c = Card {
+                            c1: self.za,
+                            c2: self.awr,
+                            l1: izero,
+                            l2: izero,
+                            n1: izero,
+                            n2: izero,
+                            ..Default::default()
+                        };
                         self.e.cardo(&mut c);
-                        let mut c = Card { c1: zerod, c2: c2out, l1: izero, l2: izero, n1: ione, n2: nout2, ..Default::default() };
+                        let mut c = Card {
+                            c1: zerod,
+                            c2: c2out,
+                            l1: izero,
+                            l2: izero,
+                            n1: ione,
+                            n2: nout2,
+                            ..Default::default()
+                        };
                         self.e.cardo(&mut c);
                         self.e.terpo(&[nout2], &[2], 1);
                         let h = self.e.h;

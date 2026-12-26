@@ -390,9 +390,7 @@ impl Errorr {
                                         let lb = nint(scr[loci + 3]);
                                         let ltyi = nint(scr[loci + 4]);
                                         let np = nint(scr[loci + 5]);
-                                        if self.mfcov == 34
-                                            && (lb < 0 || lb == 3 || lb == 4 || lb == 7 || lb > 8)
-                                        {
+                                        if self.mfcov == 34 && (lb < 0 || lb == 3 || lb == 4 || lb == 7 || lb > 8) {
                                             let strng = format!("unpermitted for lb={}", ffmt::i(lb, 2));
                                             c.error("covcal", &strng, "in mf=34.");
                                         } else if self.mfcov == 35 && lb != 7 {
@@ -673,12 +671,16 @@ impl Errorr {
                                             // 484
                                             if self.mfcov == 34 {
                                                 cov[jh] = cov[jh]
-                                                    + scr[loci + 5 + k2] * scr[locl + 5 + m2] * scr[locl + 5 + l2]
+                                                    + scr[loci + 5 + k2]
+                                                        * scr[locl + 5 + m2]
+                                                        * scr[locl + 5 + l2]
                                                         * alp1[jg]
                                                         * alp2[jh];
                                             } else {
                                                 cov[jh] = cov[jh]
-                                                    + scr[loci + 5 + k2] * scr[locl + 5 + m2] * scr[locl + 5 + l2]
+                                                    + scr[loci + 5 + k2]
+                                                        * scr[locl + 5 + m2]
+                                                        * scr[locl + 5 + l2]
                                                         * sig[jg]
                                                         * sig1[jh];
                                             }
@@ -686,9 +688,11 @@ impl Errorr {
                                         }
                                         // 486
                                         if self.mfcov == 34 {
-                                            cov[jh] = cov[jh] + scr[loci + 5 + k2] * scr[locl + 5 + l2] * alp1[jg] * alp2[jh];
+                                            cov[jh] =
+                                                cov[jh] + scr[loci + 5 + k2] * scr[locl + 5 + l2] * alp1[jg] * alp2[jh];
                                         } else {
-                                            cov[jh] = cov[jh] + scr[loci + 5 + k2] * scr[locl + 5 + l2] * sig[jg] * sig1[jh];
+                                            cov[jh] =
+                                                cov[jh] + scr[loci + 5 + k2] * scr[locl + 5 + l2] * sig[jg] * sig1[jh];
                                         }
                                     }
                                     // 510

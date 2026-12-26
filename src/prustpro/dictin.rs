@@ -2,8 +2,8 @@
 //! dictionary) for each evaluation. Input `DICTIN.INP`, listing
 //! `DICTIN.LST`.
 
-use crate::prustpro::endfio::Endf;
 use crate::ffmt::i;
+use crate::prustpro::endfio::Endf;
 use crate::prustpro::fio::{self, Rd, L};
 use crate::prustpro::linear::blank;
 
@@ -68,13 +68,7 @@ pub fn run() -> ! {
     }
     let namein = namein.unwrap_or_else(|| fio::rd_a(b"ENDFB.IN", 0, 72));
     let nameout = nameout.unwrap_or_else(|| fio::rd_a(b"ENDFB.OUT", 0, 72));
-    let s = L::new()
-        .s(" ENDF/B Input and Output Data Filenames\n")
-        .s(&d60)
-        .s("\n ")
-        .b(&namein)
-        .s("\n ")
-        .b(&nameout);
+    let s = L::new().s(" ENDF/B Input and Output Data Filenames\n").s(&d60).s("\n ").b(&namein).s("\n ").b(&nameout);
     io.both(&s);
     let no = String::from_utf8_lossy(&nameout).into_owned();
     io.u.open(11, &no);
@@ -224,7 +218,9 @@ pub fn run() -> ! {
                 fio::rd_i(&l, 72, 3, 10),
             )
         };
-        let w430 = |c: &[u8], a: i32, b: i32, mat: i32, mf: i32, mt: i32| L::new().b(c).s(&i(a, 11)).s(&i(b, 11)).s(&ctl(mat, mf, mt));
+        let w430 = |c: &[u8], a: i32, b: i32, mat: i32, mf: i32, mt: i32| {
+            L::new().b(c).s(&i(a, 11)).s(&i(b, 11)).s(&ctl(mat, mf, mt))
+        };
         let (card3, nwd0, n3, m1, f1, t1) = rd430(&mut d);
         let mut nwd = nwd0;
         mat = m1;
@@ -342,7 +338,14 @@ pub fn run() -> ! {
                 );
                 d.io.both(&s);
             } else {
-                let s = format!("       {}{}{}{}{}", i(mattab[j], 5), i(mftab[j], 3), i(mttab[j], 4), i(ncard[j], 7), i(md, 5));
+                let s = format!(
+                    "       {}{}{}{}{}",
+                    i(mattab[j], 5),
+                    i(mftab[j], 3),
+                    i(mttab[j], 4),
+                    i(ncard[j], 7),
+                    i(md, 5)
+                );
                 d.io.both(&s);
             }
             d.w(L::new()

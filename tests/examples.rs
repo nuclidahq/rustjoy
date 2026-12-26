@@ -351,12 +351,7 @@ fn compare_with_reference(reference: &Reference, run: &RunResult) -> Vec<String>
 /// Where two masked files first differ, with the line for text files.
 fn first_difference(a: &[u8], b: &[u8]) -> String {
     let off = a.iter().zip(b).position(|(x, y)| x != y).unwrap_or(a.len().min(b.len()));
-    let mut s = format!(
-        "differs at byte {} (NJOY2016 {} bytes, rustjoy {} bytes)",
-        off,
-        a.len(),
-        b.len()
-    );
+    let mut s = format!("differs at byte {} (NJOY2016 {} bytes, rustjoy {} bytes)", off, a.len(), b.len());
     if !is_unformatted(a) {
         let line = a[..off].iter().filter(|&&c| c == b'\n').count();
         let get = |x: &[u8]| {

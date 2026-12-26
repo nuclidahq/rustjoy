@@ -4,7 +4,7 @@
 
 use super::{Errorr, NDIG, NENIMX, NKMAX, NMTMAX, SLACK};
 use crate::endf::Ctx;
-use crate::farr::{pack_text, IV, F, R3, RM, RV};
+use crate::farr::{pack_text, F, IV, R3, RM, RV};
 use crate::ffmt;
 use crate::fmath::nint;
 use crate::groupr::gengpn;

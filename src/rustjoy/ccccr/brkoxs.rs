@@ -208,9 +208,7 @@ impl Ccccr {
                 // check which values of sig0 are present
                 for k in 1..=self.nzt {
                     let sig = self.e[6 + ntw + k];
-                    if self.nzi < 0
-                        || (1..=nzl).any(|l| (self.asig[l] - sig).abs() <= eps * self.asig[l])
-                    {
+                    if self.nzi < 0 || (1..=nzl).any(|l| (self.asig[l] - sig).abs() <= eps * self.asig[l]) {
                         self.nzj += 1;
                         self.isig[self.nzj] = f64::from(k);
                         self.csig[self.nzj] = sig;
@@ -234,8 +232,7 @@ impl Ccccr {
                     }
                     self.list(c, nin, ("brkdat", LIMIT));
                     let t = c.c1h;
-                    let wanted =
-                        self.nti < 0 || (1..=ntl).any(|l| (self.atem[l] - t).abs() <= eps * t);
+                    let wanted = self.nti < 0 || (1..=ntl).any(|l| (self.atem[l] - t).abs() <= eps * t);
                     if !itzro {
                         // the first temperature is always copied
                         self.tzro = t;
@@ -543,11 +540,8 @@ impl Ccccr {
                     for jz in 1..=nzj {
                         let x = self.e[lz + nl * nz + nl * (self.isig[jz] as i32 - 1) + idum];
                         if x != 0.0 {
-                            let locss = l20 - 1
-                                + (imt - nsb) * ntj * nzj * ngps
-                                + (jg - 1) * nzj * ntj
-                                + (itm - 1) * nzj
-                                + jz;
+                            let locss =
+                                l20 - 1 + (imt - nsb) * ntj * nzj * ngps + (jg - 1) * nzj * ntj + (itm - 1) * nzj + jz;
                             if sg0 == 0.0 {
                                 let s = format!(
                                     "infinite f-factor {}{}{}{}",
@@ -704,12 +698,8 @@ impl Ccccr {
                             if self.ntap[jz] == 0.0 {
                                 continue;
                             }
-                            let mdex = a
-                                + (ir - 1) * ngps * ntj * nzj
-                                + (jg - 1) * ntj * nzj
-                                + (jt - 1) * nzj
-                                + jz
-                                + nrnge;
+                            let mdex =
+                                a + (ir - 1) * ngps * ntj * nzj + (jg - 1) * ntj * nzj + (jt - 1) * nzj + jz + nrnge;
                             ndex += 1;
                             //--set s-s factors equal to 1.0
                             //--if reaction is not present
@@ -822,16 +812,11 @@ impl Ccccr {
             c.io.so(&format!("{}{}", ffmt::i(i, 10), ffmt::e1p(f64::from(m.a(next + i - 1)), 13, 5)));
         }
         next += ngroup;
-        c.io.so(&format!(
-            "\n minimum energy bound of set\n\n           {}",
-            ffmt::e1p(f64::from(m.a(next)), 12, 5)
-        ));
-        c.io.so(
-            "\n f-factor start and stop groups\
+        c.io.so(&format!("\n minimum energy bound of set\n\n           {}", ffmt::e1p(f64::from(m.a(next)), 12, 5)));
+        c.io.so("\n f-factor start and stop groups\
              \n and number of sig0 and temperature values\
              \n\
-             \n isotope           jbfh           jbfl          ntabf          ntabt",
-        );
+             \n isotope           jbfh           jbfl          ntabf          ntabt");
         for i in 1..=nisosh {
             let v: String = (0..4).map(|k| ffmt::i(m.ia(next + i + k * nisosh), 15)).collect();
             c.io.so(&format!(" {}{v}", ffmt::i(i, 7)));

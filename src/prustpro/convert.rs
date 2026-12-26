@@ -2,8 +2,8 @@
 //! FORTRAN program on or off (lines between `C***` keyword pairs).
 //! Input `CONVERT.INP`, listing `CONVERT.LST`.
 
-use crate::prustpro::endfio::Endf;
 use crate::ffmt::i;
+use crate::prustpro::endfio::Endf;
 use crate::prustpro::fio::{self, Rd, L};
 
 /// Write to CONVERT.LST and the screen.
@@ -316,7 +316,8 @@ pub fn run() -> ! {
     both(&mut io, format!("{eq}\n  Summary of Changes\n{eq}\n  Keyword     Statements Turned\n                     On     Off  Status\n{eq}"));
     for n in 1..=13 {
         let flag = if turnon[n] == 1 { " ON " } else { "OFF " };
-        let s = L::new().s("  ").b(KEYWRD[n - 1]).s("   ").s(&i(modify[n][0], 8)).s(&i(modify[n][1], 8)).s("     ").s(flag);
+        let s =
+            L::new().s("  ").b(KEYWRD[n - 1]).s("   ").s(&i(modify[n][0], 8)).s(&i(modify[n][1], 8)).s("     ").s(flag);
         both(&mut io, &s);
     }
     let flag = if iprog == 1 { " ON " } else { "OFF " };

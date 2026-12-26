@@ -199,15 +199,7 @@ impl Io {
     }
 
     fn with_input(input: ListInput, tapes: TapeStore) -> Box<Io> {
-        Box::new(Io {
-            units: BTreeMap::new(),
-            tapes,
-            out: Vec::new(),
-            input,
-            quiet: false,
-            touched: false,
-            term: None,
-        })
+        Box::new(Io { units: BTreeMap::new(), tapes, out: Vec::new(), input, quiet: false, touched: false, term: None })
     }
 
     /// An `Io` for a worker thread that computes values ahead of the main
@@ -720,10 +712,7 @@ impl ListInput {
                 }
                 match ffmt::read_i(t) {
                     Ok(v) if !s.contains('.') => Val::Int(v),
-                    _ => fatal_runtime(&format!(
-                        "Fortran runtime error: Bad integer for item in list input: '{}'",
-                        s
-                    )),
+                    _ => fatal_runtime(&format!("Fortran runtime error: Bad integer for item in list input: '{}'", s)),
                 }
             }
             Kind::Real | Kind::Real4 => {
@@ -733,10 +722,9 @@ impl ListInput {
                 match ffmt::read_f(t, 0) {
                     Ok(v) if k == Kind::Real4 => Val::Real(f64::from(real4(&s, v))),
                     Ok(v) => Val::Real(v),
-                    Err(_) => fatal_runtime(&format!(
-                        "Fortran runtime error: Bad real number in item of list input: '{}'",
-                        s
-                    )),
+                    Err(_) => {
+                        fatal_runtime(&format!("Fortran runtime error: Bad real number in item of list input: '{}'", s))
+                    }
                 }
             }
             Kind::Char(n) | Kind::Bytes(n) => {

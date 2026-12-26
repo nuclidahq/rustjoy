@@ -606,7 +606,19 @@ impl Viewr {
         //--set up subplot area for current axes
         if iplot.abs() == 1 {
             let (t1, t2) = (self.t1.clone(), self.t2.clone());
-            self.g.window(c, self.xll, self.yll, self.ww, self.wh, self.wr, t1.as_bytes(), self.n1, t2.as_bytes(), self.n2, 0);
+            self.g.window(
+                c,
+                self.xll,
+                self.yll,
+                self.ww,
+                self.wh,
+                self.wr,
+                t1.as_bytes(),
+                self.n1,
+                t2.as_bytes(),
+                self.n2,
+                0,
+            );
             if self.itype == 0 {
                 return;
             }
@@ -796,7 +808,19 @@ impl Viewr {
     }
 
     /// Draw error bars (`erbar`).
-    fn erbar(&mut self, c: &mut Ctx, xx: &[f64], yy: &[f64], n: usize, dxm: &[f64], dxp: &[f64], dym: &[f64], dyp: &[f64], ixy: i32, w: f64) {
+    fn erbar(
+        &mut self,
+        c: &mut Ctx,
+        xx: &[f64],
+        yy: &[f64],
+        n: usize,
+        dxm: &[f64],
+        dxp: &[f64],
+        dym: &[f64],
+        dyp: &[f64],
+        ixy: i32,
+        w: f64,
+    ) {
         let capd = 0.02f64;
         let zero = 0.0f64;
         let wt = self.wline;
@@ -872,7 +896,22 @@ impl Viewr {
         if self.icon != 0 {
             self.g.dsym(c, u, v, self.isym, ssym);
         }
-        self.g.text3(c, al, self.nleg, self.istyle, hleg, x + 7.0 * one / 10.0, y - 11.0 * hleg / 10.0, zero, one, zero, zero, zero, one, zero);
+        self.g.text3(
+            c,
+            al,
+            self.nleg,
+            self.istyle,
+            hleg,
+            x + 7.0 * one / 10.0,
+            y - 11.0 * hleg / 10.0,
+            zero,
+            one,
+            zero,
+            zero,
+            zero,
+            one,
+            zero,
+        );
         self.lgy = y - 11.0 * hleg / 10.0;
     }
 
@@ -941,7 +980,19 @@ impl Viewr {
             self.g.initp(c, self.lori, self.xpage, self.ypage, self.istyle, self.hlab, self.wline, 0, self.ipcol);
         }
         let (t1, t2) = (self.t1.clone(), self.t2.clone());
-        self.g.window(c, self.xll, self.yll, self.ww, self.wh, self.wr, t1.as_bytes(), self.n1, t2.as_bytes(), self.n2, 0);
+        self.g.window(
+            c,
+            self.xll,
+            self.yll,
+            self.ww,
+            self.wh,
+            self.wr,
+            t1.as_bytes(),
+            self.n1,
+            t2.as_bytes(),
+            self.n2,
+            0,
+        );
         self.g.init3(self.x3, self.y3, self.z3, self.xv, self.yv, self.zv, self.iwcol);
 
         let (mut xlo, mut xhi, mut ylo, mut yhi, mut zlo, mut zhi) = (big, -big, big, -big, big, -big);
@@ -1032,7 +1083,27 @@ impl Viewr {
         if self.itype == 3 || self.itype == 4 {
             xop = 0.0;
         }
-        g.axis3(c, xmin, xmax, xop, xl.as_bytes(), -nx, -1, 0, x3, zero, zero, zero, one, zero, zero, zero, one, zero, 0);
+        g.axis3(
+            c,
+            xmin,
+            xmax,
+            xop,
+            xl.as_bytes(),
+            -nx,
+            -1,
+            0,
+            x3,
+            zero,
+            zero,
+            zero,
+            one,
+            zero,
+            zero,
+            zero,
+            one,
+            zero,
+            0,
+        );
 
         let mut yop = self.ystp;
         if self.itype == 2 || self.itype == 4 {
@@ -1040,7 +1111,27 @@ impl Viewr {
         }
         // xa: x3 when x3 > 0, else 0; xb: the other one
         let (xa, xb) = if x3 > zero { (x3, zero) } else { (zero, x3) };
-        g.axis3(c, ymin, ymax, yop, yl.as_bytes(), -ny, -1, 0, y3, xa, zero, zero, zero, one, zero, -one, zero, zero, 0);
+        g.axis3(
+            c,
+            ymin,
+            ymax,
+            yop,
+            yl.as_bytes(),
+            -ny,
+            -1,
+            0,
+            y3,
+            xa,
+            zero,
+            zero,
+            zero,
+            one,
+            zero,
+            -one,
+            zero,
+            zero,
+            0,
+        );
         g.axis3(c, ymin, ymax, yop, b" ", 0, 0, 0, y3, xb, zero, zero, zero, one, zero, -one, zero, zero, 0);
         g.axis3(c, ymin, ymax, yop, b" ", 0, 0, 0, y3, xb, zero, z3, zero, one, zero, -one, zero, zero, 0);
         g.axis3(c, zmin, zmax, zop, b" ", 0, 0, 0, z3, xb, y3, zero, zero, zero, one, zero, -one, zero, 0);

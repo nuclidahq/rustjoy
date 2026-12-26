@@ -104,7 +104,8 @@ fn put_reals(c: &mut Ctx, nmatx: i32, card: &str, m: &Mem, from: i32, n: i32) {
 /// exponent is divided by ten.
 fn rd_e_1p(f: &[u8]) -> f64 {
     let t: Vec<u8> = f.iter().copied().filter(|b| *b != b' ').collect();
-    let has_exponent = t.iter().enumerate().any(|(i, b)| b.is_ascii_alphabetic() || (i > 0 && matches!(b, b'+' | b'-')));
+    let has_exponent =
+        t.iter().enumerate().any(|(i, b)| b.is_ascii_alphabetic() || (i > 0 && matches!(b, b'+' | b'-')));
     if t.is_empty() || has_exponent {
         return rd_e(f);
     }
@@ -219,11 +220,7 @@ impl Matxsr {
     pub fn matxsr(&mut self, c: &mut Ctx) {
         //--initialize.
         let time = c.timer();
-        c.io.so(&format!(
-            "\n matxsr...produce a matxs format output file{}{}s",
-            " ".repeat(25),
-            ffmt::f(time, 8, 1)
-        ));
+        c.io.so(&format!("\n matxsr...produce a matxs format output file{}{}s", " ".repeat(25), ffmt::f(time, 8, 1)));
         c.io.se(&format!("\n matxsr...{}{}s", " ".repeat(59), ffmt::f(time, 8, 1)));
 
         //--read users input/output unit numbers.

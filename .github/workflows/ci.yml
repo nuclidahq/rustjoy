@@ -9,7 +9,7 @@
 # pure-libm: with --features pure-libm the results do not depend on the
 #   system libm. The example decks give the same stored checksums on Linux,
 #   macOS and Windows (x86-64 and ARM).
-# lint: clippy with no warnings. The lints of each module are in
+# lint: cargo fmt, and clippy with no warnings. The lints of each module are in
 #   src/rustjoy/lib.rs. The Rust version is fixed, so that a new version
 #   with new lints does not stop CI: update it by hand.
 name: CI
@@ -37,8 +37,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Rust toolchain
         run: |
-          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy,rustfmt
           rustup default "$RUST_VERSION"
+      - name: Format
+        run: |
+          cargo fmt -- --check
+          cargo fmt --manifest-path python/Cargo.toml -- --check
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Clippy with the features

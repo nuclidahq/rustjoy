@@ -40,11 +40,7 @@ impl Ccccr {
             let l1r = l1 + MULT * nisod - 1;
             let nwr = (ngps + 1) * (nfam + 1);
             let nwds = MULT * nisod + nwr + 2 * nisod;
-            m.write_parts(
-                c,
-                idlay,
-                &[(MULT * l1h + 1, MULT * nisod), (l1r + 1, nwr), (l1r + nwr + 1, 2 * nisod)],
-            );
+            m.write_parts(c, idlay, &[(MULT * l1h + 1, MULT * nisod), (l1r + 1, nwr), (l1r + nwr + 1, 2 * nisod)]);
 
             //--delayed neutron precursor yield data by isotope
             let mut l3 = l1 + nwds;

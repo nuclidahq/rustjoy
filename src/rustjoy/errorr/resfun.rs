@@ -8,8 +8,8 @@
 
 use super::Errorr;
 use crate::farr::{RM, RV};
-use crate::simd2::F2;
 use crate::fmath::{atan, cos, nint, pow, powc, sin, sqrt};
+use crate::simd2::F2;
 use crate::util::physics::{AMASSN, PI};
 
 /// A 3x3 matrix with 1-based indices: `m[i][j]` is `m(i,j)`.
@@ -496,7 +496,6 @@ impl RmVars {
         sigp[4] = pifac * sigp[4];
     }
 
-
     /// Multilevel Breit-Wigner cross sections at energy `e` for one
     /// section (`a` is the MF2 range as `rpxlc12` stores it, and `lists` is
     /// `ml_lists` of the same `a`).
@@ -605,7 +604,6 @@ impl RmVars {
         sigp[4] = sigp[4] * 2.0 * pifac;
         sigp[1] = sigp[2] + sigp[3] + sigp[4];
     }
-
 }
 
 impl Errorr {
@@ -1016,7 +1014,8 @@ fn egnrl(galpha: f64, gbeta: f64, gamma: f64, mu: i32, nu: i32, lamda: i32, df: 
         for j in 0..10 {
             let mut t = [[0.0f64; 10]; 3];
             for k in 0..10 {
-                let d = if fission { galpha * x[j] + gbeta * xk[k] + gamma } else { galpha * x[j] + gamma + df * xk[k] };
+                let d =
+                    if fission { galpha * x[j] + gbeta * xk[k] + gamma } else { galpha * x[j] + gamma + df * xk[k] };
                 let a = w[j] * wk[k] * x[j];
                 t[0][k] = a * x[j] / d;
                 t[1][k] = a / d;

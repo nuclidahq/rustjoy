@@ -3,8 +3,8 @@
 //! functions. A statement-by-statement port of `sigma1.f`; the output is the
 //! same, byte for byte, as the Fortran built with gfortran on Linux x86-64.
 
-use crate::prustpro::endfio_sr::{in9, incore10, out9, terpit, zaholm, Card, Endf, InFile, OutFile, L};
 use crate::fmath::{acos, exp, log, sqrt};
+use crate::prustpro::endfio_sr::{in9, incore10, out9, terpit, zaholm, Card, Endf, InFile, OutFile, L};
 use crate::simd2::{Lanes, F2};
 use std::sync::Arc;
 
@@ -730,9 +730,31 @@ impl Sigma1 {
                             let mut f2 = [b' '; 11];
                             out9(self.eulow, &mut f1);
                             out9(self.euhigh, &mut f2);
-                            t.s(&rule(79)).nl().s(" Unresolved ").b(&f1).s(" to").b(&f2).s(" eV").x(6).s("MAT Totals").i(self.matin, 9).i(self.matout, 9).nl().s(&rule(79)).nl();
+                            t.s(&rule(79))
+                                .nl()
+                                .s(" Unresolved ")
+                                .b(&f1)
+                                .s(" to")
+                                .b(&f2)
+                                .s(" eV")
+                                .x(6)
+                                .s("MAT Totals")
+                                .i(self.matin, 9)
+                                .i(self.matout, 9)
+                                .nl()
+                                .s(&rule(79))
+                                .nl();
                         } else {
-                            t.s(&rule(79)).nl().s(" No Unresolved Region").x(25).s("MAT Totals").i(self.matin, 9).i(self.matout, 9).nl().s(&rule(79)).nl();
+                            t.s(&rule(79))
+                                .nl()
+                                .s(" No Unresolved Region")
+                                .x(25)
+                                .s("MAT Totals")
+                                .i(self.matin, 9)
+                                .i(self.matout, 9)
+                                .nl()
+                                .s(&rule(79))
+                                .nl();
                         }
                         self.e.both(&t);
                         self.e.timemat();
@@ -836,7 +858,15 @@ impl Sigma1 {
                         self.e.enderror();
                     }
                     let mut t = L::new();
-                    t.s(&rule(79)).nl().x(45).s("Tape Totals").i(self.n2tapi, 9).i(self.n2tapo, 9).nl().s(&rule(79)).nl();
+                    t.s(&rule(79))
+                        .nl()
+                        .x(45)
+                        .s("Tape Totals")
+                        .i(self.n2tapi, 9)
+                        .i(self.n2tapo, 9)
+                        .nl()
+                        .s(&rule(79))
+                        .nl();
                     self.e.both(&t);
                     if self.dtmax > 0.0 {
                         let mut f1 = [b' '; 11];
@@ -1088,7 +1118,9 @@ impl Sigma1 {
                                 lbl = 60;
                                 continue;
                             }
-                            if (self.eulow - el).abs() <= 0.0001 * self.eulow.abs() && (self.euhigh - eh).abs() <= 0.0001 * self.euhigh.abs() {
+                            if (self.eulow - el).abs() <= 0.0001 * self.eulow.abs()
+                                && (self.euhigh - eh).abs() <= 0.0001 * self.euhigh.abs()
+                            {
                                 lbl = 60;
                                 continue;
                             }
@@ -1360,7 +1392,16 @@ impl Sigma1 {
             out9(self.temp3, &mut f1);
             out9(self.tempk, &mut f2);
             let mut t = L::new();
-            t.s(" ").a(&self.prohol, 4).b(&zabcd).i(self.e.h.mat, 5).i(self.e.h.mt, 4).x(2).a(&self.fmthol, 2).x(3).b(&f1).nl();
+            t.s(" ")
+                .a(&self.prohol, 4)
+                .b(&zabcd)
+                .i(self.e.h.mat, 5)
+                .i(self.e.h.mt, 4)
+                .x(2)
+                .a(&self.fmthol, 2)
+                .x(3)
+                .b(&f1)
+                .nl();
             t.s(" ").rep(9, "ERROR===").s("ERROR==").nl();
             t.s(" Input temperature.......................").b(&f1).s(" Kelvin").nl();
             t.s(" Exceeds Requested Output Temperarure....").b(&f2).s(" Kelvin").nl();
@@ -1378,7 +1419,14 @@ impl Sigma1 {
                 let h = self.e.h;
                 let mut t = L::new();
                 t.s(" ").rep(79, "=").nl();
-                t.s(" MAT/MF/MT=").i(h.mat, 5).i(h.mf, 3).i(h.mt, 4).s(" AWR=").d1p(awr, 11, 4).s(" (Must be Positive.").nl();
+                t.s(" MAT/MF/MT=")
+                    .i(h.mat, 5)
+                    .i(h.mf, 3)
+                    .i(h.mt, 4)
+                    .s(" AWR=")
+                    .d1p(awr, 11, 4)
+                    .s(" (Must be Positive.")
+                    .nl();
                 t.s(" Execution Terminated").nl().s(" ").rep(79, "=").nl();
                 self.e.both(&t);
                 self.e.enderror();
@@ -1692,7 +1740,9 @@ impl Sigma1 {
                         if self.il == 1 || self.il < 1 {
                             if self.il < 1 {
                                 self.unres1 = k;
-                                self.fl.xculow = ((ein_i - self.eulow) * self.fl.xckm1 + (self.eulow - self.fl.ekm1) * xcin_i) / (ein_i - self.fl.ekm1);
+                                self.fl.xculow = ((ein_i - self.eulow) * self.fl.xckm1
+                                    + (self.eulow - self.fl.ekm1) * xcin_i)
+                                    / (ein_i - self.fl.ekm1);
                             }
                             // 170
                             ipath = 0;
@@ -1725,7 +1775,9 @@ impl Sigma1 {
                         // 200
                         if self.ih == 1 || self.ih < 1 {
                             if self.ih < 1 {
-                                self.fl.xcuhi = ((ein_i - self.euhigh) * self.fl.xckm1 + (self.euhigh - self.fl.ekm1) * xcin_i) / (ein_i - self.fl.ekm1);
+                                self.fl.xcuhi = ((ein_i - self.euhigh) * self.fl.xckm1
+                                    + (self.euhigh - self.fl.ekm1) * xcin_i)
+                                    / (ein_i - self.fl.ekm1);
                             }
                             // 210
                             ipath = 0;
@@ -2309,7 +2361,8 @@ impl Sigma1 {
                         self.s(EH, h3, en);
                         let arg = self.alpha * self.g(EH, h3);
                         y = sqrt(arg);
-                        self.bn.sigy = ((eih - en) * self.bn.xcihm1 + (en - self.bn.eihm1) * xcih) / (eih - self.bn.eihm1);
+                        self.bn.sigy =
+                            ((eih - en) * self.bn.xcihm1 + (en - self.bn.eihm1) * xcih) / (eih - self.bn.eihm1);
                         heatm1 = iheat;
                         heatm2 = iheatm;
                         nhigh = iheatm;
@@ -2764,7 +2817,8 @@ impl Sigma1 {
 
     /// `COPOUT`: write the broadened section.
     fn copout(&mut self) {
-        let messag: [[&[u8; 4]; 3]; 3] = [[b"    ", b"    ", b"    "], [b"Exte", b"nsio", b"n   "], [b"Copi", b"ed  ", b"    "]];
+        let messag: [[&[u8; 4]; 3]; 3] =
+            [[b"    ", b"    ", b"    "], [b"Exte", b"nsio", b"n   "], [b"Copi", b"ed  ", b"    "]];
         if self.toohi > 0 {
             self.mess = 3;
         }
@@ -2982,16 +3036,48 @@ impl Sigma1 {
         self.filio2();
         if self.istat2 == 1 {
             let mut t = L::new();
-            t.nl().nl().s(" ERROR - Opening ENDF/B formatted file").nl().s(" ").a(pad72(&self.namein).as_bytes(), 72).nl().nl().nl();
+            t.nl()
+                .nl()
+                .s(" ERROR - Opening ENDF/B formatted file")
+                .nl()
+                .s(" ")
+                .a(pad72(&self.namein).as_bytes(), 72)
+                .nl()
+                .nl()
+                .nl();
             self.e.lst(&t);
             self.e.tty(&t);
             self.e.enderror();
         }
         let mut t = L::new();
         if self.modget == 0 {
-            t.s(&rule(79)).nl().s(" Requested MAT Ranges").nl().s(&rule(79)).nl().x(5).s("Mimimum").x(4).s("Maximum").nl().s(&rule(79)).nl();
+            t.s(&rule(79))
+                .nl()
+                .s(" Requested MAT Ranges")
+                .nl()
+                .s(&rule(79))
+                .nl()
+                .x(5)
+                .s("Mimimum")
+                .x(4)
+                .s("Maximum")
+                .nl()
+                .s(&rule(79))
+                .nl();
         } else {
-            t.s(&rule(79)).nl().s(" Requested ZA Ranges").nl().s(&rule(79)).nl().x(5).s("Minimum").x(4).s("Maximum").nl().s(&rule(79)).nl();
+            t.s(&rule(79))
+                .nl()
+                .s(" Requested ZA Ranges")
+                .nl()
+                .s(&rule(79))
+                .nl()
+                .x(5)
+                .s("Minimum")
+                .x(4)
+                .s("Maximum")
+                .nl()
+                .s(&rule(79))
+                .nl();
         }
         self.e.lst(&t);
         self.e.tty(&t);
@@ -3985,7 +4071,4 @@ impl<'a> Kern<'a> {
         }
         half * (dummy1 + dummy2)
     }
-
 }
-
-

@@ -23,6 +23,11 @@ fn main() {
         let r = endf::rd_e(a.as_bytes()).to_bits();
         let e = ffmt::e1p(x, 12, 5);
         let f = ffmt::f(x, 10, 3);
-        writeln!(o, "{}|{}|{:016X}|{:016X}|{:016X}|{:016X}|{:016X}|{:016X}|{:016X}|{:016X}|{}|{}", a, t, s7, s9, pw, p2, p3, p5, p13, r, e, f).unwrap();
+        writeln!(
+            o,
+            "{}|{}|{:016X}|{:016X}|{:016X}|{:016X}|{:016X}|{:016X}|{:016X}|{:016X}|{}|{}",
+            a, t, s7, s9, pw, p2, p3, p5, p13, r, e, f
+        )
+        .unwrap();
     }
 }

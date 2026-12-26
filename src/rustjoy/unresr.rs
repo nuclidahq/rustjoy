@@ -17,8 +17,8 @@ use crate::farr::{RM, RV};
 use crate::ffmt;
 use crate::fio::{geti, getr, Kind};
 use crate::fmath::{atan, cos, exp, int, log, nint, pow, powc, sin, sqrt};
-use crate::util::physics::{AMASSN, AMU, BK, EV, HBAR, PI};
 use crate::simd2::F2;
+use crate::util::physics::{AMASSN, AMU, BK, EV, HBAR, PI};
 use crate::util::sigfig;
 
 const NMTX: usize = 5;
@@ -511,12 +511,12 @@ impl Unresr {
     /// Read and/or copy unresolved resonance parameters from file 2.
     fn rdunf2(&mut self, c: &mut Ctx, eunr: &mut RV, scr: &mut RV, arry: &mut RV, jx: i32) {
         const EGRIDU: [f64; 78] = [
-            1.0e1, 1.25e1, 1.5e1, 1.7e1, 2.0e1, 2.5e1, 3.0e1, 3.5e1, 4.0e1, 5.0e1, 6.0e1, 7.2e1, 8.5e1, 1.0e2,
-            1.25e2, 1.5e2, 1.7e2, 2.0e2, 2.5e2, 3.0e2, 3.5e2, 4.0e2, 5.0e2, 6.0e2, 7.2e2, 8.5e2, 1.0e3, 1.25e3,
-            1.5e3, 1.7e3, 2.0e3, 2.5e3, 3.0e3, 3.5e3, 4.0e3, 5.0e3, 6.0e3, 7.2e3, 8.5e3, 1.0e4, 1.25e4, 1.5e4,
-            1.7e4, 2.0e4, 2.5e4, 3.0e4, 3.5e4, 4.0e4, 5.0e4, 6.0e4, 7.2e4, 8.5e4, 1.0e5, 1.25e5, 1.5e5, 1.7e5,
-            2.0e5, 2.5e5, 3.0e5, 3.5e5, 4.0e5, 5.0e5, 6.0e5, 7.2e5, 8.5e5, 1.0e6, 1.25e6, 1.5e6, 1.7e6, 2.0e6,
-            2.5e6, 3.0e6, 3.5e6, 4.0e6, 5.0e6, 6.0e6, 7.2e6, 8.5e6,
+            1.0e1, 1.25e1, 1.5e1, 1.7e1, 2.0e1, 2.5e1, 3.0e1, 3.5e1, 4.0e1, 5.0e1, 6.0e1, 7.2e1, 8.5e1, 1.0e2, 1.25e2,
+            1.5e2, 1.7e2, 2.0e2, 2.5e2, 3.0e2, 3.5e2, 4.0e2, 5.0e2, 6.0e2, 7.2e2, 8.5e2, 1.0e3, 1.25e3, 1.5e3, 1.7e3,
+            2.0e3, 2.5e3, 3.0e3, 3.5e3, 4.0e3, 5.0e3, 6.0e3, 7.2e3, 8.5e3, 1.0e4, 1.25e4, 1.5e4, 1.7e4, 2.0e4, 2.5e4,
+            3.0e4, 3.5e4, 4.0e4, 5.0e4, 6.0e4, 7.2e4, 8.5e4, 1.0e5, 1.25e5, 1.5e5, 1.7e5, 2.0e5, 2.5e5, 3.0e5, 3.5e5,
+            4.0e5, 5.0e5, 6.0e5, 7.2e5, 8.5e5, 1.0e6, 1.25e6, 1.5e6, 1.7e6, 2.0e6, 2.5e6, 3.0e6, 3.5e6, 4.0e6, 5.0e6,
+            6.0e6, 7.2e6, 8.5e6,
         ];
         const NGRIDU: usize = 78;
         const WIDE: f64 = 1.26e0;
@@ -708,11 +708,7 @@ impl Unresr {
                             }
                         }
                         if enow < eh {
-                            let strng = format!(
-                                "between{} and{} eV",
-                                ffmt::e1p(enow, 12, 4),
-                                ffmt::e1p(eh, 12, 4)
-                            );
+                            let strng = format!("between{} and{} eV", ffmt::e1p(enow, 12, 4), ffmt::e1p(eh, 12, 4));
                             c.error("rdunf2", "energy dependent data undefined", &strng);
                         }
                         // loop over l states
@@ -805,11 +801,7 @@ impl Unresr {
                                 jnow += 6;
                             }
                             if enow < eh {
-                                let strng = format!(
-                                    "between{} and{} eV",
-                                    ffmt::e1p(enow, 12, 4),
-                                    ffmt::e1p(eh, 12, 4)
-                                );
+                                let strng = format!("between{} and{} eV", ffmt::e1p(enow, 12, 4), ffmt::e1p(eh, 12, 4));
                                 c.error("rdunf2", "energy dependent data undefined", &strng);
                             }
                         }

@@ -557,7 +557,12 @@ impl Errorr {
                     for i in 1..=5 {
                         let id = i as i32;
                         if cov[i][5] != zero {
-                            strng2 = format!(" resonance parameters {} and {} at er={}", fi(id, 1), fi(jd, 1), ffmt::e1p(er, 12, 4));
+                            strng2 = format!(
+                                " resonance parameters {} and {} at er={}",
+                                fi(id, 1),
+                                fi(jd, 1),
+                                ffmt::e1p(er, 12, 4)
+                            );
                             c.error("rpxlc0", "bad covariance data for", &strng2);
                         }
                     }
@@ -566,7 +571,12 @@ impl Errorr {
                     let id = i as i32;
                     let jd = i as i32;
                     if cov[i][i] < zero {
-                        strng2 = format!(" resonance parameters {} and {} at er={}", fi(id, 1), fi(jd, 1), ffmt::e1p(er, 12, 4));
+                        strng2 = format!(
+                            " resonance parameters {} and {} at er={}",
+                            fi(id, 1),
+                            fi(jd, 1),
+                            ffmt::e1p(er, 12, 4)
+                        );
                         c.error("rpxlc0", "bad covariance data for", &strng2);
                     }
                 }
@@ -578,13 +588,23 @@ impl Errorr {
                             let corr = cov[i][j] / sqrt(cov[i][i] * cov[j][j]);
                             if corr.abs() >= 1.0001e0 {
                                 if corr.abs() > 2.0e0 {
-                                    strng2 = format!(" resonance parameters {} and {} at er={}", fi(id, 1), fi(jd, 1), ffmt::e1p(er, 12, 4));
+                                    strng2 = format!(
+                                        " resonance parameters {} and {} at er={}",
+                                        fi(id, 1),
+                                        fi(jd, 1),
+                                        ffmt::e1p(er, 12, 4)
+                                    );
                                 }
                                 c.error("rpxlc0", "bad covariance data for", &strng2);
                             }
                         } else {
                             if cov[i][j] != zero {
-                                strng2 = format!(" resonance parameters {} and {} at er={}", fi(id, 1), fi(jd, 1), ffmt::e1p(er, 12, 4));
+                                strng2 = format!(
+                                    " resonance parameters {} and {} at er={}",
+                                    fi(id, 1),
+                                    fi(jd, 1),
+                                    ffmt::e1p(er, 12, 4)
+                                );
                                 c.error("rpxlc0", "bad covariance data for", &strng2);
                             }
                         }
@@ -592,7 +612,10 @@ impl Errorr {
                 }
 
                 let sens_zero = |sens: &R3, i: i32, ig: i32| {
-                    sens[(1, i, ig)] == zero && sens[(2, i, ig)] == zero && sens[(3, i, ig)] == zero && sens[(4, i, ig)] == zero
+                    sens[(1, i, ig)] == zero
+                        && sens[(2, i, ig)] == zero
+                        && sens[(3, i, ig)] == zero
+                        && sens[(4, i, ig)] == zero
                 };
                 let mut igind = 0i32;
                 for ig in 1..=ngn {
@@ -778,7 +801,8 @@ impl Errorr {
                     l1 += nw;
                     if nb > 0 {
                         if (l1 + nb - 1) > nwscr {
-                            let strng2 = format!("need {} words but only {} allocated", fi(l1 + nb - 1, 7), fi(nwscr, 7));
+                            let strng2 =
+                                format!("need {} words but only {} allocated", fi(l1 + nb - 1, 7), fi(nwscr, 7));
                             c.error("rpxlc12", "a array storage exceeded", &strng2);
                         }
                         while nb != 0 {
@@ -1092,10 +1116,14 @@ impl Errorr {
                                         self.cee[igind] = self.cee[igind] + tmp * sens[(2, i, ig)] * sens[(2, j, ig2)];
                                         self.ctt[igind] = self.ctt[igind] + tmp * sens[(1, i, ig)] * sens[(1, j, ig2)];
                                         if i != j {
-                                            self.cff[igind] = self.cff[igind] + tmp * sens[(3, j, ig)] * sens[(3, i, ig2)];
-                                            self.cgg[igind] = self.cgg[igind] + tmp * sens[(4, j, ig)] * sens[(4, i, ig2)];
-                                            self.cee[igind] = self.cee[igind] + tmp * sens[(2, j, ig)] * sens[(2, i, ig2)];
-                                            self.ctt[igind] = self.ctt[igind] + tmp * sens[(1, j, ig)] * sens[(1, i, ig2)];
+                                            self.cff[igind] =
+                                                self.cff[igind] + tmp * sens[(3, j, ig)] * sens[(3, i, ig2)];
+                                            self.cgg[igind] =
+                                                self.cgg[igind] + tmp * sens[(4, j, ig)] * sens[(4, i, ig2)];
+                                            self.cee[igind] =
+                                                self.cee[igind] + tmp * sens[(2, j, ig)] * sens[(2, i, ig2)];
+                                            self.ctt[igind] =
+                                                self.ctt[igind] + tmp * sens[(1, j, ig)] * sens[(1, i, ig2)];
                                         }
                                     }
                                 }
@@ -1123,9 +1151,12 @@ impl Errorr {
                                         self.ceg[igind] = self.ceg[igind] + tmp * sens[(2, i, ig)] * sens[(4, j, ig2)];
                                         self.cfg[igind] = self.cfg[igind] + tmp * sens[(3, i, ig)] * sens[(4, j, ig2)];
                                         if i != j {
-                                            self.cef[igind] = self.cef[igind] + tmp * sens[(2, j, ig)] * sens[(3, i, ig2)];
-                                            self.ceg[igind] = self.ceg[igind] + tmp * sens[(2, j, ig)] * sens[(4, i, ig2)];
-                                            self.cfg[igind] = self.cfg[igind] + tmp * sens[(3, j, ig)] * sens[(4, i, ig2)];
+                                            self.cef[igind] =
+                                                self.cef[igind] + tmp * sens[(2, j, ig)] * sens[(3, i, ig2)];
+                                            self.ceg[igind] =
+                                                self.ceg[igind] + tmp * sens[(2, j, ig)] * sens[(4, i, ig2)];
+                                            self.cfg[igind] =
+                                                self.cfg[igind] + tmp * sens[(3, j, ig)] * sens[(4, i, ig2)];
                                         }
                                     }
                                 }
@@ -1422,7 +1453,11 @@ impl Errorr {
                 }
                 ii += 1;
                 if ii as usize > MAXE {
-                    c.error("rpxunr", "number of pointwise xsec of resonance exceeded.", "please increase the maxe parameter.");
+                    c.error(
+                        "rpxunr",
+                        "number of pointwise xsec of resonance exceeded.",
+                        "please increase the maxe parameter.",
+                    );
                 }
                 for i in 1..=4 {
                     sig[(ii, i)] = sig1[i as usize];
@@ -1547,7 +1582,11 @@ impl Errorr {
 
             grid.push(e1);
             if grid.len() > MAXE {
-                c.error("rpendf", "number of pointwise xsec of resonance exceeded.", "please increase the maxe parameter.");
+                c.error(
+                    "rpendf",
+                    "number of pointwise xsec of resonance exceeded.",
+                    "please increase the maxe parameter.",
+                );
             }
 
             if e1 < self.ehg {
@@ -2134,7 +2173,12 @@ impl Errorr {
 
                                 //--check covariance matrix for validity
                                 let bad = |id: i32, jd: i32| {
-                                    format!("res parameters {} and {} at er={}", fi(id, 1), fi(jd, 1), ffmt::e1p(er, 12, 4))
+                                    format!(
+                                        "res parameters {} and {} at er={}",
+                                        fi(id, 1),
+                                        fi(jd, 1),
+                                        ffmt::e1p(er, 12, 4)
+                                    )
                                 };
                                 if c.iverf >= 6 {
                                     for i in 1..=5 {
@@ -2161,7 +2205,11 @@ impl Errorr {
                                             if corr.abs() >= test {
                                                 test = 2.0;
                                                 if corr.abs() > test {
-                                                    c.error("resprp", "bad covariance data for", &bad(i as i32, j as i32));
+                                                    c.error(
+                                                        "resprp",
+                                                        "bad covariance data for",
+                                                        &bad(i as i32, j as i32),
+                                                    );
                                                 }
                                                 let strng1 = format!("correlation coeff={}", ffmt::f(corr, 8, 4));
                                                 let strng2 = format!(

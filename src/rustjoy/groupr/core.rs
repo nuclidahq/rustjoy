@@ -427,7 +427,8 @@ impl Groupr {
                             if ffv[(il, ig)] != zero {
                                 let igt = ig1 + ig - *iglo + 1;
                                 if igt <= 1 {
-                                    if ig1 != self.p_ig1w || *iglo != self.p_iglow || (eq - self.p_eqw).abs() >= trange {
+                                    if ig1 != self.p_ig1w || *iglo != self.p_iglow || (eq - self.p_eqw).abs() >= trange
+                                    {
                                         let s1 = format!("thermal range problem at{}", ffmt::e1p(eq, 12, 4));
                                         let s2 = format!(
                                             "scattering to group {}.  expected {}",
@@ -613,7 +614,8 @@ impl Groupr {
                             lt = 4;
                         }
                         if nz == 1 {
-                            let mut s = String::from(" initl  final  group constants vs legendre order\n group  group  0");
+                            let mut s =
+                                String::from(" initl  final  group constants vs legendre order\n group  group  0");
                             for l in 1..=lt {
                                 s.push_str(&" ".repeat(10));
                                 s.push_str(&ffmt::i(l, 1));
@@ -909,12 +911,7 @@ impl Groupr {
                             let l = il - 1;
                             if itr == 1 {
                                 let f: Vec<String> = (1..=nz).map(|i| a10(result[i])).collect();
-                                let head = format!(
-                                    " {}  {}      {}  ",
-                                    ffmt::i(ig, 5),
-                                    ffmt::i(igt, 5),
-                                    ffmt::i(l, 1)
-                                );
+                                let head = format!(" {}  {}      {}  ", ffmt::i(ig, 5), ffmt::i(igt, 5), ffmt::i(l, 1));
                                 c.io.so(&rev_lines(&head, &f, 10, &" ".repeat(22), 10));
                             } else if nl > 1 {
                                 let f: Vec<String> = (1..=nz).map(|i| a10(result[i])).collect();
@@ -945,7 +942,16 @@ impl Groupr {
     }
 
     /// Retrieve the weighting flux.
-    pub(super) fn getflx(&mut self, c: &mut Ctx, e: f64, enext: &mut f64, idis: &mut i32, flux: &mut RM, nl: i32, nz: i32) {
+    pub(super) fn getflx(
+        &mut self,
+        c: &mut Ctx,
+        e: f64,
+        enext: &mut f64,
+        idis: &mut i32,
+        flux: &mut RM,
+        nl: i32,
+        nz: i32,
+    ) {
         let emax = 1.0e10f64;
         let zero = 0.0f64;
         let mut wtf = 0.0f64;
@@ -1194,7 +1200,16 @@ impl Groupr {
 
     /// Retrieve the reaction cross section defined by mfd and mtd.
     /// Use unresolved cross sections if needed. Initialize if e=0.
-    pub(super) fn getsig(&mut self, c: &mut Ctx, e: f64, enext: &mut f64, idis: &mut i32, sig: &mut RM, nl: i32, nz: i32) {
+    pub(super) fn getsig(
+        &mut self,
+        c: &mut Ctx,
+        e: f64,
+        enext: &mut f64,
+        idis: &mut i32,
+        sig: &mut RM,
+        nl: i32,
+        nz: i32,
+    ) {
         let emin = 1.0e-5f64;
         let step = 1.01e0f64;
         let vc = 1.919e8f64;
@@ -1792,7 +1807,9 @@ impl Groupr {
             800 | 810 => {
                 //--energy-angle distributions from endf-6 file 6
                 let (which, ngx) = if opt == 800 { (1, self.ngn) } else { (2, self.ngg) };
-                self.getmf6(c, ff, e, enext, idisc, yld, which, ngx, nl, iglo, ng, nq, self.matd, mfd, mtd, self.nend3, nlg);
+                self.getmf6(
+                    c, ff, e, enext, idisc, yld, which, ngx, nl, iglo, ng, nq, self.matd, mfd, mtd, self.nend3, nlg,
+                );
                 if opt == 800 && ((mtd >= 18 && mtd <= 21) || mtd == 38) {
                     en = 0.0;
                     self.getyld(c, e, &mut en, &mut idis, yld, self.matd, 1, 456, 0, self.nend3);
@@ -1877,7 +1894,19 @@ impl Groupr {
             }
             let mut nle = *nl;
             let mut lcd = 1;
-            self.getfle(c, e, &mut en, &mut idis, &mut F(&mut fle[1..]), &mut nle, &mut lcd, self.matd, 4, mtd, self.nend2);
+            self.getfle(
+                c,
+                e,
+                &mut en,
+                &mut idis,
+                &mut F(&mut fle[1..]),
+                &mut nle,
+                &mut lcd,
+                self.matd,
+                4,
+                mtd,
+                self.nend2,
+            );
             if e == 0.0 && nle == 1 {
                 *nl = 1;
             }
@@ -1898,7 +1927,20 @@ impl Groupr {
             }
             let mut sed = std::mem::take(&mut self.sede);
             let ld = self.sede_ld;
-            self.getsed(c, e, &mut en, &mut idis, &mut V2::new(&mut sed.0, ld), 1, self.ngn, &mut nk, self.matd, 5, mtd, self.nendf);
+            self.getsed(
+                c,
+                e,
+                &mut en,
+                &mut idis,
+                &mut V2::new(&mut sed.0, ld),
+                1,
+                self.ngn,
+                &mut nk,
+                self.matd,
+                5,
+                mtd,
+                self.nendf,
+            );
             self.sede = sed;
             Self::merge3(en, idis, enext, idisc, small);
             if !(e > zero) {
@@ -2050,7 +2092,19 @@ impl Groupr {
             let mut y = [0.0f64; 8];
             let mut eccn = [0.0f64; 8];
             let mut nyl = self.ff_nyl;
-            self.getgyl(c, e, &mut en, &mut idis, &mut F(&mut y[..]), &mut F(&mut eccn[..]), &mut nyl, self.matd, mft, mtd, self.nend2);
+            self.getgyl(
+                c,
+                e,
+                &mut en,
+                &mut idis,
+                &mut F(&mut y[..]),
+                &mut F(&mut eccn[..]),
+                &mut nyl,
+                self.matd,
+                mft,
+                mtd,
+                self.nend2,
+            );
             self.ff_nyl = nyl;
             let econ = eccn[0];
             if en < *enext * (1.0 - small) {
@@ -2061,12 +2115,38 @@ impl Groupr {
             self.gfle = alloc(nlg * nyl);
             self.gfle_ld = nlg as usize;
             let mut gf = std::mem::take(&mut self.gfle);
-            self.getgfl(c, e, &mut en, &mut idis, &mut V2::new(&mut gf.0, nlg as usize), nl, nlg, nyl, self.matd, 14, mtd, self.nend2);
+            self.getgfl(
+                c,
+                e,
+                &mut en,
+                &mut idis,
+                &mut V2::new(&mut gf.0, nlg as usize),
+                nl,
+                nlg,
+                nyl,
+                self.matd,
+                14,
+                mtd,
+                self.nend2,
+            );
             self.gfle = gf;
             if econ == zero {
                 let mut nk = 1;
                 let mut s = [0.0f64; 8];
-                self.getsed(c, e, &mut en, &mut idis, &mut V2::new(&mut s[..], 1), 2, self.ngg, &mut nk, self.matd, 15, mtd, self.nendf);
+                self.getsed(
+                    c,
+                    e,
+                    &mut en,
+                    &mut idis,
+                    &mut V2::new(&mut s[..], 1),
+                    2,
+                    self.ngg,
+                    &mut nk,
+                    self.matd,
+                    15,
+                    mtd,
+                    self.nendf,
+                );
                 if en < *enext * (1.0 - small) {
                     *enext = en;
                 }
@@ -2124,13 +2204,39 @@ impl Groupr {
             return;
         }
         let mut gf = std::mem::take(&mut self.gfle);
-        self.getgfl(c, e, &mut en, &mut idis, &mut V2::new(&mut gf.0, nlg as usize), nl, nlg, nyl, self.matd, 14, mtd, self.nend2);
+        self.getgfl(
+            c,
+            e,
+            &mut en,
+            &mut idis,
+            &mut V2::new(&mut gf.0, nlg as usize),
+            nl,
+            nlg,
+            nyl,
+            self.matd,
+            14,
+            mtd,
+            self.nend2,
+        );
         self.gfle = gf;
         Self::merge3(en, idis, enext, idisc, small);
         if self.eyle[nyl] == zero {
             let mut nk = 1;
             let mut sed = std::mem::take(&mut self.sede);
-            self.getsed(c, e, &mut en, &mut idis, &mut V2::new(&mut sed.0, 1), 2, self.ngg, &mut nk, self.matd, 15, mtd, self.nendf);
+            self.getsed(
+                c,
+                e,
+                &mut en,
+                &mut idis,
+                &mut V2::new(&mut sed.0, 1),
+                2,
+                self.ngg,
+                &mut nk,
+                self.matd,
+                15,
+                mtd,
+                self.nendf,
+            );
             self.sede = sed;
             Self::merge3(en, idis, enext, idisc, small);
             if !(e > zero) {
@@ -2306,7 +2412,9 @@ pub(super) fn terpu(sig: &mut f64, sigz: f64, xs: &[f64], sigs: &[f64], ns: i32)
     thread_local!(static KNOWN: std::cell::RefCell<Vec<Known>> = const { std::cell::RefCell::new(Vec::new()) });
     let sigs = &sigs[..ns.max(0) as usize];
     KNOWN.with_borrow_mut(|known| {
-        let same = |k: &Known| k.0 == sigz.to_bits() && k.1.len() == sigs.len() && k.1.iter().zip(sigs).all(|(a, b)| *a == b.to_bits());
+        let same = |k: &Known| {
+            k.0 == sigz.to_bits() && k.1.len() == sigs.len() && k.1.iter().zip(sigs).all(|(a, b)| *a == b.to_bits())
+        };
         let i = known.iter().position(same).unwrap_or_else(|| {
             if known.len() == 32 {
                 known.clear();

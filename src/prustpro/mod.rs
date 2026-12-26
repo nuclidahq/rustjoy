@@ -56,22 +56,8 @@ const PROGRAMS: &[(&str, fn() -> !)] = &[
 
 /// Names of all supported PREPRO programs, in verification-run order.
 pub const PROGRAM_NAMES: &[&str] = &[
-    "endf2c",
-    "linear",
-    "recent",
-    "sigma1",
-    "merger",
-    "relabel",
-    "convert",
-    "dictin",
-    "mixer",
-    "activate",
-    "legend",
-    "fixup",
-    "groupie",
-    "sixpak",
-    "spectra",
-    "virgin",
+    "endf2c", "linear", "recent", "sigma1", "merger", "relabel", "convert", "dictin", "mixer", "activate", "legend",
+    "fixup", "groupie", "sixpak", "spectra", "virgin",
 ];
 
 fn find(name: &str) -> Option<(&'static str, fn() -> !)> {
@@ -166,10 +152,7 @@ pub fn run_program(name: &str, files: &[(String, Vec<u8>)]) -> Result<PreproOutp
 /// Same as [`run_program`], taking ownership of the input buffers to avoid cloning them.
 pub(crate) fn run_program_owned(name: &str, files: Vec<(String, Vec<u8>)>) -> Result<PreproOutput, PreproError> {
     let Some((canonical, prog)) = find(name) else {
-        return Err(PreproError::invalid_input(
-            name,
-            format!("unknown PREPRO program {:?}", name),
-        ));
+        return Err(PreproError::invalid_input(name, format!("unknown PREPRO program {:?}", name)));
     };
 
     let mut map = HashMap::with_capacity(files.len() + 4);
@@ -226,10 +209,7 @@ pub(crate) fn run_program_owned(name: &str, files: Vec<(String, Vec<u8>)>) -> Re
 }
 
 fn usage() -> ! {
-    eprintln!(
-        "prustpro {} - Rust port of PREPRO 2026-1",
-        env!("CARGO_PKG_VERSION")
-    );
+    eprintln!("prustpro {} - Rust port of PREPRO 2026-1", env!("CARGO_PKG_VERSION"));
     eprintln!();
     eprintln!("usage: prustpro PROGRAM");
     eprintln!("   or: call the executable by a program name (a link named PROGRAM)");
@@ -249,12 +229,7 @@ pub fn cli_main() -> ! {
     let args: Vec<String> = std::env::args().collect();
     let exe = args
         .first()
-        .map(|a| {
-            std::path::Path::new(a)
-                .file_name()
-                .map(|f| f.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        })
+        .map(|a| std::path::Path::new(a).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default())
         .unwrap_or_default();
     let (name, prog) = if let Some((_, f)) = find(&exe) {
         (exe.clone(), f)

@@ -369,7 +369,8 @@ impl Covr {
                 ffmt::a(&self.hdescr, 21)
             ));
         }
-        let mut s = String::from("\n            mat      mt      mat1      mt1\n           ----     ---      ----      ---");
+        let mut s =
+            String::from("\n            mat      mt      mat1      mt1\n           ----     ---      ----      ---");
         for i in 1..=self.ncase.max(0) as usize {
             s.push_str(&format!(
                 "\n           {}     {}      {}      {}",
@@ -717,11 +718,7 @@ impl Covr {
                 if ms == 0 {
                     continue;
                 }
-                if mtn == 1
-                    || mtn == ms
-                    || (mtn == 3 && ms == 4)
-                    || (!(ms < 51 || ms > 90) && mtn > ms && mtn <= 90)
-                {
+                if mtn == 1 || mtn == ms || (mtn == 3 && ms == 4) || (!(ms < 51 || ms > 90) && mtn > ms && mtn <= 90) {
                     strip = true;
                     break;
                 }
@@ -2394,12 +2391,12 @@ fn elem(iz: i32) -> &'static str {
     const ENAME: [&str; 103] = [
         "<h>", "<h>e", "<l>i", "<b>e", "<b>", "<c>", "<n>", "<o>", "<f>", "<n>e", "<n>a", "<m>g", "<a>l", "<s>i",
         "<p>", "<s>", "<c>l", "<a>r", "<k>", "<c>a", "<s>c", "<t>i", "<v>", "<c>r", "<m>n", "<f>e", "<c>o", "<n>i",
-        "<c>u", "<z>n", "<g>a", "<g>e", "<a>s", "<s>e", "<b>r", "<k>r", "<r>b", "<s>r", "<y>", "<z>r", "<n>b",
-        "<m>o", "<t>c", "<r>u", "<r>h", "<p>d", "<a>g", "<c>d", "<i>n", "<s>n", "<s>b", "<t>e", "<i>", "<x>e",
-        "<c>s", "<b>a", "<l>a", "<c>e", "<p>r", "<n>d", "<p>m", "<s>m", "<e>u", "<g>d", "<t>b", "<d>y", "<h>o",
-        "<e>r", "<t>m", "<y>b", "<l>u", "<h>f", "<t>a", "<w>", "<r>e", "<o>s", "<i>r", "<p>t", "<a>u", "<h>g",
-        "<t>l", "<p>b", "<b>i", "<p>o", "<a>t", "<r>n", "<f>r", "<r>a", "<a>c", "<t>h", "<p>a", "<u>", "<n>p",
-        "<p>u", "<a>m", "<c>m", "<b>k", "<c>f", "<e>s", "<f>m", "<m>d", "<n>o", "<l>w",
+        "<c>u", "<z>n", "<g>a", "<g>e", "<a>s", "<s>e", "<b>r", "<k>r", "<r>b", "<s>r", "<y>", "<z>r", "<n>b", "<m>o",
+        "<t>c", "<r>u", "<r>h", "<p>d", "<a>g", "<c>d", "<i>n", "<s>n", "<s>b", "<t>e", "<i>", "<x>e", "<c>s", "<b>a",
+        "<l>a", "<c>e", "<p>r", "<n>d", "<p>m", "<s>m", "<e>u", "<g>d", "<t>b", "<d>y", "<h>o", "<e>r", "<t>m", "<y>b",
+        "<l>u", "<h>f", "<t>a", "<w>", "<r>e", "<o>s", "<i>r", "<p>t", "<a>u", "<h>g", "<t>l", "<p>b", "<b>i", "<p>o",
+        "<a>t", "<r>n", "<f>r", "<r>a", "<a>c", "<t>h", "<p>a", "<u>", "<n>p", "<p>u", "<a>m", "<c>m", "<b>k", "<c>f",
+        "<e>s", "<f>m", "<m>d", "<n>o", "<l>w",
     ];
     ENAME[(iz - 1) as usize]
 }
@@ -2412,7 +2409,8 @@ fn mtno(mt: i32, iverf: i32) -> (String, i32, String) {
         1, 2, 3, 4, 16, 17, 18, 22, 28, 37, 51, 91, 102, 103, 104, 105, 106, 107, 111, 207, 780, 781, 452, 455, 456,
         25, 24, 32, 33, 41, 112, 115, 116,
     ];
-    const IRA2: [usize; 33] = [5, 4, 7, 6, 3, 3, 2, 5, 3, 3, 1, 6, 4, 2, 2, 2, 6, 4, 3, 5, 5, 5, 5, 5, 5, 6, 6, 3, 3, 4, 5, 3, 3];
+    const IRA2: [usize; 33] =
+        [5, 4, 7, 6, 3, 3, 2, 5, 3, 3, 1, 6, 4, 2, 2, 2, 6, 4, 3, 5, 5, 5, 5, 5, 5, 6, 6, 3, 3, 4, 5, 3, 3];
     const HIRA: [&str; 33] = [
         "tot.)   ", "el.)    ", "nonel.) ", "inel.)  ", "2n)     ", "3n)     ", "f)      ", "n]a<)   ", "np)     ",
         "4n)     ", ")       ", "cont.)  ", "]g<)    ", "p)      ", "d)      ", "t)      ", "<h>e3)  ", "]a<)    ",

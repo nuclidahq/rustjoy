@@ -2,7 +2,9 @@
 //! plots.
 
 use super::acecm::{ascle, ascll, fix, newsuff, NXSS};
-use super::acefile::{read_header, read_xss_bin, read_xss_text, write_bin, write_dir, write_header_text, AceId, FirstLine, ALL_INTS};
+use super::acefile::{
+    read_header, read_xss_bin, read_xss_text, write_bin, write_dir, write_header_text, AceId, FirstLine, ALL_INTS,
+};
 use super::Acer;
 use crate::endf::Ctx;
 use crate::farr::RV;
@@ -639,8 +641,7 @@ impl Acer {
                     }
                     for k in 1..=nang {
                         if iwt <= 1 {
-                            six[k + loc] =
-                                scr[k + isl] + (scr[k + isn] - scr[k + isl]) * (xbar - xlo) / (xhi - xlo);
+                            six[k + loc] = scr[k + isl] + (scr[k + isn] - scr[k + isl]) * (xbar - xlo) / (xhi - xlo);
                         } else if (xn - xhi).abs() < eps {
                             six[k + loc] = scr[k + isn];
                         } else if (xn - xlo).abs() < eps {
@@ -1119,10 +1120,7 @@ impl Acer {
         }
 
         if idpnc == 4 || idpnc == 5 {
-            c.io.so(&format!(
-                "1\n coherent elastic data - bragg edges and cumulative intensity\n {}",
-                "-".repeat(60)
-            ));
+            c.io.so(&format!("1\n coherent elastic data - bragg edges and cumulative intensity\n {}", "-".repeat(60)));
             let mut ncol = (nee + 49) / 50;
             let npg = (ncol + 3) / 4;
             let mut ipg = 0;
@@ -1200,7 +1198,8 @@ impl Acer {
         if idpnc == 3 || idpnc == 5 {
             let (start, middle, nea) = if idpnc == 5 { (itcei, itcai, ncli + 1) } else { (itce, itca, ncl + 1) };
             c.io.so(&format!("1\n incoherent elastic data - equally probable angles\n {}\n", "-".repeat(49)));
-            let head = "\n         incident         cross\n    i     energy         section                         angles";
+            let head =
+                "\n         incident         cross\n    i     energy         section                         angles";
             c.io.so(head);
             let mut lines = 7;
             let nln = (nea + 8) / 9;
@@ -1363,7 +1362,8 @@ impl Acer {
         let q = "'";
         let w = |c: &mut Ctx, s: &str| c.io.write_line(nout, s);
         let p2 = |a: f64, b: f64| format!("{}{}/", ffmt::e1p(a, 14, 6), ffmt::e1p(b, 14, 6));
-        let p3 = |a: f64, b: f64, d: f64| format!("{}{}{}/", ffmt::e1p(a, 12, 3), ffmt::e1p(b, 12, 3), ffmt::e1p(d, 12, 3));
+        let p3 =
+            |a: f64, b: f64, d: f64| format!("{}{}{}/", ffmt::e1p(a, 12, 3), ffmt::e1p(b, 12, 3), ffmt::e1p(d, 12, 3));
 
         //--colored pages
         let ipcol = 2;

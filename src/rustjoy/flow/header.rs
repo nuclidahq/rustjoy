@@ -98,12 +98,9 @@ fn read_rec(mode: Mode, r: &[u8]) -> Rec {
 fn read_values(mode: Mode, r: &[u8]) -> Vec<f64> {
     match mode {
         Mode::Text => (0..6).map(|i| ffmt::read_f(&ffmt::fieldx(r, 11 * i, 11), 0).unwrap_or(0.0)).collect(),
-        Mode::Binary => r
-            .get(20..)
-            .unwrap_or(&[])
-            .chunks_exact(8)
-            .map(|b| f64::from_le_bytes(b.try_into().unwrap()))
-            .collect(),
+        Mode::Binary => {
+            r.get(20..).unwrap_or(&[]).chunks_exact(8).map(|b| f64::from_le_bytes(b.try_into().unwrap())).collect()
+        }
     }
 }
 

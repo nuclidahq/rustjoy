@@ -350,7 +350,12 @@ impl Library {
         if self.materials.len() == 1 {
             return Evaluation::from_tape(self.tape.clone());
         }
-        let sel = SelectOpts { kind: SelectKind::Endf, label: String::new(), materials: vec![(0, mat)], output: self.tape.mode };
+        let sel = SelectOpts {
+            kind: SelectKind::Endf,
+            label: String::new(),
+            materials: vec![(0, mat)],
+            output: self.tape.mode,
+        };
         let out = api::select_materials(&[&self.tape], &sel, &Options { threads: 1 })
             .map_err(|e| FlowError::Data(format!("select MAT {}: {}", mat, e)))?;
         Evaluation::from_tape(out.tape)

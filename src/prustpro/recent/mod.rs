@@ -9,15 +9,15 @@
 //! R-Matrix Limited (LRF=7) code.
 
 mod file3;
+mod prefetch;
 mod readers;
 mod rml;
-mod prefetch;
 mod sigma;
 mod sx;
 mod times;
 
-use crate::prustpro::endfio_sr::{in9, incore10, out9, seterror, zaholm, Card, Endf, ErrorCom, InFile, OutFile, L};
 use crate::fmath::acos;
+use crate::prustpro::endfio_sr::{in9, incore10, out9, seterror, zaholm, Card, Endf, ErrorCom, InFile, OutFile, L};
 
 pub(crate) const MAXNREACT: usize = 11;
 pub(crate) const MAXRHO: usize = 5000;
@@ -528,7 +528,16 @@ impl Recent {
             file1_inpart: 0,
             iuse2: 0,
             iuse23: 0,
-            f3: File3Save { mreact, mtadd, reacts, qadd: [0.0; 12], negadd: [0; 12], isave1: [0; 7], save1: [0.0; 2], temp1: 0.0 },
+            f3: File3Save {
+                mreact,
+                mtadd,
+                reacts,
+                qadd: [0.0; 12],
+                negadd: [0; 12],
+                isave1: [0; 7],
+                save1: [0.0; 2],
+                temp1: 0.0,
+            },
             miner2: 2,
             rd: readers::ReadSave::default(),
             sg: sigma::SigmaSave::default(),
@@ -606,7 +615,13 @@ impl Recent {
                     t.s(" Core Allocation and Requirements").nl().s(&rule('=', 78)).nl();
                     t.x(9).s("Sections   Nodes Parameter").nl().x(28).s("Storage").nl().s(&rule('=', 78)).nl();
                     t.s(" Allocated").i(MAXSEC as i32, 7).i(MAXRES as i32, 8).i(MAXRES as i32, 10).nl();
-                    t.s(" Required ").i(self.nedsec, 7).i(self.nednod, 8).i(self.nedres, 10).nl().s(&rule('=', 78)).nl();
+                    t.s(" Required ")
+                        .i(self.nedsec, 7)
+                        .i(self.nednod, 8)
+                        .i(self.nedres, 10)
+                        .nl()
+                        .s(&rule('=', 78))
+                        .nl();
                     let mut w = L::new();
                     if self.nedsec > MAXSEC as i32 || self.nednod > MAXRES as i32 || self.nedres > MAXRES as i32 {
                         warn7(&mut w);
@@ -877,16 +892,48 @@ impl Recent {
         self.filio2();
         if self.istat2 == 1 {
             let mut t = L::new();
-            t.nl().nl().s(" ERROR - open ENDF/B data file").nl().s(" ").a(pad72(&self.namein).as_bytes(), 72).nl().nl().nl();
+            t.nl()
+                .nl()
+                .s(" ERROR - open ENDF/B data file")
+                .nl()
+                .s(" ")
+                .a(pad72(&self.namein).as_bytes(), 72)
+                .nl()
+                .nl()
+                .nl();
             self.e.lst(&t);
             self.e.tty(&t);
             self.e.enderror();
         }
         let mut t = L::new();
         if self.modget == 0 {
-            t.s(&rule('=', 78)).nl().s(" Requested MAT Ranges").nl().s(&rule('=', 78)).nl().x(4).s("Mimimum").x(4).s("Maximum").nl().s(&rule('=', 78)).nl();
+            t.s(&rule('=', 78))
+                .nl()
+                .s(" Requested MAT Ranges")
+                .nl()
+                .s(&rule('=', 78))
+                .nl()
+                .x(4)
+                .s("Mimimum")
+                .x(4)
+                .s("Maximum")
+                .nl()
+                .s(&rule('=', 78))
+                .nl();
         } else {
-            t.s(&rule('=', 78)).nl().s(" Requested ZA Ranges").nl().s(&rule('=', 78)).nl().x(4).s("Mimimum").x(4).s("Maximum").nl().s(&rule('=', 78)).nl();
+            t.s(&rule('=', 78))
+                .nl()
+                .s(" Requested ZA Ranges")
+                .nl()
+                .s(&rule('=', 78))
+                .nl()
+                .x(4)
+                .s("Mimimum")
+                .x(4)
+                .s("Maximum")
+                .nl()
+                .s(&rule('=', 78))
+                .nl();
         }
         self.e.lst(&t);
         self.e.tty(&t);
@@ -1307,10 +1354,23 @@ impl Recent {
         zaholm(self.izanow, self.liso, &mut z);
         self.zabcd = z;
         let mut t = L::new();
-        t.s(&rule('*', 78)).nl().s(" Processing ").b(&self.zabcd.clone()).s(" MAT=").i(self.matnow, 5).nl().s(&rule('*', 78)).nl();
+        t.s(&rule('*', 78))
+            .nl()
+            .s(" Processing ")
+            .b(&self.zabcd.clone())
+            .s(" MAT=")
+            .i(self.matnow, 5)
+            .nl()
+            .s(&rule('*', 78))
+            .nl();
         self.e.both(&t);
         let mut t = L::new();
-        t.s(" Based on the Format and Contents of MF/MT=1/451").nl().s(" (1) ENDF/B-").a(&self.fmthol.clone(), 2).s(" Format.").nl();
+        t.s(" Based on the Format and Contents of MF/MT=1/451")
+            .nl()
+            .s(" (1) ENDF/B-")
+            .a(&self.fmthol.clone(), 2)
+            .s(" Format.")
+            .nl();
         self.e.both(&t);
         let m190 = " (2) Material is NOT Fissile (LFI=0).\n";
         let m200 = " (2) Material is Fissile (LFI=1).\n";
@@ -1472,7 +1532,10 @@ impl Recent {
         self.neg1 = 0;
         if self.nsect <= 0 {
             let mut t = L::new();
-            t.s(&rule('=', 78)).nl().s(" No Resonance Contribution to Add to Background Cross Section. MAT Copied.").nl();
+            t.s(&rule('=', 78))
+                .nl()
+                .s(" No Resonance Contribution to Add to Background Cross Section. MAT Copied.")
+                .nl();
             self.e.both(&t);
             return;
         }
@@ -1480,7 +1543,12 @@ impl Recent {
             return;
         }
         let mut t = L::new();
-        t.s(&rule('=', 78)).nl().s(" Reconstructing Cross Sections from Resonance Parameters").nl().s(&rule('=', 78)).nl();
+        t.s(&rule('=', 78))
+            .nl()
+            .s(" Reconstructing Cross Sections from Resonance Parameters")
+            .nl()
+            .s(&rule('=', 78))
+            .nl();
         t.s("        E-Low     E-High   Points   Type of Resonance Region").nl();
         t.s("        (eV)       (eV)   Generated Messages").nl().s(&rule('=', 78)).nl();
         self.e.both(&t);
@@ -1795,7 +1863,14 @@ impl Recent {
         }
         self.irange = nrange + 1;
         let mut t = L::new();
-        t.s(&rule('=', 78)).nl().s(" Entire Resonance Region").i(self.npoint, 11).s(" Points").nl().s(&rule('=', 78)).nl();
+        t.s(&rule('=', 78))
+            .nl()
+            .s(" Entire Resonance Region")
+            .i(self.npoint, 11)
+            .s(" Points")
+            .nl()
+            .s(&rule('=', 78))
+            .nl();
         self.e.both(&t);
     }
 

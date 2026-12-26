@@ -1305,7 +1305,8 @@ impl Fe {
                         let v6 = c.iverf >= 6;
                         let v5 = c.iverf <= 5;
                         if mth == 51
-                            || (v6 && (mth == 601 || mth == 651 || mth == 701 || mth == 751 || mth == 801 || mth == 876))
+                            || (v6
+                                && (mth == 601 || mth == 651 || mth == 701 || mth == 751 || mth == 801 || mth == 876))
                             || (v5 && (mth == 701 || mth == 721 || mth == 741 || mth == 761 || mth == 781))
                         {
                             mtnow = mth;
@@ -1460,17 +1461,15 @@ impl Fe {
                                 if kprnt == 1 {
                                     c.io.so("\n");
                                 }
-                                c.io.so(
-                                    &format!(
-                                        " ({}/{}) at energy{}, endf yield={}, correct yield={}, p.c. diff={}",
-                                        ffmt::i(mfd, 2),
-                                        ffmt::i(mtd, 3),
-                                        ffmt::e1p(tot[l + 2 * i - 1], 13, 5),
-                                        ffmt::e1p(yold[i], 13, 5),
-                                        ffmt::e1p(tot[l + 2 * i], 13, 5),
-                                        ffmt::e1p(diff, 13, 5)
-                                    ),
-                                );
+                                c.io.so(&format!(
+                                    " ({}/{}) at energy{}, endf yield={}, correct yield={}, p.c. diff={}",
+                                    ffmt::i(mfd, 2),
+                                    ffmt::i(mtd, 3),
+                                    ffmt::e1p(tot[l + 2 * i - 1], 13, 5),
+                                    ffmt::e1p(yold[i], 13, 5),
+                                    ffmt::e1p(tot[l + 2 * i], 13, 5),
+                                    ffmt::e1p(diff, 13, 5)
+                                ));
                             }
                         }
                     }
@@ -2215,7 +2214,12 @@ impl Fe {
                 }
                 std::mem::swap(&mut self.inew, &mut self.iold);
                 let mut rmin = rfact * rsum / npts as f64;
-                c.io.so(&format!("\n original grid={} with integrals {}{}", ffmt::i(ne, 6), ffmt::e1p(rsum, 12, 4), ffmt::e1p(csum, 12, 4)));
+                c.io.so(&format!(
+                    "\n original grid={} with integrals {}{}",
+                    ffmt::i(ne, 6),
+                    ffmt::e1p(rsum, 12, 4),
+                    ffmt::e1p(csum, 12, 4)
+                ));
 
                 let mut iter = 1;
                 jethr = 1;
@@ -2370,7 +2374,12 @@ impl Fe {
                             el = en;
                         }
                     }
-                    c.io.so(&format!("\n new grid={} with integrals {}{}", ffmt::i(j, 6), ffmt::e1p(sum, 12, 4), ffmt::e1p(cap, 12, 4)));
+                    c.io.so(&format!(
+                        "\n new grid={} with integrals {}{}",
+                        ffmt::i(j, 6),
+                        ffmt::e1p(sum, 12, 4),
+                        ffmt::e1p(cap, 12, 4)
+                    ));
                     if iter == 1 && j < 3 * npts / 4 {
                         rmin /= fac.powi(6);
                     }
@@ -2702,7 +2711,13 @@ impl Fe {
                 if thrx != zero {
                     test = thresh / thrx;
                 }
-                let messs = format!("{}{}{}{}", ffmt::i(mth, 6), ffmt::e1p(thresh, 15, 7), ffmt::e1p(thrx, 15, 7), ffmt::e1p(test, 15, 7));
+                let messs = format!(
+                    "{}{}{}{}",
+                    ffmt::i(mth, 6),
+                    ffmt::e1p(thresh, 15, 7),
+                    ffmt::e1p(thrx, 15, 7),
+                    ffmt::e1p(test, 15, 7)
+                );
                 if test < one && test != zero {
                     c.mess("unionx", "threshold error", &messs);
                 }
@@ -3077,10 +3092,8 @@ impl Fe {
                             let mut npe = 0;
                             while tab1[loc] == zero {
                                 if loc > locmx {
-                                    let string = format!(
-                                        "mf=5,mt={}, entire tab1 function is zero.",
-                                        ffmt::i(c.mth, 3)
-                                    );
+                                    let string =
+                                        format!("mf=5,mt={}, entire tab1 function is zero.", ffmt::i(c.mth, 3));
                                     c.error("topfil", &string, " ");
                                 }
                                 loc += 2;
@@ -3645,23 +3658,19 @@ impl Fe {
                 j += 1;
                 prob[j] = afnc[j + 1] - afnc[j];
                 if prob[j] <= zero {
-                    c.io.so(
-                        &format!(
-                            " ---message from ptleg---negative area between mu={} and {},  {},  e={}",
-                            ep(amu[j], 12, 5),
-                            ep(amu[j + 1], 12, 5),
-                            ep(prob[j], 12, 5),
-                            ep(e, 12, 5)
-                        ),
-                    );
-                    c.io.so(
-                        &format!(
-                            "    mat={}, mf={}, mt={}",
-                            ffmt::i(c.math, 4),
-                            ffmt::i(c.mfh, 2),
-                            ffmt::i(c.mth, 3)
-                        ),
-                    );
+                    c.io.so(&format!(
+                        " ---message from ptleg---negative area between mu={} and {},  {},  e={}",
+                        ep(amu[j], 12, 5),
+                        ep(amu[j + 1], 12, 5),
+                        ep(prob[j], 12, 5),
+                        ep(e, 12, 5)
+                    ));
+                    c.io.so(&format!(
+                        "    mat={}, mf={}, mt={}",
+                        ffmt::i(c.math, 4),
+                        ffmt::i(c.mfh, 2),
+                        ffmt::i(c.mth, 3)
+                    ));
                 }
                 sum += prob[j];
                 if iloop <= 1 && sum > half {
@@ -3699,16 +3708,14 @@ impl Fe {
         if (1.0 - sum).abs() > test {
             c.io.so(" ---message from ptleg---integrated area of legendre dist");
             c.io.so(&format!("{} using 1000 subintervals is {}", " ".repeat(20), ep(avar, 12, 5)));
-            c.io.so(
-                &format!(
-                    "{}mat={} mf={} mt={} e={}",
-                    " ".repeat(21),
-                    ffmt::i(c.math, 4),
-                    ffmt::i(c.mfh, 2),
-                    ffmt::i(c.mth, 3),
-                    ep(e, 12, 6)
-                ),
-            );
+            c.io.so(&format!(
+                "{}mat={} mf={} mt={} e={}",
+                " ".repeat(21),
+                ffmt::i(c.math, 4),
+                ffmt::i(c.mfh, 2),
+                ffmt::i(c.mth, 3),
+                ep(e, 12, 6)
+            ));
         }
 
         //--equal probability figure
@@ -3891,15 +3898,7 @@ fn pttab_area_msg(c: &mut Ctx, area1: f64, e: f64) {
     c.io.so("");
     c.io.so(" ---message from pttab---integrated area of distribution");
     c.io.so(&format!("{}is off by {} at e={}", " ".repeat(20), ep(area1, 12, 5), ep(e, 12, 4)));
-    c.io.so(
-        &format!(
-            "{}mat={} mf={} mt={}",
-            " ".repeat(20),
-            ffmt::i(c.math, 4),
-            ffmt::i(c.mfh, 2),
-            ffmt::i(c.mth, 3)
-        ),
-    );
+    c.io.so(&format!("{}mat={} mf={} mt={}", " ".repeat(20), ffmt::i(c.math, 4), ffmt::i(c.mfh, 2), ffmt::i(c.mth, 3)));
 }
 
 impl Fe {
@@ -4056,25 +4055,21 @@ impl Fe {
                             if w <= zero {
                                 c.io.so("");
                                 c.io.so(" ---message from pttab---neg arg in sqrt for int=2");
-                                c.io.so(
-                                    &format!(
-                                        "  mat={}  mf={}  mt={}  e={}",
-                                        ffmt::i(c.math, 4),
-                                        ffmt::i(c.mfh, 2),
-                                        ffmt::i(c.mth, 3),
-                                        ep(e, 12, 5)
-                                    ),
-                                );
+                                c.io.so(&format!(
+                                    "  mat={}  mf={}  mt={}  e={}",
+                                    ffmt::i(c.math, 4),
+                                    ffmt::i(c.mfh, 2),
+                                    ffmt::i(c.mth, 3),
+                                    ep(e, 12, 5)
+                                ));
                                 c.io.so("");
-                                c.io.so(
-                                    &format!(
-                                        "    values are as follows {}{}{}{}",
-                                        ep(p[j], 12, 5),
-                                        ep(p[k], 12, 5),
-                                        ep(amu[j], 12, 5),
-                                        ep(amu[k], 12, 5)
-                                    ),
-                                );
+                                c.io.so(&format!(
+                                    "    values are as follows {}{}{}{}",
+                                    ep(p[j], 12, 5),
+                                    ep(p[k], 12, 5),
+                                    ep(amu[j], 12, 5),
+                                    ep(amu[k], 12, 5)
+                                ));
                             }
                             let d = sqrt(w);
                             let x1 = (-b + d) / (2.0 * aa);
@@ -4167,13 +4162,11 @@ impl Fe {
         let test = 1.0f64;
         if tbmu[npt] != test && c.mfh == 4 {
             c.io.so("");
-            c.io.so(
-                &format!(
-                    " ---message from pttab---last value of mu ne 1 at e={} for mt={}",
-                    ep(e, 12, 4),
-                    ffmt::i(c.mth, 3)
-                ),
-            );
+            c.io.so(&format!(
+                " ---message from pttab---last value of mu ne 1 at e={} for mt={}",
+                ep(e, 12, 4),
+                ffmt::i(c.mth, 3)
+            ));
         }
         pmu[npt] = pmu[npt - 1];
 
@@ -4254,16 +4247,14 @@ fn summer(c: &mut Ctx, x: &[f64], y: &[f64], nopts: i32, jnt: i32, itype: i32, a
         } else {
             c.io.so(" ---message from summer---for distr with equal prob bins, ");
         }
-        c.io.so(
-            &format!(
-                "      area={}  mat={}  mf={}  mt={}  e={}",
-                ep(*area, 12, 5),
-                ffmt::i(c.math, 4),
-                ffmt::i(c.mfh, 2),
-                ffmt::i(c.mth, 3),
-                ep(e, 12, 5)
-            ),
-        );
+        c.io.so(&format!(
+            "      area={}  mat={}  mf={}  mt={}  e={}",
+            ep(*area, 12, 5),
+            ffmt::i(c.math, 4),
+            ffmt::i(c.mfh, 2),
+            ffmt::i(c.mth, 3),
+            ep(e, 12, 5)
+        ));
     }
 }
 
@@ -4431,9 +4422,7 @@ fn fix6(c: &mut Ctx, nin: i32, nout: i32, nk: i32) {
                         // the probability from Legendre polynomials
                         legndr(csn, &mut p, nl);
                         for ll in 1..=nl {
-                            fmu += (2 * ll - 1) as f64 * p[(ll - 1) as usize]
-                                * a[l1 + 6 + ncyc * (iep - 1) + ll]
-                                / 2.0;
+                            fmu += (2 * ll - 1) as f64 * p[(ll - 1) as usize] * a[l1 + 6 + ncyc * (iep - 1) + ll] / 2.0;
                         }
                     } else {
                         // the probability from the pointwise representation

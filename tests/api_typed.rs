@@ -43,9 +43,12 @@ mod common;
 use common::{mask_tape, mask_text, sha256_hex};
 
 use rustjoy::api::{
-    self, AcerFast, AcerOpts, AcerOutput, AcerThermal, BroadrOpts, CcccrBrkoxs, CcccrChi, CcccrIsotope, CcccrIsotopeData, CcccrIsotxs, CcccrOpts, CcccrValues, CovrLibrary, CovrOpts, DataKind, DtfrOpts, ErrorrOpts, ErrorrTapes, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts,
-    LeaprOpts, LeaprTemp, MatxsrOpts, MatxsrTapes, MixrOpts, PlotrAxes, PlotrCurve, PlotrData, PlotrOpts, PlotrPage, PlotrTapeData, PowrFast, PowrLib, PowrOpts, PowrThermal, PurrOpts, ReconrOpts, ResxsrOpts,
-    SelectOpts, TapeOutput, ThermrOpts, UnresrOpts, WimsrBurnup, WimsrGroups, WimsrOpts,
+    self, AcerFast, AcerOpts, AcerOutput, AcerThermal, BroadrOpts, CcccrBrkoxs, CcccrChi, CcccrIsotope,
+    CcccrIsotopeData, CcccrIsotxs, CcccrOpts, CcccrValues, CovrLibrary, CovrOpts, DataKind, DtfrOpts, ErrorrOpts,
+    ErrorrTapes, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts, LeaprOpts, LeaprTemp, MatxsrOpts, MatxsrTapes,
+    MixrOpts, PlotrAxes, PlotrCurve, PlotrData, PlotrOpts, PlotrPage, PlotrTapeData, PowrFast, PowrLib, PowrOpts,
+    PowrThermal, PurrOpts, ReconrOpts, ResxsrOpts, SelectOpts, TapeOutput, ThermrOpts, UnresrOpts, WimsrBurnup,
+    WimsrGroups, WimsrOpts,
 };
 use rustjoy::deck::Options;
 use rustjoy::tape::{Mode, Tape};
@@ -110,19 +113,16 @@ fn check_tapes(test: &str, listing: &[u8], outs: &[(&str, &Tape)], deck: &str, i
     }
     let l = mask_text(listing);
     assert!(!l.is_empty());
-    assert!(deck_listing.windows(l.len()).any(|w| w == &l[..]), "{}: the listing is not part of the deck listing", test);
+    assert!(
+        deck_listing.windows(l.len()).any(|w| w == &l[..]),
+        "{}: the listing is not part of the deck listing",
+        test
+    );
 }
 
 /// The function output `o` is the same as the one-module deck `module`
 /// `cards`.
-fn check_same_as_deck(
-    test: &str,
-    o: &TapeOutput,
-    out: &str,
-    module: &str,
-    cards: &str,
-    inputs: &[(&str, &Tape)],
-) {
+fn check_same_as_deck(test: &str, o: &TapeOutput, out: &str, module: &str, cards: &str, inputs: &[(&str, &Tape)]) {
     let deck = format!("{}\n{}stop\n", module, cards);
     check_tapes(test, &o.listing, &[(out, &o.tape)], &deck, inputs);
 }
@@ -289,7 +289,8 @@ fn typed_error() {
 fn heatr_gaspr_same_as_deck() {
     let e = endf("n-050_Sn_119-ENDF8.0.endf");
     let pendf = api::reconr(&e, &ReconrOpts::new(5046, 0.01), &opts()).unwrap().tape;
-    let o = HeatrOpts { local: true, iprint: 2, plot: true, ..HeatrOpts::new(5046, &[302, 303, 304, 318, 401, 403, 407]) };
+    let o =
+        HeatrOpts { local: true, iprint: 2, plot: true, ..HeatrOpts::new(5046, &[302, 303, 304, 318, 401, 403, 407]) };
     let h = api::heatr(&e, &pendf, &o, &opts()).unwrap();
     check_tapes(
         "heatr",
@@ -333,12 +334,18 @@ fn nis_deck_as_function_calls() {
     let e = endf("n-050_Sn_119-ENDF8.0.endf");
     let o = opts();
     let t21 = api::to_binary(&e, &o).unwrap();
-    let t22 = api::reconr(&t21.tape, &ReconrOpts { label: format!("pendf for material {}", mat), ..ReconrOpts::new(mat, 0.001) }, &o).unwrap();
+    let t22 = api::reconr(
+        &t21.tape,
+        &ReconrOpts { label: format!("pendf for material {}", mat), ..ReconrOpts::new(mat, 0.001) },
+        &o,
+    )
+    .unwrap();
     let t36 = api::to_text(&t22.tape, &o).unwrap();
     let t23 = api::broadr(&t21.tape, &t22.tape, &BroadrOpts::new(mat, &[temperature], 0.001), &o).unwrap();
     let t24 = api::unresr(&t21.tape, &t23.tape, &UnresrOpts::new(mat, &[temperature], &[1e10]), &o).unwrap();
     let t32 = api::to_text(&t24.tape, &o).unwrap();
-    let h1 = HeatrOpts { local: true, iprint: 2, plot: true, ..HeatrOpts::new(mat, &[302, 303, 304, 318, 401, 403, 407]) };
+    let h1 =
+        HeatrOpts { local: true, iprint: 2, plot: true, ..HeatrOpts::new(mat, &[302, 303, 304, 318, 401, 403, 407]) };
     let t26 = api::heatr(&t21.tape, &t24.tape, &h1, &o).unwrap();
     let h2 = HeatrOpts { local: true, iprint: 2, plot: true, ..HeatrOpts::new(mat, &[442, 443, 444, 445, 446, 447]) };
     let t27 = api::heatr(&t21.tape, &t26.tape, &h2, &o).unwrap();
@@ -426,7 +433,14 @@ fn thermr_free_gas_same_as_deck() {
         ..Default::default()
     };
     let t = api::thermr(None, &p, &th, &o).unwrap();
-    check_same_as_deck("thermr", &t, "tape22", "thermr", "0 -21 -22/\n0 128 8 1 1 0,,,221 0/\n296/\n.001 4/\n", &[("tape21", &p)]);
+    check_same_as_deck(
+        "thermr",
+        &t,
+        "tape22",
+        "thermr",
+        "0 -21 -22/\n0 128 8 1 1 0,,,221 0/\n296/\n.001 4/\n",
+        &[("tape21", &p)],
+    );
 }
 
 /// `examples/sn119-purr` as function calls gives the NJOY2016 tapes.
@@ -575,8 +589,13 @@ fn photon_gaminr_dtfr_give_the_reference_tapes() {
     let o = opts();
     let cards = "30 31/\n'pendf tape for photon interaction cross sections from dlc7e'/\n\
                  1 1 0/\n.001/\n'1-hydrogen'/\n92 1 0/\n.001/\n'92-uranium'/\n0/\n";
-    let mut r = rustjoy::deck::run_module("reconr", cards, [("tape30".to_string(), example_tape("photon-gaminr", "tape30"))], &o)
-        .unwrap();
+    let mut r = rustjoy::deck::run_module(
+        "reconr",
+        cards,
+        [("tape30".to_string(), example_tape("photon-gaminr", "tape30"))],
+        &o,
+    )
+    .unwrap();
     let t31 = r.tapes.remove("tape31").unwrap();
     let g = GaminrOpts {
         materials: vec![1, 92],
@@ -781,7 +800,8 @@ fn pu241_ccccr_gives_the_reference_tapes() {
     };
     let r = api::ccccr(&t25, &c, &o).unwrap();
     let id = "'pu241' 'pu241' 'endfb6' '9443' 9443 11.5/";
-    let deck = format!("ccccr\n-20 0 22 0/\n1 1 'rustjoy'/\n'pu-241 from endf/b-vi'/\n30 0 1 1 1/\n{id}\n-1 -3/\nstop\n");
+    let deck =
+        format!("ccccr\n-20 0 22 0/\n1 1 'rustjoy'/\n'pu-241 from endf/b-vi'/\n30 0 1 1 1/\n{id}\n-1 -3/\nstop\n");
     check_tapes("ccccr_brkoxs", &r.listing, &[("tape22", &r.brkoxs.unwrap())], &deck, &[("tape20", &t25)]);
 
     // NJOY2016 crashes for a spectrum matrix from a constant spectrum; this
@@ -855,7 +875,8 @@ fn pu241_wimsr_gives_the_reference_tapes() {
         decay: (9543, 1.53e-9),
         fission: vec![(4149, 0.05)],
     };
-    let d = WimsrOpts { iprint: 1, burnup, ires: 2, sigp: 11.5, mti: 221, isof: 1, ..WimsrOpts::new(9443, 9443.1, &one) };
+    let d =
+        WimsrOpts { iprint: 1, burnup, ires: 2, sigp: 11.5, mti: 221, isof: 1, ..WimsrOpts::new(9443, 9443.1, &one) };
     let e = WimsrOpts { iverw: 5, ntemp: 1, sigp: 11.5, mti: 221, ip1opt: 0, ..WimsrOpts::new(9443, 9443.2, &one) };
     let t27 = api::wimsr(&t26, &d, &o).unwrap().tape;
     let t28 = api::wimsr(&t26, &e, &o).unwrap().tape;
@@ -1162,10 +1183,7 @@ fn h2_covr_gives_the_reference_tapes() {
     let r = api::covr(&t24, &c, &o).unwrap();
     assert!(r.plot.is_none());
     let t26 = r.library.unwrap();
-    check_reference(
-        "h2-covr",
-        &[("tape24", &t24), ("tape26", &t26), ("tape35", &t35), ("tape36", &t36)],
-    );
+    check_reference("h2-covr", &[("tape24", &t24), ("tape26", &t26), ("tape35", &t35), ("tape36", &t36)]);
 }
 
 /// covr calls with the monochrome plots and the other plot options, a
@@ -1366,11 +1384,24 @@ fn plotr_options_same_as_deck() {
     let pts = vec![[1.0, 2.0, 0.1, 0.0, 0.0, 0.0], [2.0, 3.0, 0.2, 0.3, 0.1, 0.0], [5.0, 4.0, 0.0, 0.0, 0.5, 1.0]];
     let mut c4 = PlotrCurve::new(3, PlotrData::Points(pts));
     (c4.legend, c4.tag) = ("data".into(), Some([2.0, 4.0, 0.0]));
-    let sab = PlotrTapeData { temperature: Some(296.0), nth: Some(1), ntp: Some(2), nkh: Some(1), ..PlotrTapeData::new(6, 2, 58, 7, 4) };
+    let sab = PlotrTapeData {
+        temperature: Some(296.0),
+        nth: Some(1),
+        ntp: Some(2),
+        nkh: Some(1),
+        ..PlotrTapeData::new(6, 2, 58, 7, 4)
+    };
     let mut c5 = PlotrCurve::new(1, one(sab));
-    c5.axes = Some(PlotrAxes { title1: "zr in zrh".into(), title2: "s(alpha)".into(), itype: Some(4), ..Default::default() });
+    c5.axes =
+        Some(PlotrAxes { title1: "zr in zrh".into(), title2: "s(alpha)".into(), itype: Some(4), ..Default::default() });
     let mut c6 = PlotrCurve::new(-1, one(PlotrTapeData::new(6, 0, 525, 6, 700)));
-    c6.axes = Some(PlotrAxes { title1: "b-10 mf6".into(), title2: " ".into(), itype: Some(-4), jtype: Some(2), ..Default::default() });
+    c6.axes = Some(PlotrAxes {
+        title1: "b-10 mf6".into(),
+        title2: " ".into(),
+        itype: Some(-4),
+        jtype: Some(2),
+        ..Default::default()
+    });
     c6.view = Some([10.0, -20.0, 10.0, 2.5, 6.0, 2.5]);
     let page = PlotrPage { lori: Some(0), istyle: Some(1), size: Some(-0.03), ipcol: Some(3) };
     let p = PlotrOpts { page, curves: vec![c1, c2, c3, c4, c5, c6] };
@@ -1423,13 +1454,22 @@ fn check_acer(test: &str, o: &AcerOutput, cards: &str, inputs: &[(&str, &Tape)])
     if let Some(p) = &o.plot {
         outs.push(("tape32", p));
     }
-    assert_eq!(files.keys().map(|s| s.as_str()).collect::<Vec<_>>(), outs.iter().map(|(n, _)| *n).collect::<Vec<_>>(), "{}: tapes of the deck", test);
+    assert_eq!(
+        files.keys().map(|s| s.as_str()).collect::<Vec<_>>(),
+        outs.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
+        "{}: tapes of the deck",
+        test
+    );
     for (name, t) in &outs {
         assert!(mask_tape(&t.to_bytes()) == files[*name], "{}: {} is not the same as the deck", test, name);
     }
     assert!(o.ace.to_bytes().len() > 1000 && o.directory.to_bytes().len() > 50, "{}: the output is too short", test);
     let l = mask_text(&o.listing);
-    assert!(deck_listing.windows(l.len()).any(|w| w == &l[..]), "{}: the listing is not part of the deck listing", test);
+    assert!(
+        deck_listing.windows(l.len()).any(|w| w == &l[..]),
+        "{}: the listing is not part of the deck listing",
+        test
+    );
 }
 
 /// The H-2 PENDF tape of `examples/h2-acer` (moder, reconr, broadr, heatr,
@@ -1449,11 +1489,20 @@ fn h2_acer_pendf(o: &Options) -> (Tape, Tape, Tape, Tape) {
 fn h2_acer_gives_the_reference_tapes() {
     let o = opts();
     let (t21, t23, t24, t25) = h2_acer_pendf(&o);
-    let a = AcerOpts { iprint: Some(1), suff: Some(0.10), hk: "h-2 fast ace data at 293.6 k".into(), ..Default::default() };
-    let f = AcerFast { mat: 128, temp: Some(293.6), newfor: Some(1), iopp: Some(1), ismooth: Some(1), ..Default::default() };
+    let a =
+        AcerOpts { iprint: Some(1), suff: Some(0.10), hk: "h-2 fast ace data at 293.6 k".into(), ..Default::default() };
+    let f = AcerFast {
+        mat: 128,
+        temp: Some(293.6),
+        newfor: Some(1),
+        iopp: Some(1),
+        ismooth: Some(1),
+        ..Default::default()
+    };
     let fast = api::acer_fast(&t21, &t25, None, &f, &a, &o).unwrap();
     assert!(fast.plot.is_none());
-    let e = AcerOpts { iprint: Some(1), suff: Some(-1.0), hk: "h-2 acer check and plot tape".into(), ..Default::default() };
+    let e =
+        AcerOpts { iprint: Some(1), suff: Some(-1.0), hk: "h-2 acer check and plot tape".into(), ..Default::default() };
     let edit = api::acer_edit(&fast.ace, true, &e, &o).unwrap();
     let plot = edit.plot.clone().unwrap();
     let ps = api::viewr(&plot, &o).unwrap().tape;
@@ -1490,7 +1539,13 @@ fn acer_fast_and_edit_same_as_deck() {
         iz_aw: vec![(1002, 1.996), (1001, 0.9992)],
         ..Default::default()
     };
-    let f = AcerFast { mat: 128, temp: Some(293.6), newfor: Some(0), thin: [Some(1.0), Some(1e6), Some(2.0)], ..Default::default() };
+    let f = AcerFast {
+        mat: 128,
+        temp: Some(293.6),
+        newfor: Some(0),
+        thin: [Some(1.0), Some(1e6), Some(2.0)],
+        ..Default::default()
+    };
     let fast = api::acer_fast(&t21, &t25, None, &f, &a, &o).unwrap();
     assert_eq!(fast.ace.mode, Mode::Binary);
     let cards = "-20 -21 0 30 31/\n-1 0 2 .711 2/\n'it''s h-2'/\n1002 1.996\n1001 .9992/\n128 293.6/\n0/\n1 1e6 2/\n";
@@ -1594,12 +1649,14 @@ fn text_lengths_are_bytes() {
     let a = |hk: String| AcerOpts { hk, ..Default::default() }.check();
     assert_eq!(a("x".repeat(70)), Ok(()));
     assert!(a("é".repeat(36)).unwrap_err().contains("70 characters (bytes)"));
-    let lib = |hlibid: &str| CovrOpts {
-        cases: vec![(128, 0, 0, 0)],
-        library: Some(CovrLibrary { matype: 3, hlibid: hlibid.into(), hdescr: String::new() }),
-        ..Default::default()
-    }
-    .check();
+    let lib = |hlibid: &str| {
+        CovrOpts {
+            cases: vec![(128, 0, 0, 0)],
+            library: Some(CovrLibrary { matype: 3, hlibid: hlibid.into(), hdescr: String::new() }),
+            ..Default::default()
+        }
+        .check()
+    };
     assert_eq!(lib("ééé"), Ok(()));
     assert!(lib("éééé").unwrap_err().contains("hlibid"));
 }

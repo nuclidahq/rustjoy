@@ -15,13 +15,13 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
 
 use njoy::deck::Options;
-use njoy::flow::recipe::{self, Keep, Leaf, Merger, Node, Recipe, RecipeEvent, RecipeRunner, Shape, Sixpak, OperationLeaf, Value};
+use njoy::flow::recipe::{
+    self, Keep, Leaf, Merger, Node, OperationLeaf, Recipe, RecipeEvent, RecipeRunner, Shape, Sixpak, Value,
+};
 use njoy::flow::{Failure, Phase, State};
 use njoy::prepro::{LinearOpts, MergerOpts};
 
-use crate::flow::{
-    build, from_py, run_error, to_py, token, OrPy, PyCancelToken, PyHook, PyOperationEvent, Settings,
-};
+use crate::flow::{build, from_py, run_error, to_py, token, OrPy, PyCancelToken, PyHook, PyOperationEvent, Settings};
 use crate::{get, options, Tape};
 
 // ---------------------------------------------------------------------------

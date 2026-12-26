@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use super::data::AnyData;
-use super::operation::{Hook, Phase, OperationEvent};
+use super::operation::{Hook, OperationEvent, Phase};
 
 type HookResult = Result<(), Box<dyn Error + Send + Sync>>;
 

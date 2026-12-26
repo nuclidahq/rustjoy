@@ -60,9 +60,7 @@ impl State {
     /// The state of `data`.
     pub fn of(data: &AnyData) -> State {
         let (material, temperatures, sections) = match data {
-            AnyData::Evaluation(e) => {
-                (e.kind(), vec![0.0], e.sections().iter().copied().collect::<BTreeSet<_>>())
-            }
+            AnyData::Evaluation(e) => (e.kind(), vec![0.0], e.sections().iter().copied().collect::<BTreeSet<_>>()),
             AnyData::Pointwise(p) => {
                 (p.kind(), p.temperatures(), p.blocks().iter().flat_map(|b| b.sections.iter().copied()).collect())
             }
@@ -71,7 +69,8 @@ impl State {
             }
             AnyData::Product(_) => (MaterialKind::Other(0), Vec::new(), BTreeSet::new()),
         };
-        let mut done: BTreeSet<String> = data.history().iter().map(|r| operation_name(&r.operation).to_string()).collect();
+        let mut done: BTreeSet<String> =
+            data.history().iter().map(|r| operation_name(&r.operation).to_string()).collect();
         // MF2/MT152 is no evidence: RECONR writes it too.
         let evidence = [((3, 301), "Heating"), ((2, 153), "ProbabilityTables")];
         if data.kind() == DataKind::Pointwise {
@@ -437,12 +436,16 @@ impl Pipeline {
     pub fn then(mut self, operation: Arc<dyn DynOperation>) -> Result<Pipeline> {
         if let (Some(have), Some(need)) = (self.output_kind(), operation.input_kind()) {
             if have != need {
-                return Err(FlowError::pipeline(self.operations.len() + 1, operation.describe(), format!(
+                return Err(FlowError::pipeline(
+                    self.operations.len() + 1,
+                    operation.describe(),
+                    format!(
                         "{} needs {} data, but the operation before it gives {} data",
                         operation.name(),
                         need.name(),
                         have.name()
-                    )));
+                    ),
+                ));
             }
         }
         self.operations.push(operation);
@@ -575,7 +578,13 @@ impl<'h> Runner<'h> {
     /// A runner with the default options (as many threads as CPUs), no
     /// hooks, and that keeps no result in between.
     pub fn new() -> Runner<'h> {
-        Runner { options: Options::default(), hooks: Vec::new(), keep: false, kept: Vec::new(), cancel: CancelToken::new() }
+        Runner {
+            options: Options::default(),
+            hooks: Vec::new(),
+            keep: false,
+            kept: Vec::new(),
+            cancel: CancelToken::new(),
+        }
     }
 
     /// The number of threads of each module (1 or more; the results do not
@@ -644,8 +653,15 @@ impl<'h> Runner<'h> {
             let err = |message: String| FlowError::pipeline(i + 1, s.describe(), message);
             if let Some(need) = s.input_kind() {
                 if need != state.kind {
-                    let from = if i == 0 { "the input is".to_string() } else { "the operation before it gives".to_string() };
-                    return Err(err(format!("{} needs {} data, but {} {} data", s.name(), need.name(), from, state.kind.name())));
+                    let from =
+                        if i == 0 { "the input is".to_string() } else { "the operation before it gives".to_string() };
+                    return Err(err(format!(
+                        "{} needs {} data, but {} {} data",
+                        s.name(),
+                        need.name(),
+                        from,
+                        state.kind.name()
+                    )));
                 }
             }
             for w in s.check_state(&mut state).map_err(err)? {
@@ -681,8 +697,16 @@ impl<'h> Runner<'h> {
         let mut cur = input;
         for (i, s) in ops.iter().enumerate() {
             let position = i + 1;
-            let start =
-                OperationEvent { position, total, operation: *s, step: *s, phase: Phase::Start, input: &cur, output: None, seconds: 0.0 };
+            let start = OperationEvent {
+                position,
+                total,
+                operation: *s,
+                step: *s,
+                phase: Phase::Start,
+                input: &cur,
+                output: None,
+                seconds: 0.0,
+            };
             self.emit(&start)?;
             let t0 = Instant::now();
             let (cancel, options) = (&self.cancel, &self.options);
