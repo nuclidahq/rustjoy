@@ -41,7 +41,10 @@ Python threads can run pipelines at the same time.
 The NJOY functions of rustjoy 0.3 (`reconr`, `broadr`, ...) are in
 `rustjoy.njoy`.
 
-Source, documentation and the `rustjoy` and `prustpro` commands:
+The package also installs the `rustjoy` command, which runs an NJOY deck as
+`njoy` does: `rustjoy < input`.
+
+Source, documentation and the `prustpro` command:
 <https://github.com/nuclidahq/rustjoy>
 
 License: MIT AND BSD-3-Clause (NJOY2016).

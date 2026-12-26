@@ -14,6 +14,7 @@ pub mod api;
 pub mod broadr;
 #[path = "../common/cancel.rs"]
 pub mod cancel;
+pub mod cli;
 pub mod covr;
 pub mod deck;
 pub mod dtfr;

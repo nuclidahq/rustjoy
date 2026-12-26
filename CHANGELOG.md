@@ -7,6 +7,9 @@ The output of all the modules is the same as before, but for the two cases under
 
 ### Added
 
+* `pip install rustjoy` also installs the `rustjoy` command, which runs an
+  NJOY deck as the Cargo program does. `python -m rustjoy` is the same
+  command. Rust: `rustjoy::cli::run`.
 * MATXSR: the MATXS multigroup library for TRANSX. In decks, in Rust
   (`rustjoy::api::matxsr`) and in Python (`rustjoy.njoy.matxsr`), with the
   example `h2-matxsr`. 344 cases are byte for byte the same as NJOY2016, also where

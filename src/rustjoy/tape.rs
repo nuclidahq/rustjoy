@@ -10,7 +10,7 @@
 //! and the units get their records from the store and give them back when
 //! they are closed. The `rustjoy` command gives the store a *source* that
 //! reads a file from disk the first time a name is asked for, and at the end
-//! it writes the tapes that changed to disk (see `main.rs`).
+//! it writes the tapes that changed to disk (see `cli.rs`).
 //!
 //! The store behaves exactly as files on disk would: a unit that opens a
 //! name gets the records that a file written at the last close would give

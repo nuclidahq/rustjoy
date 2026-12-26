@@ -10,6 +10,8 @@ from .njoy import Tape as Tape
 __version__: str
 PURE_LIBM: bool
 
+def _cli(args: Sequence[str]) -> int: ...
+
 _Path = Union[str, os.PathLike[str]]
 
 class _Material:
