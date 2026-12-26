@@ -19,6 +19,9 @@
 //! * The `pu241-wimsr` example as function calls gives the NJOY2016
 //!   reference tapes; a wimsr call with the other options gives the same
 //!   tape as its deck.
+//! * The `pu241-ccccr` example as function calls gives the NJOY2016
+//!   reference tapes; ccccr calls with the other options give the same
+//!   tapes as their decks.
 //! * The `h2-covr` example as function calls gives the NJOY2016 reference
 //!   tapes; covr calls with more options give the same tapes as their
 //!   decks.
@@ -40,7 +43,7 @@ mod common;
 use common::{mask_tape, mask_text, sha256_hex};
 
 use rustjoy::api::{
-    self, AcerFast, AcerOpts, AcerOutput, AcerThermal, BroadrOpts, CovrLibrary, CovrOpts, DataKind, DtfrOpts, ErrorrOpts, ErrorrTapes, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts,
+    self, AcerFast, AcerOpts, AcerOutput, AcerThermal, BroadrOpts, CcccrBrkoxs, CcccrChi, CcccrIsotope, CcccrIsotopeData, CcccrIsotxs, CcccrOpts, CcccrValues, CovrLibrary, CovrOpts, DataKind, DtfrOpts, ErrorrOpts, ErrorrTapes, GaminrOpts, GrouprFlux, GrouprOpts, HeatrOpts,
     LeaprOpts, LeaprTemp, MatxsrOpts, MatxsrTapes, MixrOpts, PlotrAxes, PlotrCurve, PlotrData, PlotrOpts, PlotrPage, PlotrTapeData, PowrFast, PowrLib, PowrOpts, PowrThermal, PurrOpts, ReconrOpts, ResxsrOpts,
     SelectOpts, TapeOutput, ThermrOpts, UnresrOpts, WimsrBurnup, WimsrGroups, WimsrOpts,
 };
@@ -670,6 +673,137 @@ fn matxsr_with_photoatomic_data_gives_the_tape_of_its_deck() {
     // the default MAT of the photoatomic data (9200) is not on the tape
     let bad = MatxsrOpts { materials: vec![("u".into(), 9228, None)], ..m };
     assert!(api::matxsr(&tapes, &bad, &o).is_err());
+}
+
+/// `examples/pu241-ccccr` as function calls gives the NJOY2016 tapes, and
+/// ccccr with the other options gives the tapes of its decks.
+#[test]
+fn pu241_ccccr_gives_the_reference_tapes() {
+    let o = opts();
+    let temps = [300.0, 900.0];
+    let sigz = [1e10, 1000.0, 100.0];
+    let t21 = api::to_binary(&example_tape("pu241-ccccr", "tape20"), &o).unwrap().tape;
+    let r = ReconrOpts { label: "pendf for pu-241 ccccr example".into(), ..ReconrOpts::new(9443, 0.02) };
+    let t22 = api::reconr(&t21, &r, &o).unwrap().tape;
+    let t23 = api::broadr(&t21, &t22, &BroadrOpts::new(9443, &temps, 0.02), &o).unwrap().tape;
+    let t24 = api::unresr(&t21, &t23, &UnresrOpts::new(9443, &temps, &sigz), &o).unwrap().tape;
+    let mt = |mf: i32, mt: Option<i32>| (mf, mt, String::new());
+    let g = GrouprOpts {
+        mat: 9443,
+        ign: 3,
+        iwt: 5,
+        lord: 1,
+        iprint: 0,
+        title: "pu-241 30 groups for ccccr".into(),
+        temperatures: temps.to_vec(),
+        sigma_zeros: sigz.to_vec(),
+        reactions: vec![
+            mt(3, None),
+            mt(3, Some(251)),
+            mt(3, Some(252)),
+            mt(3, Some(259)),
+            mt(3, Some(452)),
+            mt(3, Some(455)),
+            mt(5, Some(455)),
+            mt(6, None),
+        ],
+        output: Mode::Binary,
+        ..Default::default()
+    };
+    let t25 = api::groupr(&t21, &t24, &g, &o).unwrap().tape;
+
+    let isotope = CcccrIsotope {
+        name: "pu241".into(),
+        absolute: "pu241".into(),
+        source: "endfb6".into(),
+        id: "9443".into(),
+        mat: 9443,
+        xspo: 11.5,
+    };
+    let data = CcccrIsotopeData {
+        kbr: 0,
+        amass: 239.053,
+        efiss: 3.24e-11,
+        ecapt: 1.01e-12,
+        temp: 300.0,
+        sigpot: 1e10,
+        adens: 0.0,
+    };
+    let isotxs = CcccrIsotxs { nsblok: 1, maxup: 0, maxdn: 30, chi: CcccrChi::Flux, data: vec![data] };
+    let list = |v: &[f64]| CcccrValues::List(v.to_vec());
+    let a = CcccrOpts {
+        print: true,
+        version: 1,
+        user: "rustjoy".into(),
+        title: "pu-241 from endf/b-vi".into(),
+        ngroup: 30,
+        maxord: 1,
+        isotopes: vec![isotope.clone()],
+        isotxs: Some(isotxs.clone()),
+        brkoxs: Some(CcccrBrkoxs { temperatures: list(&temps), sigma_zeros: list(&sigz[1..]) }),
+        dlayxs: true,
+        ..Default::default()
+    };
+    let flux: Vec<f64> = (0..30).map(|i| if i < 10 { 1.0 } else { 0.5 }).collect();
+    let b = CcccrOpts {
+        title: "chi from an input flux".into(),
+        ngroup: 30,
+        maxord: 1,
+        ifopt: 2,
+        isotopes: vec![isotope],
+        isotxs: Some(CcccrIsotxs { chi: CcccrChi::InputFlux(flux), ..isotxs.clone() }),
+        ..Default::default()
+    };
+    let ra = api::ccccr(&t25, &a, &o).unwrap();
+    let rb = api::ccccr(&t25, &b, &o).unwrap();
+    assert!(rb.brkoxs.is_none() && rb.dlayxs.is_none());
+    check_reference(
+        "pu241-ccccr",
+        &[
+            ("tape21", &t21),
+            ("tape22", &t22),
+            ("tape23", &t23),
+            ("tape24", &t24),
+            ("tape25", &t25),
+            ("tape26", ra.isotxs.as_ref().unwrap()),
+            ("tape27", ra.brkoxs.as_ref().unwrap()),
+            ("tape28", ra.dlayxs.as_ref().unwrap()),
+            ("tape29", rb.isotxs.as_ref().unwrap()),
+        ],
+    );
+
+    // the first temperatures and sigma zeros of the tape
+    let c = CcccrOpts {
+        isotxs: None,
+        brkoxs: Some(CcccrBrkoxs { temperatures: CcccrValues::First(1), sigma_zeros: CcccrValues::First(3) }),
+        dlayxs: false,
+        ..a.clone()
+    };
+    let r = api::ccccr(&t25, &c, &o).unwrap();
+    let id = "'pu241' 'pu241' 'endfb6' '9443' 9443 11.5/";
+    let deck = format!("ccccr\n-20 0 22 0/\n1 1 'rustjoy'/\n'pu-241 from endf/b-vi'/\n30 0 1 1 1/\n{id}\n-1 -3/\nstop\n");
+    check_tapes("ccccr_brkoxs", &r.listing, &[("tape22", &r.brkoxs.unwrap())], &deck, &[("tape20", &t25)]);
+
+    // NJOY2016 crashes for a spectrum matrix from a constant spectrum; this
+    // is an error, not a panic
+    let mut groups = vec![1; 15];
+    groups.resize(30, 2);
+    let d = CcccrOpts { isotxs: Some(CcccrIsotxs { chi: CcccrChi::Matrix(groups), ..isotxs.clone() }), ..b.clone() };
+    assert!(api::ccccr(&t25, &d, &o).is_err());
+
+    // the checks
+    let err = |x: CcccrOpts| x.check().unwrap_err();
+    assert_eq!(a.check(), Ok(()));
+    assert_eq!(err(CcccrOpts { isotopes: vec![], ..a.clone() }), "1 to 200 isotopes");
+    assert_eq!(err(CcccrOpts { ngroup: 0, ..a.clone() }), "the number of groups must be 1 or more");
+    assert_eq!(err(CcccrOpts { isotxs: None, ..b.clone() }), "no output file");
+    let with = |x: CcccrIsotxs| CcccrOpts { isotxs: Some(x), ..a.clone() };
+    assert!(err(with(CcccrIsotxs { data: vec![], ..isotxs.clone() })).contains("each isotope"));
+    assert!(err(with(CcccrIsotxs { nsblok: 0, ..isotxs.clone() })).contains("blocks"));
+    assert!(err(with(CcccrIsotxs { chi: CcccrChi::InputFlux(vec![1.0]), ..isotxs.clone() })).contains("each group"));
+    assert!(err(with(CcccrIsotxs { chi: CcccrChi::Matrix(vec![1; 30]), ..isotxs.clone() })).contains("spectra"));
+    let none = CcccrBrkoxs { temperatures: CcccrValues::First(0), sigma_zeros: CcccrValues::First(1) };
+    assert!(err(CcccrOpts { brkoxs: Some(none), ..a.clone() }).contains("1 to 20"));
 }
 
 /// `examples/pu241-wimsr` as function calls gives the NJOY2016 tapes, and

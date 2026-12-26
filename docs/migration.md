@@ -135,6 +135,6 @@ from rustjoy import njoy as rustjoy
 The operations give the same tapes as the functions (the tests check this).
 `data.tape` gives the NJOY tape for the functions of {mod}`rustjoy.njoy`.
 
-ERRORR, COVR, PLOTR, VIEWR, ACER, MATXSR and WIMSR do not have operations yet. Use
+ERRORR, COVR, PLOTR, VIEWR, ACER, MATXSR, WIMSR and CCCCR do not have operations yet. Use
 their functions in {mod}`rustjoy.njoy` (`errorr`, `covr`, `plotr`, `viewr`,
-`matxsr`, `wimsr` and the `acer_*` functions) on `data.tape`.
+`matxsr`, `wimsr`, `ccccr` and the `acer_*` functions) on `data.tape`.

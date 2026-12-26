@@ -19,18 +19,15 @@
 
 #![allow(clippy::too_many_lines)]
 
+use crate::container::{a8, text, Mem, A8, MULT, SLACK};
 use crate::endf::{rd_e, rd_i, Ctx};
 use crate::farr::{F, RV};
 use crate::ffmt;
-use crate::fio::{fatal_runtime, getc, geti, Kind, RecW};
+use crate::fio::{fatal_runtime, getc, geti, Kind};
 use crate::fmath::nint;
 
-/// Extra words past the Fortran array sizes.
-const SLACK: usize = 20000;
 /// `isiza`: the size of the container array.
 const ISIZA: i32 = 200_000;
-/// `mult`: words of the container array for one 8-byte entry.
-const MULT: i32 = 2;
 /// `maxb` of `vector`, `band` and `shufl`.
 const MAXB: i32 = 30000;
 /// `nbmax` of `mtxdat`.
@@ -48,85 +45,6 @@ const NSCRT4: i32 = 13;
 const NSCRT5: i32 = 14;
 const NSCRT6: i32 = 15;
 const NSCRT7: i32 = 16;
-
-/// `character(8)`.
-type A8 = [u8; 8];
-
-/// The first 8 characters of `s`, blank padded.
-fn a8(s: &str) -> A8 {
-    let mut h = [b' '; 8];
-    for (d, b) in h.iter_mut().zip(s.bytes()) {
-        *d = b;
-    }
-    h
-}
-
-fn text(s: &[u8]) -> String {
-    String::from_utf8_lossy(s).to_string()
-}
-
-/// `a(200000)`, `ia(200000)`, `ha(100000)` and `ta(100000)`, equivalenced.
-/// The indices are the Fortran ones (from 1).
-struct Mem(Vec<u32>);
-
-impl Mem {
-    fn a(&self, i: i32) -> f32 {
-        f32::from_bits(self.0[(i - 1) as usize])
-    }
-    /// `a(i)=v`: rounds to 4 bytes.
-    fn a_set(&mut self, i: i32, v: f64) {
-        self.0[(i - 1) as usize] = (v as f32).to_bits();
-    }
-    fn ia(&self, i: i32) -> i32 {
-        self.0[(i - 1) as usize] as i32
-    }
-    fn ia_set(&mut self, i: i32, v: i32) {
-        self.0[(i - 1) as usize] = v as u32;
-    }
-    fn ta(&self, i: i32) -> A8 {
-        let k = 2 * (i - 1) as usize;
-        let mut h = [0; 8];
-        h[..4].copy_from_slice(&self.0[k].to_le_bytes());
-        h[4..].copy_from_slice(&self.0[k + 1].to_le_bytes());
-        h
-    }
-    fn ta_set(&mut self, i: i32, v: &A8) {
-        let k = 2 * (i - 1) as usize;
-        self.0[k] = u32::from_le_bytes([v[0], v[1], v[2], v[3]]);
-        self.0[k + 1] = u32::from_le_bytes([v[4], v[5], v[6], v[7]]);
-    }
-    /// Set the words `from` to the end of the Fortran array to zero.
-    fn clear(&mut self, from: i32) {
-        if from <= ISIZA {
-            self.0[(from - 1) as usize..ISIZA as usize].fill(0);
-        }
-    }
-    /// Write the `n` words from `from` as one unformatted record. (Every
-    /// record of the module is a contiguous part of the array.)
-    fn write(&self, c: &mut Ctx, unit: i32, from: i32, n: i32) {
-        let n = n.max(0) as usize;
-        let k = (from - 1) as usize;
-        let mut r = RecW::with_len(4 * n);
-        for w in &self.0[k..k + n] {
-            r.b.extend_from_slice(&w.to_le_bytes());
-        }
-        c.io.write_rec(unit, r);
-    }
-    /// Read the next record of `unit` into the `n` words from `from`.
-    fn read(&mut self, c: &mut Ctx, unit: i32, from: i32, n: i32) {
-        let n = n.max(0) as usize;
-        let k = (from - 1) as usize;
-        let to = &mut self.0[k..k + n];
-        c.io.read_rec_with(unit, |r| {
-            if r.b.len() < 4 * n {
-                fatal_runtime("Fortran runtime error: I/O past end of record on unformatted file");
-            }
-            for (w, s) in to.iter_mut().zip(r.b.chunks_exact(4)) {
-                *w = u32::from_le_bytes([s[0], s[1], s[2], s[3]]);
-            }
-        });
-    }
-}
 
 /// Write `n` items with a format like `('' 7d '',8x,5e12.5/(6e12.5))`:
 /// `lead` and `n0` items on the first line, then `n1` items per line. The
@@ -246,7 +164,7 @@ impl Default for Matxsr {
         let nul = [0u8; 8];
         let nb = MAXB as usize + SLACK;
         Matxsr {
-            mem: Mem(vec![0; ISIZA as usize + SLACK]),
+            mem: Mem::new(ISIZA),
             ngen: [0; 9],
             nmatx: 0,
             next: 0,
@@ -1246,12 +1164,11 @@ impl Matxsr {
             for k in 1..=ning {
                 let lout = ivdat + n1j * ning - k;
                 let lin = ivdat + n1i * ning - k;
-                m.0[(lout - 1) as usize] = (m.a(lout) + m.a(lin)).to_bits();
+                m.a4_set(lout, m.a(lout) + m.a(lin));
             }
             if n1i != *n1d {
-                let k = (ivdat + (n1i - 1) * ning - 1) as usize;
-                let (n, move_) = (ning as usize, ((*n1d - n1i) * ning) as usize);
-                m.0.copy_within(k + n..k + n + move_, k);
+                let to = ivdat + (n1i - 1) * ning;
+                m.move_words(to, to + ning, (*n1d - n1i) * ning);
                 hvps.copy_within(n1i as usize + 1..=*n1d as usize, n1i as usize);
             }
             *n1d -= 1;
@@ -1269,8 +1186,7 @@ impl Matxsr {
             let nlg = (1..=ning).rev().find(used).unwrap_or(1);
 
             //--crunch data using nfg and nlg
-            let k = (ndex - 1 + nfg - 1) as usize;
-            m.0.copy_within(k..k + (nlg - nfg + 1) as usize, (mdex - 1) as usize);
+            m.move_words(mdex, ndex + nfg - 1, nlg - nfg + 1);
             mdex += nlg - nfg + 1;
             ndex += ning;
 
@@ -1407,10 +1323,8 @@ impl Matxsr {
 
             //--write constant sub-block if present
             if self.jconst != 0 {
-                let ioff = ning - self.jconst;
-                let k = (icdat - 1 + noutg) as usize;
-                let from = k + ioff as usize;
-                m.0.copy_within(from..from + self.jconst as usize, k);
+                let to = icdat + noutg;
+                m.move_words(to, to + ning - self.jconst, self.jconst);
                 m.write(c, NSCRT3, icdat, noutg + self.jconst);
                 irite += 1;
             }

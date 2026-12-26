@@ -399,6 +399,42 @@ def wimsr(
     [(WIMS identifier, number), ...]) with the capture product, the decay
     product and the fission products. Returns the WIMS library file (text)."""
 
+def ccccr(
+    gendf: Tape,
+    *,
+    ngroup: int,
+    isotopes: Sequence[Tuple[str, str, str, str, int, float]],
+    isotxs: Optional[Sequence[Tuple[int, float, float, float, float, float, float]]] = None,
+    brkoxs: Optional[Tuple[Union[int, Sequence[float]], Union[int, Sequence[float]]]] = None,
+    dlayxs: bool = False,
+    maxord: int = 0,
+    ifopt: int = 1,
+    chi: Union[
+        None,
+        Literal["flux", "none"],
+        Tuple[Literal["input"], Sequence[float]],
+        Tuple[Literal["matrix"], Sequence[int]],
+    ] = None,
+    nsblok: int = 1,
+    maxup: int = 0,
+    maxdn: Optional[int] = None,
+    version: int = 0,
+    user: str = "",
+    title: str = "",
+    print: bool = False,
+    threads: Optional[int] = None,
+) -> Tuple[Optional[Tape], Optional[Tape], Optional[Tape]]:
+    """isotopes: (name, absolute name, source, identification, MAT, potential
+    scattering cross section); the names have 6 characters. isotxs: for each
+    isotope (class, atomic weight, energy per fission, energy per capture,
+    temperature, potential scattering cross section, density). brkoxs:
+    (temperatures, sigma zeros), each a list, or n for the first n on the
+    tape. chi, nsblok, maxup and maxdn are for ISOTXS. chi: "flux" (or None)
+    for a vector with the flux of the tape, "none", ("input", flux of each
+    group) for a vector, or ("matrix", spectrum number of each group). maxdn:
+    None is all the groups. Returns the binary files (ISOTXS, BRKOXS, DLAYXS);
+    a file that was not asked for is None."""
+
 class _PowrMat(TypedDict):
     mat: int
 

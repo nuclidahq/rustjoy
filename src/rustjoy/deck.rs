@@ -32,7 +32,7 @@ use crate::fio::{Exit, Io, Kind};
 use crate::samm::Samm;
 use crate::tape::{Tape, TapeStore};
 use crate::{
-    broadr, covr, dtfr, errorr, ffmt, gaminr, gaspr, groupr, heatr, leapr, matxsr, mixr, moder, powr, purr, reconr, resxsr, thermr,
+    broadr, ccccr, covr, dtfr, errorr, gaminr, gaspr, groupr, heatr, leapr, matxsr, mixr, moder, powr, purr, reconr, resxsr, thermr,
     plotr, unresr, util, viewr, wimsr, acer,
 };
 
@@ -195,6 +195,7 @@ pub struct DeckState {
     unresr: Lazy<unresr::Unresr>,
     purr: Lazy<purr::Purr>,
     leapr: Lazy<leapr::Leapr>,
+    ccccr: Lazy<ccccr::Ccccr>,
     matxsr: Lazy<matxsr::Matxsr>,
     wimsr: Lazy<wimsr::Wimsr>,
     mixr: Lazy<mixr::Mixr>,
@@ -229,6 +230,7 @@ impl DeckState {
             unresr: Lazy::new(unresr::Unresr::new),
             purr: Lazy::new(purr::Purr::new),
             leapr: Lazy::new(leapr::Leapr::new),
+            ccccr: Lazy::new(ccccr::Ccccr::new),
             matxsr: Lazy::new(matxsr::Matxsr::new),
             wimsr: Lazy::new(wimsr::Wimsr::new),
             mixr: Lazy::new(mixr::Mixr::new),
@@ -287,6 +289,7 @@ impl DeckState {
             "gaspr" => gaspr::gaspr(c),
             "purr" => self.purr.get().purr(c),
             "leapr" => self.leapr.get().leapr(c),
+            "ccccr" => self.ccccr.get().ccccr(c),
             "matxsr" => self.matxsr.get().matxsr(c),
             "wimsr" => self.wimsr.get().wimsr(c),
             "mixr" => self.mixr.get().mixr(c),
@@ -306,7 +309,7 @@ impl DeckState {
             "viewr" => self.viewr.get().viewr(c),
             "--" => {}
             _ => {
-                let strng = format!("illegal module name---{}", ffmt::a(name, 6));
+                let strng = format!("illegal module name---{name:<6.6}");
                 c.error("njoy", &strng, " ");
             }
         }

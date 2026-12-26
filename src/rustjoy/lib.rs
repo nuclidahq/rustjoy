@@ -1,6 +1,7 @@
 //! Rust port of the MODER, RECONR, BROADR, HEATR, THERMR, UNRESR, GASPR,
-//! PURR, LEAPR, MIXR, RESXSR, MATXSR, WIMSR, DTFR, GAMINR, GROUPR, POWR,
-//! ERRORR, COVR, PLOTR, VIEWR and ACER modules of NJOY2016, and of PREPRO.
+//! PURR, LEAPR, MIXR, RESXSR, MATXSR, WIMSR, CCCCR, DTFR, GAMINR, GROUPR,
+//! POWR, ERRORR, COVR, PLOTR, VIEWR and ACER modules of NJOY2016, and of
+//! PREPRO.
 
 /// The version of rustjoy.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -30,6 +31,8 @@ pub mod prelude;
 pub mod groupr_tables;
 pub mod heatr;
 pub mod leapr;
+pub mod ccccr;
+mod container;
 pub mod matxsr;
 pub mod mixr;
 pub mod fio;
