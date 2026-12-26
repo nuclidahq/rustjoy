@@ -25,7 +25,7 @@ use crate::container::{a8, Mem, A8, MULT, SLACK};
 use crate::endf::Ctx;
 use crate::farr::RV;
 use crate::ffmt;
-use crate::fio::{fatal_runtime, getc, geti, getr, Kind};
+use crate::fio::{fatal_runtime, getb, geti, getr, Kind};
 
 /// `isiza4`: the size of the container array.
 const ISIZA4: i32 = 100_000;
@@ -269,18 +269,18 @@ impl Ccccr {
         c.openz(self.nscrt1, 1);
 
         //--user input for file identification
-        let v = c.io.input.read(&[Kind::Int, Kind::Int, Kind::Char(12)]);
+        let v = c.io.input.read(&[Kind::Int, Kind::Int, Kind::Bytes(12)]);
         let lprint = geti(&v[0], 0);
         self.ivers = geti(&v[1], 0);
-        let word = getc(&v[2], 12, &" ".repeat(12));
-        for (h, w) in self.huse.iter_mut().zip(word.as_bytes().chunks_exact(6)) {
+        let word = getb::<12>(&v[2]);
+        for (h, w) in self.huse.iter_mut().zip(word.chunks_exact(6)) {
             *h = a8b(w);
         }
 
         //--read other user input
-        let v = c.io.input.read(&[Kind::Char(72)]);
-        let words = getc(&v[0], 72, &" ".repeat(72));
-        for (h, w) in self.hsetid.iter_mut().zip(words.as_bytes().chunks_exact(6)) {
+        let v = c.io.input.read(&[Kind::Bytes(72)]);
+        let words = getb::<72>(&v[0]);
+        for (h, w) in self.hsetid.iter_mut().zip(words.chunks_exact(6)) {
             *h = a8b(w);
         }
         let v = c.io.input.read(&[Kind::Int; 5]);
@@ -290,11 +290,11 @@ impl Ccccr {
         self.maxord = geti(&v[3], self.maxord);
         self.ifopt = geti(&v[4], self.ifopt);
         for i in 1..=self.niso.max(0) as usize {
-            let h = Kind::Char(6);
+            let h = Kind::Bytes(6);
             let v = c.io.input.read(&[h, h, h, h, Kind::Int, Kind::Real]);
             for (v, to) in v.iter().zip([&mut self.hisonm, &mut self.habsid, &mut self.hident, &mut self.hmat]) {
                 if v.is_some() {
-                    to[i] = a8(&getc(v, 6, ""));
+                    to[i] = a8b(&getb::<6>(v));
                 }
             }
             self.imat[i] = geti(&v[4], self.imat[i]);

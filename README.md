@@ -239,7 +239,7 @@ options, data formats and error exits that the test suite does not use.
 | RESXSR | –   | 18  | ✅ 18 / 18   | 99.5% |
 | MATXSR | 3   | 341 | ✅ 344 / 344 | 92.8% |
 | WIMSR  | 2   | 509 | ✅ 511 / 511 | 99.3% |
-| CCCCR  | 2   | 768 | ✅ 770 / 770 | 97.3% |
+| CCCCR  | 2   | 772 | ✅ 774 / 774 | 97.3% |
 | DTFR   | 1   | 32  | ✅ 33 / 33   | 98.9% |
 | GAMINR | 3   | 33  | ✅ 36 / 36   | 99.0% |
 | GROUPR | 48  | 436 | ✅ 484 / 484 | 96.0% |
@@ -249,7 +249,7 @@ options, data formats and error exits that the test suite does not use.
 | PLOTR  | 2   | 44  | ✅ 46 / 46   | 92.4% |
 | VIEWR  | 113 | 83  | ✅ 196 / 196 | 99.4% |
 | ACER   | 182 | 384 | ✅ 566 / 566 | 87.4% |
-| **Total** | **1,066** | **4,145** | **✅ 5,211 / 5,211** | |
+| **Total** | **1,066** | **4,149** | **✅ 5,215 / 5,215** | |
 
 "–": no NJOY2016 test calls this module. Not in the totals: 6 RECONR cases
 with made-up Adler-Adler and hybrid data, where NJOY2016 reads an unset
@@ -498,7 +498,7 @@ runs thousands of cases made from the NJOY2016 test suite.
    give wrong data, 50 are at or past the limits of its arrays, and 279 have
    a damaged tape.
    **CCCCR corpus**: the CCCCR call of test 02, with a binary and a text tape
-   (2 cases), and `tools/make_variants_ccccr.py` adds 768 variants (GENDF tapes
+   (2 cases), and `tools/make_variants_ccccr.py` adds 772 variants (GENDF tapes
    from GROUPR by the Fortran, or written by the script, then CCCCR; one is
    the CCCCR call of test 76). 132 of them are for input with which NJOY2016
    can give wrong data or stop, and 300 have a damaged tape.

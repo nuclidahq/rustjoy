@@ -154,7 +154,7 @@ itself change there.
 | Two materials on one tape, in each order, two times, or not there | 19 | **19** |
 | 69, 172 and 187 groups | 21 | **21** |
 | Real materials from Be-9 to Pu-245 | 28 | **28** |
-| GENDF tapes that `tools/make_variants_ccccr.py` writes, binary and text: each reaction, fission from partial reactions, delayed neutrons (also file 5 without them, before a material that has them), bands, up to 10 sigma zeros, 2 and 3 temperatures, 3 materials, text that is not ASCII | 173 | **173** |
+| GENDF tapes that `tools/make_variants_ccccr.py` writes, binary and text: each reaction, fission from partial reactions, delayed neutrons (also file 5 without them, before a material that has them), bands, up to 10 sigma zeros, 2 and 3 temperatures, 3 materials, text that is not ASCII (UTF-8, also cut in a character, and Latin-1) | 177 | **177** |
 | Input with which NJOY2016 can give wrong data or stop (see [Known limits](../README.md#known-limits)); 66 of them are two runs in one deck, where the second uses data of the first | 132 | **132** |
 | Error exits (missing tape, material or card, wrong groups, storage limits) | 32 | **32** |
 | GENDF tapes with one damaged line; always the same ones | 300 | **300** |

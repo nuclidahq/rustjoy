@@ -83,7 +83,7 @@ def main():
                 fo.write(t)
         with open(os.path.join(d, "pre.input"), "w") as fo:
             fo.write(pre_in + "stop\n")
-        with open(os.path.join(d, "run.input"), "w") as fo:
+        with open(os.path.join(d, "run.input"), "w", encoding="utf-8", errors="surrogateescape") as fo:
             fo.write(run_in + "stop\n")
         n += 1
 
@@ -336,6 +336,10 @@ def main():
     both("s_dly456", syn([CAP, FIS, nud], tail=lambda g, t: (chi5(g, t), mt456(g, t))), units="0 0 33")
     # text that is not ASCII, also cut between the two bytes of a character
     both("s_utf8", dly, isos=[iso(9228, "\u00fcran")], uid="1 1 'abcde\u00e9 \u00e9'", title="spectre d\u00e9 r\u00e9f\u00e9rence \u00e9\u00e9\u00e9\u00e9\u00e9", units="31 32 33")
+    # the same where the end of the item cuts a character
+    both("s_utf8c", dly, isos=[iso(9228, "abcde\u00e9")], uid="1 1 'abcdefghijk\u00e9'", title="x" * 71 + "\u00e9", units="31 32 33")
+    # Latin-1 text (\udcXX is the byte XX)
+    both("s_latin1", dly, isos=[iso(9228, "\udcfcran")], uid="1 1 'abcde\udce9 \udce9'", title="spectre d\udce9 r\udce9f\udce9rence", units="31 32 33")
     # shielding: temperatures, sigma zeros, matrices at the later temperatures
     T2f, L2 = (300.0, 600.0), ([CAP], [])
     ZF = "1.e10 1000. 100."
