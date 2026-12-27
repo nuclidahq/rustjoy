@@ -678,7 +678,7 @@ impl ListInput {
                                     None
                                 } else {
                                     let (rt, rq) = if rest[0] == b'\'' || rest[0] == b'"' {
-                                        (rest[1..rest.len() - 1].to_vec(), true)
+                                        (rest[1..rest.len() - 1].iter().copied().filter(|&b| b != b'\r').collect(), true)
                                     } else {
                                         (rest.to_vec(), false)
                                     };
@@ -800,7 +800,10 @@ impl ListInput {
                         *p += 1;
                         break;
                     }
-                    s.push(ch);
+                    // (gfortran drops a carriage return in quoted text)
+                    if ch != b'\r' {
+                        s.push(ch);
+                    }
                     *p += 1;
                 }
                 self.after_value(line, p, after_comma);
@@ -875,5 +878,17 @@ mod tests {
         let all = [&want[0][..], want[1], want[2], b""].join(&b'\n');
         assert_eq!(io.out, all);
         assert_eq!(io.term.unwrap(), all);
+    }
+
+    /// gfortran drops a carriage return in quoted text, also at the end of a
+    /// record in the text (a deck with CR LF).
+    #[test]
+    fn quoted_text_has_no_carriage_return() {
+        let mut inp = ListInput::new(b"'$\r'/\n'te\rxt' \"\ra\"\r\n'ab\r\ncd'/\r\n2*'x\ry'/\n".to_vec());
+        let mut next = |n| inp.read(&vec![Kind::Char(4); n]).iter().map(|v| getc(v, 4, "")).collect::<Vec<_>>();
+        assert_eq!(next(1), ["$   "]);
+        assert_eq!(next(2), ["text", "a   "]);
+        assert_eq!(next(1), ["abcd"]);
+        assert_eq!(next(2), ["xy  ", "xy  "]);
     }
 }

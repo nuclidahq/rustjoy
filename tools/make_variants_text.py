@@ -10,7 +10,8 @@ From each corpus, the script takes up to 3 cases for each of 6 kinds:
   utf8    UTF-8 letters in the quoted text of the deck
   latin1  bytes from 80 to FF there (Latin-1 letters; they are not UTF-8)
   edge    the bytes A0 and 85 at the two ends of a text, after a "$" and in the
-          last module name: Unicode has them as white space, Fortran does not
+          last module name: Unicode has them as white space, Fortran does not;
+          also a carriage return, which gfortran drops in quoted text
   cut0    a long text of two-byte letters, which starts at an even place
   cut1    the same at an odd place: one of the two is cut in a letter
   tape    letters of both kinds in the label and the descriptive text (MF1
@@ -35,7 +36,7 @@ MAX_BYTES = 1500000
 SKIP = ("syn_", "80_")
 KINDS = ("utf8", "latin1", "edge", "cut0", "cut1", "tape")
 QUOTED = re.compile(rb"'([^'\n]*)'|\"([^\"\n]*)\"")
-EDGES = (b"\xa0", b"\x85")
+EDGES = (b"\xa0", b"\x85", b"\r")
 LETTERS = [c.encode() for c in "\u00e9\u00fc\u00df\u00f8\u00c5\u00b5\u00b0\u00b2"]
 
 
