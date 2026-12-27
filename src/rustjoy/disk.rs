@@ -18,7 +18,7 @@ use crate::records::newline_at;
 use crate::tape::Mode;
 
 /// The size of the buffer.
-const WINDOW: usize = 32 << 10;
+const WINDOW: usize = 64 << 10;
 /// The place of each record whose number is a multiple of this is kept.
 const STEP: usize = 64;
 
@@ -237,19 +237,21 @@ impl FileTape {
             return Ok(());
         }
         self.write_out()?;
+        // keep the bytes that are there already
+        let mut from = 0;
         if at >= self.at && at < have {
-            self.buf.drain(..(at - self.at) as usize);
-        } else {
-            self.buf.clear();
+            self.buf.copy_within((at - self.at) as usize.., 0);
+            from = (have - at) as usize;
         }
         self.at = at;
-        let size = (n.max(WINDOW) as u64).min(self.len - at) as usize;
-        let mut from = self.buf.len();
+        // (the old bytes after them stay until the read: no need to clear)
+        let size = ((n.max(WINDOW) as u64).min(self.len - at) as usize).max(from);
+        self.buf.truncate(size);
         if n <= WINDOW {
             self.buf.shrink_to(WINDOW);
         }
-        self.buf.reserve_exact(size.saturating_sub(from));
-        self.buf.resize(size.max(from), 0);
+        self.buf.reserve_exact(size - self.buf.len());
+        self.buf.resize(size, 0);
         while from < size {
             match read_at(self.file.as_mut().unwrap(), &mut self.buf[from..size], at + from as u64) {
                 Ok(0) => {

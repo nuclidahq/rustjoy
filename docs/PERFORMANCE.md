@@ -102,9 +102,8 @@ What changed (no floating-point operation of a result or its order changes):
 * **Zeros are skipped.** In GROUPR, most groups of a feed function are zero.
   Their number is found by a search, and they are not added.
 * **Searches.** A search in sorted bounds replaces a loop over all the groups.
-* **Tapes.** A tape is read in parts, when a run needs them, and binary tapes
-  are mapped into memory. A module that needs only the first lines of a tape
-  does not read the rest.
+* **Tapes.** A tape is read in parts, when a run needs them. A module that needs
+  only the first lines of a tape does not read the rest.
 * **Start.** The Linux programs are linked at a fixed address (`build.rs`). The
   loader does not correct 14,000 addresses at each start (0.15 ms).
 
@@ -385,24 +384,39 @@ to operations that must stay as they are:
   rest is one division for each point. A faster `exp` would change bits.
 
 
-## Peak memory of a large deck
+## Peak memory against NJOY2016
 
-Ta-181 of ENDF/B-VIII.1 on one thread: RECONR, BROADR (six temperatures), HEATR,
-GASPR, PURR (20 bins, 4 ladders) and six ACER runs. The deck writes 1.24 GB of
-tapes. One run each; the peak RSS is from `/usr/bin/time`.
+Three evaluations of ENDF/B-VIII.1 on one thread: RECONR, BROADR (six
+temperatures), HEATR, GASPR, PURR (20 bins, 4 ladders) and six ACER runs. One
+run each; the peak RSS is from `/usr/bin/time`.
 
-| | Tapes in memory to the end | Now |
-| --- | ---: | ---: |
-| `rustjoy` command | 1444 MB, 110 s | 634 MB, 108 s |
-| `deck::run_deck`, and `run_deck_keep` for the ACER tapes | 1479 MB, 104 s | 671 MB, 106 s |
+| | NJOY2016 | rustjoy before | after #51 | now |
+| --- | ---: | ---: | ---: | ---: |
+| O-16 | 387 MB | | 226 MB | 14 MB |
+| Ta-181 | 390 MB | 1427 MB | 615 MB | 23 MB |
+| U-235 | 392 MB | 3785 MB | 1736 MB | 91 MB |
 
-The tapes are byte for byte the same.
+The tapes are byte for byte the same. The 87 test decks of NJOY2016 (one
+thread) also need less memory than NJOY2016, each by 0.3 MB or more.
 
-* The command writes the tapes to their files after a module when they have more
-  than 64 MB, and a later module reads the file, as in NJOY2016. A smaller deck
-  runs as before.
-* `deck::run_deck_keep` writes no files. It frees a tape when its unit number is
-  on no later card and the caller did not ask for it.
+* The `rustjoy` command reads and writes a tape in its file, with a buffer of
+  64 kB for each unit and the place of each 64th record. The listing also goes to
+  its file a part at a time.
+* An array with room that a run does not use takes no memory for that room.
+* Between two modules, the command gives back the memory that is free, and the
+  pages of the program. These pages stay in the file cache of the system: the
+  RSS is lower, but the memory of the computer that is in use is not. The work
+  arrays and the tapes are a real gain.
+* Linux loads 64 kB of a program for each small function that a run uses. The
+  command divides its code into areas of 16 kB, which limits this. It takes
+  0.4 ms at the start.
+
+With more than one thread (the default), each thread needs 0.4 to 2.5 MB more.
+Set `NJOY_THREADS=1` for the lowest memory.
+
+The functions of the library (`deck::run_deck`, `rustjoy::api` and the Python
+package) keep the tapes in memory. `deck::run_deck_keep` frees a tape when its
+unit number is on no later card and the caller did not ask for it.
 
 ## Recipes against the NIS pipeline of 0.6.0
 

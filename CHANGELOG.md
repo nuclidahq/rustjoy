@@ -40,10 +40,12 @@ The output of all the modules is the same as before, but for the two cases under
 
 ### Changed
 
-* The `rustjoy` command uses less memory on large decks: when the tapes that
-  the deck wrote have more than 64 MB, it writes them to their files after each
-  module, as NJOY2016 does, and does not hold them until the end. See
-  `docs/PERFORMANCE.md`.
+* The `rustjoy` command uses less memory: it reads and writes the tapes in
+  their files with a small buffer, as NJOY2016 does, and does not hold them in
+  memory. On one thread (`NJOY_THREADS=1`), its peak memory is lower than that
+  of NJOY2016 in all its 87 test decks. See `docs/PERFORMANCE.md`.
+* BROADR with more than one thread uses less memory: the threads read the same
+  points, not a copy.
 * Faster: SIGMA1, RECENT, RECONR and BROADR, and the PREPRO operations that
   get binary NJOY data (for example `Select`). See `docs/PERFORMANCE.md`.
 * Faster, for the cases where an optimised NJOY2016 was faster than rustjoy:
