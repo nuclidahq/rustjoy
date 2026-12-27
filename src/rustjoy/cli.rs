@@ -2,7 +2,7 @@
 //! the `rustjoy` command of the Python package both call [`run`], so they do
 //! the same.
 
-use crate::trim::trim;
+use crate::trim::{small_parts, trim};
 use crate::deck::{DeckState, Options};
 use crate::{ffmt, fio, tape, util};
 
@@ -29,6 +29,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
         println!("rustjoy {} (NJOY2016 {}, {})", crate::VERSION, crate::NJOY_VERSION, crate::NJOY_COMMIT);
         return 0;
     }
+    small_parts();
     trim();
     // The deck is read one record at a time, when a card needs it, as
     // NJOY2016 reads it: a program that writes the deck to a pipe and keeps
@@ -74,10 +75,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
 
     // An error stops the deck with its exit status. A panic is a bug: the
     // files of the units that were closed are complete.
-    let r = match catch_unwind(AssertUnwindSafe(|| {
-        trim();
-        deck.run_deck_with(|_| trim())
-    })) {
+    let r = match catch_unwind(AssertUnwindSafe(|| deck.run_deck_with(|_| trim()))) {
         Ok(r) => r.map_err(|(_, e)| e),
         Err(p) => {
             deck.ctx.io.tapes.write_changes_to(Path::new("."));

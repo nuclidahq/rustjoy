@@ -518,14 +518,10 @@ impl Leapr {
         }
         // exp(-m*delta) for the convolution (the same values the Fortran
         // computes again inside the loop)
-        let ntab = ntot.max(np1) + 1;
-        let mut etab = vec![0.0f64; ntab];
-        for m in 0..ntab {
-            etab[m] = exp(-(m as f64 * deltab));
-        }
+        let etab: Vec<f64> = (0..=np1).map(|m| exp(-(m as f64 * deltab))).collect();
         for n in 2..=maxn {
             let npn = np + npl - 1;
-            let ckk = convol(&p, &tlast, &mut tnow, np, npl, npn, deltab, &etab);
+            let ckk = convol(&p, &tlast, &mut tnow, np, npl, npn, deltab, &etab, iprint == 2);
             if iprint == 2 {
                 c.io.so(&format!("     {}{}", i(n, 5), f(ckk, 12, 5)));
             }
@@ -2436,8 +2432,11 @@ fn terpt(tn: &RV, ntn: i32, delta: f64, be: f64) -> f64 {
 }
 
 /// Next term of the phonon expansion: convolve t1 with tlast into tnext.
-/// `etab[m]` is exp(-m*delta). Returns the integral check ckk.
-fn convol(t1: &RV, tlast: &RV, tnext: &mut RV, n1: i32, nl: i32, nn: i32, delta: f64, etab: &[f64]) -> f64 {
+/// `etab[m]` is exp(-m*delta), for m up to n1. Returns the integral check
+/// ckk if `check`, else 0: it is only for the listing.
+fn convol(
+    t1: &RV, tlast: &RV, tnext: &mut RV, n1: i32, nl: i32, nn: i32, delta: f64, etab: &[f64], check: bool,
+) -> f64 {
     let tiny = 1.0e-30f64;
     let mut ckk = 0.0f64;
     for k in 1..=nn {
@@ -2469,6 +2468,9 @@ fn convol(t1: &RV, tlast: &RV, tnext: &mut RV, n1: i32, nl: i32, nn: i32, delta:
             tk = 0.0;
         }
         tnext[k] = tk;
+        if !check {
+            continue;
+        }
         let mut cc = tk;
         let be = (k - 1) as f64 * delta;
         // etab[m] is exp(-(m*delta)): the same operations

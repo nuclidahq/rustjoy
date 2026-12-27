@@ -198,7 +198,7 @@ impl Viewr {
             itic: 0,
             lgx: 0.0,
             lgy: 0.0,
-            aa: vec![0.0; MAXAA + 1],
+            aa: crate::farr::zeros(MAXAA + 1),
         }
     }
 

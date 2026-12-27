@@ -12,6 +12,16 @@ pub(crate) fn trim() {
     linux::trim();
 }
 
+/// Let the system load less of the program at a time. For the start.
+///
+/// Linux gives a process the 64 kB around each address of a file that it
+/// uses, but not past the end of an area of memory. A run uses a few small
+/// functions of many modules, so this makes areas of 16 kB.
+pub(crate) fn small_parts() {
+    #[cfg(all(target_os = "linux", target_env = "gnu", target_pointer_width = "64"))]
+    linux::small_parts();
+}
+
 #[cfg(all(target_os = "linux", target_env = "gnu", target_pointer_width = "64"))]
 mod linux {
     use std::ffi::{c_char, c_int, c_void};
@@ -50,27 +60,59 @@ mod linux {
     const MADV_DONTNEED: c_int = 4;
     const SC_PAGESIZE: c_int = 30;
 
-    extern "C" fn drop_pages(object: *const Object, _: usize, page: *mut c_void) -> c_int {
-        let page = page as u64;
+    /// Calls `f` with the start and the end of each part of `object` that is
+    /// not writable, in whole pages: a page at an end can also be of the next
+    /// part.
+    fn each_part(object: *const Object, page: u64, mut f: impl FnMut(u64, u64)) {
         // SAFETY: the C library gives a valid object with `n` parts.
         let (base, parts) = unsafe {
             let o = &*object;
             if o.parts.is_null() {
-                return 0;
+                return;
             }
             (o.base, std::slice::from_raw_parts(o.parts, o.n as usize))
         };
         for p in parts.iter().filter(|p| p.kind == PT_LOAD && p.flags & PF_W == 0) {
-            // (whole pages: a page at an end can also be of the next part)
             let from = (base + p.vaddr).next_multiple_of(page);
             let to = (base + p.vaddr + p.size) / page * page;
             if from < to {
-                // SAFETY: a part that is not writable is the same as in its
-                // file, and its pages are read from there again.
-                unsafe { madvise(from as *mut c_void, (to - from) as usize, MADV_DONTNEED) };
+                f(from, to);
             }
         }
+    }
+
+    extern "C" fn drop_pages(object: *const Object, _: usize, page: *mut c_void) -> c_int {
+        each_part(object, page as u64, |from, to| {
+            // SAFETY: a part that is not writable is the same as in its file,
+            // and its pages are read from there again.
+            unsafe { madvise(from as *mut c_void, (to - from) as usize, MADV_DONTNEED) };
+        });
         0
+    }
+
+    /// The kernel joins areas that are the same, so each second one is
+    /// marked: not for a core dump (which has no program code by default).
+    extern "C" fn mark_parts(object: *const Object, _: usize, _: *mut c_void) -> c_int {
+        const AREA: u64 = 16 << 10;
+        const MADV_DONTDUMP: c_int = 16;
+        each_part(object, AREA, |from, to| {
+            for a in (from..to).step_by(2 * AREA as usize) {
+                // SAFETY: a mark on whole pages of the program.
+                unsafe { madvise(a as *mut c_void, AREA as usize, MADV_DONTDUMP) };
+            }
+        });
+        // (only the first object, which is the program)
+        1
+    }
+
+    pub(super) fn small_parts() {
+        // SAFETY: a call of the C library with a function of the right type.
+        unsafe {
+            // (with larger pages the system loads one page at a time)
+            if sysconf(SC_PAGESIZE) == 4096 {
+                dl_iterate_phdr(mark_parts, std::ptr::null_mut());
+            }
+        }
     }
 
     pub(super) fn trim() {

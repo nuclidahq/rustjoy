@@ -8,13 +8,28 @@
 
 use std::ops::{Index, IndexMut};
 
-/// Arrays from this number of values on (0.5 MB) are cleared by the system.
-const LARGE: usize = 1 << 16;
+/// Arrays from this number of bytes on are cleared by the system. (Most
+/// arrays with a margin after them, `SLACK`, are larger.)
+const LARGE: usize = 1 << 17;
 
-/// `vec![0.0; n]` for a large n, without a write to each value: memory that
+/// A type whose value 0 has only zero bits, and which needs no drop.
+///
+/// # Safety
+/// Memory of zero bytes must be valid values of the type.
+pub(crate) unsafe trait Zero: Copy + Default {}
+// SAFETY: numbers.
+unsafe impl Zero for f64 {}
+unsafe impl Zero for i32 {}
+unsafe impl Zero for u32 {}
+
+/// `vec![0; n]`. For a large n there is no write to each value: memory that
 /// was in use before goes back to the system, which gives zeros at the first
-/// use of a page.
-fn large_zeros(n: usize) -> Vec<f64> {
+/// use of a page. (The work arrays are as large as in the Fortran, and a run
+/// uses only the first part of most.)
+pub(crate) fn zeros<T: Zero>(n: usize) -> Vec<T> {
+    if n * std::mem::size_of::<T>() < LARGE {
+        return vec![T::default(); n];
+    }
     #[cfg(target_os = "linux")]
     {
         extern "C" {
@@ -22,17 +37,17 @@ fn large_zeros(n: usize) -> Vec<f64> {
         }
         const MADV_DONTNEED: i32 = 4;
         // (a multiple of each page size)
-        const PAGE: usize = 1 << 16;
-        let mut v: Vec<f64> = Vec::with_capacity(n);
+        const PAGE: usize = if cfg!(target_arch = "x86_64") { 1 << 12 } else { 1 << 16 };
+        let mut v: Vec<T> = Vec::with_capacity(n);
         let start = v.as_mut_ptr().cast::<u8>();
-        let bytes = n * 8;
+        let bytes = n * std::mem::size_of::<T>();
         let from = start.align_offset(PAGE).min(bytes);
         let to = from + (bytes - from) / PAGE * PAGE;
         // SAFETY: the whole pages from..to are in this allocation, which
         // nothing else uses, and it is private memory of the process without
         // a file, so that they are zero after the advice; if it fails they
         // are cleared here. The other bytes are cleared too, and zero bytes
-        // are the value 0.0.
+        // are values of the type.
         unsafe {
             if madvise(start.add(from).cast(), to - from, MADV_DONTNEED) != 0 {
                 std::ptr::write_bytes(start.add(from), 0, to - from);
@@ -44,7 +59,7 @@ fn large_zeros(n: usize) -> Vec<f64> {
         v
     }
     #[cfg(not(target_os = "linux"))]
-    vec![0.0; n]
+    vec![T::default(); n]
 }
 
 /// Owning 1-based real array (`real(kr),dimension(:),allocatable`).
@@ -53,9 +68,7 @@ pub struct RV(pub Vec<f64>);
 
 impl RV {
     pub fn new(n: usize) -> Self {
-        // (work arrays as large as in the Fortran, of which a run uses only
-        // the first part)
-        RV(if n < LARGE { vec![0.0; n] } else { large_zeros(n) })
+        RV(zeros(n))
     }
     pub fn len(&self) -> i32 {
         self.0.len() as i32
@@ -89,7 +102,7 @@ pub struct IV(pub Vec<i32>);
 
 impl IV {
     pub fn new(n: usize) -> Self {
-        IV(vec![0; n])
+        IV(zeros(n))
     }
 }
 impl Index<i32> for IV {
@@ -141,7 +154,7 @@ pub struct RM {
 
 impl RM {
     pub fn new(n1: usize, n2: usize) -> Self {
-        RM { n1, v: vec![0.0; n1 * n2] }
+        RM { n1, v: zeros(n1 * n2) }
     }
     /// The column `a(1:n1,j)`.
     #[inline]
@@ -174,7 +187,7 @@ pub struct R3 {
 
 impl R3 {
     pub fn new(n1: usize, n2: usize, n3: usize) -> Self {
-        R3 { n1, n2, v: vec![0.0; n1 * n2 * n3] }
+        R3 { n1, n2, v: zeros(n1 * n2 * n3) }
     }
     pub fn empty() -> Self {
         R3 { n1: 0, n2: 0, v: Vec::new() }

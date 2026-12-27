@@ -44,7 +44,7 @@ impl Mem {
     /// An array with `before` words before its first one: the Fortran does
     /// not check a pointer that is less than 1.
     pub fn with_before(isiza: i32, before: i32) -> Mem {
-        Mem { w: vec![0; (before + isiza) as usize + SLACK], isiza, before }
+        Mem { w: crate::farr::zeros((before + isiza) as usize + SLACK), isiza, before }
     }
     /// The position of the Fortran index `i` in `w`.
     fn k(&self, i: i32) -> usize {
