@@ -228,7 +228,7 @@ impl Viewr {
         self.csize = dsize;
         self.ipcol = 0;
         c.repoz(infile);
-        let mut inp = load(c, infile);
+        let mut inp = c.io.list_input_of(infile);
         let v = inp.read(&[Kind::Int, Kind::Int, Kind::Real, Kind::Int]);
         self.lori = geti(&v[0], self.lori);
         self.istyle = geti(&v[1], self.istyle);
@@ -1104,7 +1104,6 @@ impl Viewr {
     }
 }
 
-/// The text of the plot file on unit `infile` (from its current position).
 /// The log-axis limits of `set3d` (whole, .301 or .699 of a decade).
 fn log_limits(amin: &mut f64, amax: &mut f64) {
     let d0 = 0.001f64;
@@ -1233,15 +1232,6 @@ pub(crate) fn ascalv(m: i32, z1: &mut f64, z2: &mut f64) -> i32 {
     }
     *z2 = z;
     n2 - n1
-}
-
-fn load(c: &mut Ctx, infile: i32) -> ListInput {
-    let mut text = Vec::new();
-    while !c.io.line_eof(infile) {
-        text.extend_from_slice(&c.io.read_line(infile));
-        text.push(b'\n');
-    }
-    ListInput::new(text)
 }
 
 /// `read(infile,*) amin,amax,astp` and the axis label.

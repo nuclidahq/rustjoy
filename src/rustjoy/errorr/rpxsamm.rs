@@ -369,7 +369,7 @@ impl Errorr {
                     }
                     self.egtwtf(c, ee, &mut enext, &mut idis, &mut wt);
                     e = (ee + eel) / 2.0;
-                    let listing = c.io.out.len();
+                    let listing = c.io.listing_len();
                     self.samm.cssammy(c, e, &mut sigpn, &mut sigan, &mut sigxn, &mmtres, nmtres, ncoef, nresp, ier, &b);
                     if e > enode[nodes] {
                         for n1 in 1..=nmtres + 2 {
@@ -389,7 +389,7 @@ impl Errorr {
                             if (sigpn[n1] - (sigp[n1] + sigpl[n1]) / 2.0).abs() > eps * sigpn[n1] + epm {
                                 ee = e;
                                 // (a message comes each time)
-                                known = c.io.out.len() == listing;
+                                known = c.io.listing_len() == listing;
                                 continue 'l110;
                             }
                         }

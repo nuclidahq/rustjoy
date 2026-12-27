@@ -51,6 +51,8 @@ pub mod thermr;
 pub mod unresr;
 pub mod reconr;
 mod records;
+mod disk;
+mod trim;
 pub mod resxsr;
 pub mod samm;
 pub mod tape;

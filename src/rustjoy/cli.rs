@@ -2,6 +2,7 @@
 //! the `rustjoy` command of the Python package both call [`run`], so they do
 //! the same.
 
+use crate::trim::trim;
 use crate::deck::{DeckState, Options};
 use crate::{ffmt, fio, tape, util};
 
@@ -14,11 +15,6 @@ const VERS: &str = "2016.80 ";
 const VDAY: &str = "08Oct26 ";
 const LAB: &str = "lanl t2 ";
 const MX: &str = "        ";
-
-/// When the tapes that the deck wrote have more bytes than this, they go to
-/// their files after each module, not at the end, and are not held in memory.
-/// Below it, a tape that a later module reads needs no file.
-const HOLD_BYTES: usize = 64 << 20;
 
 /// Run the `rustjoy` command with the arguments `args` (without the program
 /// name): the deck from standard input, the listing to `output` and the tapes
@@ -33,13 +29,15 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
         println!("rustjoy {} (NJOY2016 {}, {})", crate::VERSION, crate::NJOY_VERSION, crate::NJOY_COMMIT);
         return 0;
     }
+    trim();
     // The deck is read one record at a time, when a card needs it, as
     // NJOY2016 reads it: a program that writes the deck to a pipe and keeps
     // the pipe open does not wait for ever.
     let input = Box::new(std::io::BufReader::new(std::io::stdin()));
-    // A tape is read from its file the first time a unit opens it.
+    // The units read and write the tapes in their files.
     let tapes = tape::TapeStore::with_files();
-    let io = fio::Io::from_reader(input, tapes);
+    let mut io = fio::Io::from_reader(input, tapes);
+    io.list_to("output");
     let threads = util::threads_from_env();
     // The process ends after the run: do not free its data, piece by piece.
     let mut deck = ManuallyDrop::new(DeckState::new(io, &Options { threads: threads.unwrap_or(1) }));
@@ -75,9 +73,11 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
     deck.ctx.io.se(&format!("\n njoy {} {}{}{} {}\n {}", VERS, VDAY, " ".repeat(38), date, time, star77));
 
     // An error stops the deck with its exit status. A panic is a bug: the
-    // files of the units that were closed are written, as they were written
-    // at the close.
-    let r = match catch_unwind(AssertUnwindSafe(|| deck.run_deck_with(|io| io.tapes.spill(HOLD_BYTES)))) {
+    // files of the units that were closed are complete.
+    let r = match catch_unwind(AssertUnwindSafe(|| {
+        trim();
+        deck.run_deck_with(|_| trim())
+    })) {
         Ok(r) => r.map_err(|(_, e)| e),
         Err(p) => {
             deck.ctx.io.tapes.write_changes_to(Path::new("."));
@@ -100,10 +100,10 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
     }
 }
 
-/// The end of the program: write the listing, and the tapes that the run
-/// wrote or deleted (with the units that are still open).
+/// The end of the program: write the rest of the listing and of the tapes
+/// whose units are still open, and delete the tapes that the run deleted.
 fn finish(io: &mut fio::Io) {
     io.flush_all();
-    let _ = std::fs::write("output", &io.out);
+    io.flush_listing();
     io.tapes.write_changes_to(Path::new("."));
 }
