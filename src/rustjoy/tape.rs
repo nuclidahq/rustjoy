@@ -10,13 +10,14 @@
 //! and the units get their records from the store and give them back when
 //! they are closed. The `rustjoy` command gives the store a *source* that
 //! reads a file from disk the first time a name is asked for, and at the end
-//! it writes the tapes that changed to disk (see `cli.rs`).
+//! it writes the tapes that changed to disk (see `cli.rs`). When the tapes
+//! are large, it writes them after each module and does not hold them.
 //!
 //! The store behaves exactly as files on disk would: a unit that opens a
 //! name gets the records that a file written at the last close would give
 //! when read back, in the mode of the unit.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -133,6 +134,14 @@ enum Entry {
     },
     /// deleted in this run (an output tape is deleted before it is opened)
     Removed,
+    /// given up in this run, to save memory: no later card of the deck names
+    /// it, and the caller did not ask for it
+    Freed,
+}
+
+/// The number at the end of a tape's name (21 for `tape21`).
+fn unit_number(name: &str) -> Option<u32> {
+    name[name.trim_end_matches(|c: char| c.is_ascii_digit()).len()..].parse().ok()
 }
 
 /// A function that gives the bytes of a file by name, or None if there is no
@@ -193,7 +202,7 @@ impl TapeStore {
     pub fn read(&self, name: &str, mode: Mode) -> Option<Records> {
         match self.entries.get(name) {
             Some(Entry::Tape { tape, same, .. }) => Some(tape.read_as(mode, *same)),
-            Some(Entry::Removed) => None,
+            Some(Entry::Removed | Entry::Freed) => None,
             None if self.from_files => Tape::from_file(name, mode).ok().map(|t| t.records),
             None => {
                 let src = self.source.as_ref()?;
@@ -222,7 +231,7 @@ impl TapeStore {
         let replaced = match self.entries.get(name) {
             Some(Entry::Removed) => true,
             Some(Entry::Tape { replaced, .. }) => *replaced,
-            None => false,
+            Some(Entry::Freed) | None => false,
         };
         self.entries.insert(name.to_string(), Entry::Tape { tape, written: true, replaced, same });
     }
@@ -230,6 +239,49 @@ impl TapeStore {
     /// Delete a tape (as a file is deleted). No effect if there is none.
     pub fn remove(&mut self, name: &str) {
         self.entries.insert(name.to_string(), Entry::Removed);
+    }
+
+    /// Free the tapes that are not in `keep` and whose unit number is not in
+    /// `named`.
+    pub(crate) fn free(&mut self, keep: &[&str], named: &BTreeSet<u32>) {
+        for (name, e) in self.entries.iter_mut() {
+            let used = keep.contains(&name.as_str()) || unit_number(name).is_some_and(|n| named.contains(&n));
+            if !used && matches!(e, Entry::Tape { .. }) {
+                *e = Entry::Freed;
+            }
+        }
+    }
+
+    /// True if [`TapeStore::free`] freed this tape.
+    pub(crate) fn is_freed(&self, name: &str) -> bool {
+        matches!(self.entries.get(name), Some(Entry::Freed))
+    }
+
+    /// If the tapes that this run wrote have more than `limit` bytes, write
+    /// them to their files in the current directory now and do not hold them
+    /// any more: a unit that opens one reads its file. Only for a store that
+    /// reads files ([`TapeStore::with_files`]).
+    ///
+    /// A tape that is not a new file (`replaced` is not set) stays for
+    /// [`TapeStore::write_changes_to`]: to write it can change a file that
+    /// other records are mapped from. So a tape also stays if its old file
+    /// cannot be deleted. A tape whose file cannot be written stays too, and
+    /// the end of the run reports the error.
+    pub(crate) fn spill(&mut self, limit: usize) {
+        debug_assert!(self.from_files);
+        let held: usize = self.changes().filter_map(|(_, t)| t).map(|t| t.records.file_size(t.mode)).sum();
+        if held <= limit {
+            return;
+        }
+        self.entries.retain(|name, e| match e {
+            Entry::Tape { tape, written: true, replaced: true, .. } => {
+                match std::fs::remove_file(name) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => true,
+                    _ => tape.to_file(name).is_err(),
+                }
+            }
+            _ => true,
+        });
     }
 
     /// The tape of this name, if the store holds it.
@@ -251,7 +303,7 @@ impl TapeStore {
     fn changes_full(&self) -> impl Iterator<Item = (&str, Option<&Tape>, bool)> {
         self.entries.iter().filter_map(|(k, e)| match e {
             Entry::Tape { tape, written: true, replaced, .. } => Some((k.as_str(), Some(tape), *replaced)),
-            Entry::Tape { written: false, .. } => None,
+            Entry::Tape { written: false, .. } | Entry::Freed => None,
             Entry::Removed => Some((k.as_str(), None, true)),
         })
     }
@@ -353,6 +405,79 @@ mod tests {
         s.remove("tape20");
         assert!(s.read("tape20", Mode::Text).is_none());
         assert_eq!(s.changes().collect::<Vec<_>>(), vec![("tape20", None)]);
+    }
+
+    #[test]
+    fn a_freed_tape_is_not_a_change() {
+        let mut s = TapeStore::new();
+        let t = Tape::from_records(Mode::Text, vec![b"x".to_vec()]);
+        for n in ["tape2", "tape21", "tape22", "tape23"] {
+            s.write(n, Mode::Text, t.records.clone());
+        }
+        s.free(&["tape23"], &BTreeSet::from([22]));
+        assert_eq!(s.changes().map(|(n, _)| n).collect::<Vec<_>>(), ["tape22", "tape23"]);
+        assert!(s.is_freed("tape2") && s.is_freed("tape21") && s.read("tape21", Mode::Text).is_none());
+        // a later module can write it again
+        s.remove("tape21");
+        s.write("tape21", Mode::Text, t.records.clone());
+        assert!(s.read("tape21", Mode::Text).is_some());
+    }
+
+    #[test]
+    fn large_tapes_go_to_their_files() {
+        let dir = std::env::temp_dir().join(format!("rustjoy-spill-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = |n: &str| dir.join(n).to_str().unwrap().to_string();
+        let old = Tape::from_records(Mode::Binary, vec![vec![5; 100_000]]);
+        let new = Tape::from_records(Mode::Binary, vec![vec![6; 90_000]]);
+        old.to_file(path("a")).unwrap();
+        let mut s = TapeStore::with_files();
+        // records that can be mapped from the file that is replaced
+        let (records, _rest) = s.open(&path("a"), Mode::Binary).unwrap();
+        s.remove(&path("a"));
+        s.write(&path("a"), Mode::Binary, new.records.clone());
+        s.write(&path("not-new"), Mode::Binary, new.records.clone());
+        s.spill(1 << 20);
+        assert!(s.get(&path("a")).is_some(), "below the limit");
+        s.spill(1000);
+        assert!(s.get(&path("a")).is_none() && s.get(&path("not-new")).is_some());
+        assert!(!dir.join("not-new").exists());
+        assert!(s.read(&path("a"), Mode::Binary).unwrap() == new.records);
+        assert!(records == old.records);
+        drop(s);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The old file of a tape can be one that may be written but not deleted.
+    /// Other records can be mapped from it, so it is not written mid-deck.
+    #[test]
+    #[cfg(unix)]
+    fn a_file_that_cannot_be_deleted_is_written_at_the_end() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("rustjoy-no-delete-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let mode = |m| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(m)).unwrap();
+        let a = dir.join("a").to_str().unwrap().to_string();
+        let old = Tape::from_records(Mode::Binary, vec![vec![5; 100_000]]);
+        let new = Tape::from_records(Mode::Binary, vec![vec![6; 90_000]]);
+        old.to_file(&a).unwrap();
+        let mut s = TapeStore::with_files();
+        let (records, _rest) = s.open(&a, Mode::Binary).unwrap();
+        s.remove(&a);
+        s.write(&a, Mode::Binary, new.records.clone());
+        mode(0o555);
+        // (root can delete the file all the same)
+        let root = std::fs::File::create(dir.join("probe")).is_ok();
+        if !root {
+            s.spill(1000);
+            assert!(s.get(&a).is_some(), "the tape is not held any more");
+            assert!(records == old.records);
+            drop((records, _rest));
+            s.write_changes_to(Path::new(""));
+            assert!(Tape::from_file(&a, Mode::Binary).unwrap() == new);
+        }
+        mode(0o755);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// The files of a run can be the ones that its input tapes come from.
