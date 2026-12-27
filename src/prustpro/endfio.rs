@@ -396,8 +396,8 @@ pub fn in9(field: &[u8]) -> f64 {
     // exponent state
     enum Next {
         Done,
-        Exp(usize),     // label 160 with J
-        ExpPlus(usize), // label 170
+        Exp(usize),      // label 160 with J
+        ExpPlus(usize),  // label 170
         ExpMinus(usize), // label 190
         Err(usize),
     }
@@ -1172,16 +1172,32 @@ impl Endf {
             }
         };
         let mut lines: Vec<String> = Vec::new();
-        let head2 = |n2: i32| format!(" MAT/MF/MT/N2={}{}{}{}", ffmt::i(mat, 5), ffmt::i(mf, 3), ffmt::i(mt, 4), ffmt::i(n2, 10));
+        let head2 = |n2: i32| {
+            format!(" MAT/MF/MT/N2={}{}{}{}", ffmt::i(mat, 5), ffmt::i(mf, 3), ffmt::i(mt, 4), ffmt::i(n2, 10))
+        };
         let mut warn_only = false;
         let mut linmsg = false;
         if n1 <= 0 {
             lines.push(err_hdr.clone());
-            lines.push(format!(" MAT/MF/MT/N1/N2={}{}{}{}{}", ffmt::i(mat, 5), ffmt::i(mf, 3), ffmt::i(mt, 4), ffmt::i(n1, 10), ffmt::i(n2, 10)));
+            lines.push(format!(
+                " MAT/MF/MT/N1/N2={}{}{}{}{}",
+                ffmt::i(mat, 5),
+                ffmt::i(mf, 3),
+                ffmt::i(mt, 4),
+                ffmt::i(n1, 10),
+                ffmt::i(n2, 10)
+            ));
             lines.push(" No Interpolation Law - N1 MUST be Positive".to_string());
         } else if n1 > 100 {
             lines.push(err_hdr.clone());
-            lines.push(format!(" MAT/MF/MT/N1/N2={}{}{}{}{}", ffmt::i(mat, 5), ffmt::i(mf, 3), ffmt::i(mt, 4), ffmt::i(n1, 10), ffmt::i(n2, 10)));
+            lines.push(format!(
+                " MAT/MF/MT/N1/N2={}{}{}{}{}",
+                ffmt::i(mat, 5),
+                ffmt::i(mf, 3),
+                ffmt::i(mt, 4),
+                ffmt::i(n1, 10),
+                ffmt::i(n2, 10)
+            ));
             lines.push(format!(" Interpolation Law N1 Exceeds Dimension{}", ffmt::i(100, 5)));
         } else if n2 < 2 {
             lines.push(err_hdr.clone());
@@ -1342,8 +1358,12 @@ impl Endf {
     pub fn pointo(&mut self, x: &[f64], y: &[f64], ixy: usize) {
         if !self.pointo_pass {
             self.minus3 = 0;
-            self.implus = self.minus3;
-            self.minus3 = self.implus;
+            // as the Fortran (not a swap): both are 0 after this
+            #[allow(clippy::almost_swapped)]
+            {
+                self.implus = self.minus3;
+                self.minus3 = self.implus;
+            }
             self.pointo_pass = true;
         }
         if self.otape <= 0 || ixy == 0 {
@@ -1786,12 +1806,8 @@ impl Endf {
         }
         let dash = format!(" {}", "-".repeat(78));
         let fx = f9s(self.maxie.xmaximum);
-        let s = L::new()
-            .s(&dash)
-            .s("\n All Cross Sections Read. Maximum Tabulated Energy = ")
-            .b(&fx)
-            .s(" eV\n")
-            .s(&dash);
+        let s =
+            L::new().s(&dash).s("\n All Cross Sections Read. Maximum Tabulated Energy = ").b(&fx).s(" eV\n").s(&dash);
         self.u.write(3, &s);
         if itty > 0 {
             fio::out(&s);
@@ -1821,14 +1837,8 @@ impl Endf {
             }
         }
         let a = f9s(self.maxie.xminimum);
-        let s = L::new()
-            .s(&dash)
-            .s("\n WARNING - Data between")
-            .b(&a)
-            .s(" and ")
-            .b(&fx)
-            .s(" are NOT Reliable\n")
-            .s(&dash);
+        let s =
+            L::new().s(&dash).s("\n WARNING - Data between").b(&a).s(" and ").b(&fx).s(" are NOT Reliable\n").s(&dash);
         self.u.write(3, &s);
         if itty > 0 {
             fio::out(&s);

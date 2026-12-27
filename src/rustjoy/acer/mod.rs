@@ -23,8 +23,8 @@
 pub mod acecm;
 mod acedo;
 mod acefc;
-mod acefile;
 mod acefe;
+mod acefile;
 mod acefp;
 mod acelo;
 mod acepa;
@@ -88,7 +88,16 @@ fn li(label: &str, v: i32) -> String {
 
 impl Acer {
     pub fn new() -> Acer {
-        Acer { hk: " ".repeat(70), typen: acecm::Typen::default(), dos: acedo::Dos::new(), pho: acepa::Pho::new(), phn: acepn::Phn::new(), fc: acefc::Fc::new(), fe: acefe::Fe::new(), th: aceth::Th::new() }
+        Acer {
+            hk: " ".repeat(70),
+            typen: acecm::Typen::default(),
+            dos: acedo::Dos::new(),
+            pho: acepa::Pho::new(),
+            phn: acepn::Phn::new(),
+            fc: acefc::Fc::new(),
+            fe: acefe::Fe::new(),
+            th: aceth::Th::new(),
+        }
     }
 
     /// `acer`: the module.
@@ -329,22 +338,39 @@ impl Acer {
             1 => {
                 let thin = fast.thin;
                 self.acetop(
-                    c, nendf, npend, ngend, matd, tempd, fast.newfor, fast.iopp, &thin, &mut xss, nace, ndir, iprint,
-                    itype, mcnpx, suff, &izn, &awn, fast.ismooth, izaoption,
+                    c,
+                    nendf,
+                    npend,
+                    ngend,
+                    matd,
+                    tempd,
+                    fast.newfor,
+                    fast.iopp,
+                    &thin,
+                    &mut xss,
+                    nace,
+                    ndir,
+                    iprint,
+                    itype,
+                    mcnpx,
+                    suff,
+                    &izn,
+                    &awn,
+                    fast.ismooth,
+                    izaoption,
                 )
             }
             2 => {
                 let t = &therm;
                 self.acesix(
-                    c, &mut xss, npend, nace, ndir, matd, tempd, &t.tname, suff, &izn, &awn, t.mti, t.nbint,
-                    t.mte, t.ielas, t.nmix, t.emax, t.iwt, iprint, mcnpx,
+                    c, &mut xss, npend, nace, ndir, matd, tempd, &t.tname, suff, &izn, &awn, t.mti, t.nbint, t.mte,
+                    t.ielas, t.nmix, t.emax, t.iwt, iprint, mcnpx,
                 )
             }
             3 => self.acedos(c, &mut xss, matd, tempd, npend, nace, ndir, itype, iprint, mcnpx, suff, &izn, &awn),
             4 => self.acepho(c, &mut xss, nendf, npend, nace, ndir, matd, mcnpx, iprint, itype, suff, &izn, &awn),
-            5 => self.acephn(
-                c, &mut xss, nendf, npend, nace, ndir, matd, iprint, mcnpx, itype, suff, &izn, &awn, izaoption,
-            ),
+            5 => self
+                .acephn(c, &mut xss, nendf, npend, nace, ndir, matd, iprint, mcnpx, itype, suff, &izn, &awn, izaoption),
             _ => {
                 //--print or edit ace files
                 itype = iopt - 6;
@@ -383,15 +409,13 @@ impl Acer {
                     't' => self.thrfix(
                         c, &mut xss, itype, npend, nace, ndir, iprint, ngend, mcnpx, suff, nxtra, &mut izn, &mut awn,
                     ),
-                    'p' => self.phofix(
-                        c, &mut xss, itype, npend, nace, ndir, iprint, mcnpx, suff, nxtra, &mut izn, &mut awn,
-                    ),
+                    'p' => self
+                        .phofix(c, &mut xss, itype, npend, nace, ndir, iprint, mcnpx, suff, nxtra, &mut izn, &mut awn),
                     'u' => self.phnfix(
                         c, &mut xss, itype, npend, nace, ndir, iprint, ngend, mcnpx, suff, nxtra, &mut izn, &mut awn,
                     ),
-                    'y' => self.dosfix(
-                        c, &mut xss, itype, npend, nace, ndir, iprint, mcnpx, suff, nxtra, &mut izn, &mut awn,
-                    ),
+                    'y' => self
+                        .dosfix(c, &mut xss, itype, npend, nace, ndir, iprint, mcnpx, suff, nxtra, &mut izn, &mut awn),
                     _ => {}
                 }
             }

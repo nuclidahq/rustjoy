@@ -72,10 +72,10 @@ mod funcs;
 pub mod header;
 pub mod hooks;
 pub mod names;
-pub mod prustpro;
-pub mod recipe;
 pub mod operation;
 pub mod operations;
+pub mod prustpro;
+pub mod recipe;
 #[cfg(test)]
 #[allow(dead_code)] // the inherent methods that pipe! adds to the fake operations
 mod testing;
@@ -88,7 +88,9 @@ pub use funcs::{
     ScatteringTemperature, SecondaryModel, SecondaryScatterer,
 };
 pub use header::{Block, MaterialKind};
-pub use operation::{Chain, DynOperation, Failure, Hook, Operation, OperationEvent, Phase, Pipeline, Process, Runner, State, Tap};
+pub use operation::{
+    Chain, DynOperation, Failure, Hook, Operation, OperationEvent, Phase, Pipeline, Process, Runner, State, Tap,
+};
 pub use operations::*;
 
 // The old names (rustjoy 0.6.0). Rust cannot give a warning for an old

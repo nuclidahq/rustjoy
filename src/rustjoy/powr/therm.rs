@@ -390,8 +390,8 @@ impl Powr {
                         // convert to xsec per unit energy.
                         for ig in 1..=ngnd {
                             for ig2 in 1..=ngnd {
-                                p[ig2 + ngnd * (ig - 1)] = p[ig2 + ngnd * (ig - 1)] * (grp[1 + ig] - grp[ig])
-                                    / (grp[1 + ig2] - grp[ig2]);
+                                p[ig2 + ngnd * (ig - 1)] =
+                                    p[ig2 + ngnd * (ig - 1)] * (grp[1 + ig] - grp[ig]) / (grp[1 + ig2] - grp[ig2]);
                             }
                         }
                         // pack scattering matrix

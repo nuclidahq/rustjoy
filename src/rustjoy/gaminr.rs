@@ -13,7 +13,7 @@
 #![allow(clippy::assign_op_pattern)]
 
 use crate::endf::Ctx;
-use crate::farr::{pack_text, unpack_text, RM, R3, RV};
+use crate::farr::{pack_text, unpack_text, R3, RM, RV};
 use crate::ffmt;
 use crate::fio::{getc, geti, getr, Kind};
 use crate::fmath::{exp, log, nint, sqrt};
@@ -624,10 +624,7 @@ impl Gaminr {
                     break;
                 }
                 if ig1 == 0 {
-                    c.io.so(&format!(
-                        "\n threshold above highest energy bound for mt={}",
-                        ffmt::i(self.mtd, 3)
-                    ));
+                    c.io.so(&format!("\n threshold above highest energy bound for mt={}", ffmt::i(self.mtd, 3)));
                 }
                 znow = 0.0;
             }
@@ -666,12 +663,7 @@ impl Gaminr {
 
     fn group_heading(&self, c: &mut Ctx, time: f64, mtname: &str) {
         c.io.so(&format!("\n group constants{}{}s", " ".repeat(53), ffmt::f(time, 8, 1)));
-        c.io.so(&format!(
-            " for mf{} and mt{} {}",
-            ffmt::i(self.mfd, 2),
-            ffmt::i(self.mtd, 3),
-            mtname
-        ));
+        c.io.so(&format!(" for mf{} and mt{} {}", ffmt::i(self.mfd, 2), ffmt::i(self.mtd, 3), mtname));
     }
 
     /// Write the results for one group on the output tape.
@@ -780,12 +772,12 @@ impl Gaminr {
         const EG2: [f64; 95] = [
             0.005e0, 0.01e0, 0.015e0, 0.02e0, 0.03e0, 0.035e0, 0.04e0, 0.045e0, 0.055e0, 0.06e0, 0.065e0, 0.075e0,
             0.08e0, 0.09e0, 0.1e0, 0.12e0, 0.14e0, 0.15e0, 0.16e0, 0.19e0, 0.22e0, 0.26e0, 0.3e0, 0.325e0, 0.35e0,
-            0.375e0, 0.4e0, 0.425e0, 0.45e0, 0.5e0, 0.525e0, 0.55e0, 0.575e0, 0.6e0, 0.625e0, 0.65e0, 0.675e0,
-            0.7e0, 0.75e0, 0.8e0, 0.825e0, 0.865e0, 0.9e0, 1.0e0, 1.125e0, 1.2e0, 1.25e0, 1.33e0, 1.42e0, 1.5e0,
-            1.6e0, 1.66e0, 1.75e0, 1.875e0, 2.0e0, 2.166e0, 2.333e0, 2.5e0, 2.666e0, 2.833e0, 3.0e0, 3.166e0,
-            3.333e0, 3.5e0, 3.65e0, 3.8e0, 3.9e0, 4.0e0, 4.2e0, 4.4e0, 4.5e0, 4.7e0, 5.0e0, 5.2e0, 5.4e0, 5.5e0,
-            5.75e0, 6.0e0, 6.25e0, 6.5e0, 6.75e0, 7.0e0, 7.25e0, 7.5e0, 7.75e0, 8.0e0, 8.5e0, 9.0e0, 9.5e0, 10.0e0,
-            10.6e0, 11.0e0, 12.0e0, 14.0e0, 20.0e0,
+            0.375e0, 0.4e0, 0.425e0, 0.45e0, 0.5e0, 0.525e0, 0.55e0, 0.575e0, 0.6e0, 0.625e0, 0.65e0, 0.675e0, 0.7e0,
+            0.75e0, 0.8e0, 0.825e0, 0.865e0, 0.9e0, 1.0e0, 1.125e0, 1.2e0, 1.25e0, 1.33e0, 1.42e0, 1.5e0, 1.6e0,
+            1.66e0, 1.75e0, 1.875e0, 2.0e0, 2.166e0, 2.333e0, 2.5e0, 2.666e0, 2.833e0, 3.0e0, 3.166e0, 3.333e0, 3.5e0,
+            3.65e0, 3.8e0, 3.9e0, 4.0e0, 4.2e0, 4.4e0, 4.5e0, 4.7e0, 5.0e0, 5.2e0, 5.4e0, 5.5e0, 5.75e0, 6.0e0, 6.25e0,
+            6.5e0, 6.75e0, 7.0e0, 7.25e0, 7.5e0, 7.75e0, 8.0e0, 8.5e0, 9.0e0, 9.5e0, 10.0e0, 10.6e0, 11.0e0, 12.0e0,
+            14.0e0, 20.0e0,
         ];
         const EG3: [f64; 13] =
             [0.01e0, 0.10e0, 0.50e0, 1.0e0, 2.0e0, 3.0e0, 4.0e0, 5.0e0, 6.0e0, 7.0e0, 8.0e0, 9.0e0, 20.0e0];
@@ -804,13 +796,13 @@ impl Gaminr {
             9.0e0, 10.0e0, 12.0e0, 14.0e0, 17.0e0, 20.0e0, 30.0e0, 50.0e0,
         ];
         const EG7: [f64; 25] = [
-            1.0e4, 3.0e4, 6.0e4, 1.0e5, 2.0e5, 3.0e5, 5.0e5, 5.25e5, 7.5e5, 1.0e6, 1.33e6, 1.66e6, 2.0e6, 2.5e6,
-            3.0e6, 4.0e6, 5.0e6, 6.0e6, 7.0e6, 8.0e6, 9.0e6, 1.0e7, 1.2e7, 1.7e7, 3.0e7,
+            1.0e4, 3.0e4, 6.0e4, 1.0e5, 2.0e5, 3.0e5, 5.0e5, 5.25e5, 7.5e5, 1.0e6, 1.33e6, 1.66e6, 2.0e6, 2.5e6, 3.0e6,
+            4.0e6, 5.0e6, 6.0e6, 7.0e6, 8.0e6, 9.0e6, 1.0e7, 1.2e7, 1.7e7, 3.0e7,
         ];
         const EG8: [f64; 39] = [
             0.01e0, 0.02e0, 0.03e0, 0.045e0, 0.06e0, 0.07e0, 0.075e0, 0.10e0, 0.15e0, 0.20e0, 0.30e0, 0.40e0, 0.45e0,
-            0.510e0, 0.512e0, 0.60e0, 0.70e0, 0.80e0, 1.0e0, 1.33e0, 1.50e0, 1.66e0, 2.0e0, 2.5e0, 3.0e0, 3.5e0,
-            4.0e0, 4.5e0, 5.0e0, 5.5e0, 6.0e0, 6.5e0, 7.0e0, 7.5e0, 8.0e0, 10.0e0, 12.0e0, 14.0e0, 20.0e0,
+            0.510e0, 0.512e0, 0.60e0, 0.70e0, 0.80e0, 1.0e0, 1.33e0, 1.50e0, 1.66e0, 2.0e0, 2.5e0, 3.0e0, 3.5e0, 4.0e0,
+            4.5e0, 5.0e0, 5.5e0, 6.0e0, 6.5e0, 7.0e0, 7.5e0, 8.0e0, 10.0e0, 12.0e0, 14.0e0, 20.0e0,
         ];
         const EG10: [f64; 43] = [
             1.0e3, 1.0e4, 2.0e4, 3.0e4, 4.5e4, 6.0e4, 7.0e4, 7.5e4, 1.0e5, 1.50e5, 2.00e5, 3.00e5, 4.00e5, 4.50e5,
@@ -911,8 +903,8 @@ impl Gaminr {
     /// Set up the weight function, or read in an arbitrary TAB1 one.
     fn gnwtf(&mut self, c: &mut Ctx) {
         const WT1: [f64; 16] = [
-            0.0e0, 0.0e0, 0.0e0, 0.0e0, 1.0e0, 4.0e0, 4.0e0, 5.0e0, 1.0e3, 1.0e-4, 1.0e5, 1.0e0, 1.0e7, 1.0e-2,
-            3.0e7, 1.0e-4,
+            0.0e0, 0.0e0, 0.0e0, 0.0e0, 1.0e0, 4.0e0, 4.0e0, 5.0e0, 1.0e3, 1.0e-4, 1.0e5, 1.0e0, 1.0e7, 1.0e-2, 3.0e7,
+            1.0e-4,
         ];
         if self.iwt == 1 {
             c.io.so("\n weight function......read in");

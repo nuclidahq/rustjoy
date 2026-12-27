@@ -2,8 +2,8 @@
 //! materials into a composite material. Input `MIXER.INP`, listing
 //! `MIXER.LST`.
 
-use crate::prustpro::endfio::{fint, in9, out9, Endf};
 use crate::ffmt::{f, i};
+use crate::prustpro::endfio::{fint, in9, out9, Endf};
 use crate::prustpro::fio::{self, Rd, Val, L};
 use crate::prustpro::linear::{blank, rdi};
 
@@ -220,7 +220,13 @@ impl Mx {
         out9(self.awre[im], &mut self.field6[2]);
         out9(self.atom10[im], &mut self.field6[3]);
         let s = L::new()
-            .s(&format!("{}{}{}{}", i(self.izaget[im], 7), i(self.matget[im], 5), i(self.mfout, 3), i(self.mtget[im], 4)))
+            .s(&format!(
+                "{}{}{}{}",
+                i(self.izaget[im], 7),
+                i(self.matget[im], 5),
+                i(self.mfout, 3),
+                i(self.mtget[im], 4)
+            ))
             .b(&self.field6[0])
             .s(" ")
             .b(&self.field6[1])
@@ -320,7 +326,12 @@ impl Mx {
             return (0.0, 0.0);
         }
         if ii <= self.ixylow[it] {
-            let s = format!(" OPAG10..Index={} Less Than{} on Scratch{}", i(it as i32, 6), i(ii as i32, 6), i(self.ixylow[it] as i32, 3));
+            let s = format!(
+                " OPAG10..Index={} Less Than{} on Scratch{}",
+                i(it as i32, 6),
+                i(ii as i32, 6),
+                i(self.ixylow[it] as i32, 3)
+            );
             self.io.lst(&s);
             return (0.0, 0.0);
         }
@@ -468,7 +479,11 @@ impl Mx {
             }
             self.line210(im);
             if self.matget[im] <= 0 {
-                let s = format!("{}          ERROR - ENDF Data Does not include ZA={}", i(self.izaget[im], 7), i(self.izaget[im], 7));
+                let s = format!(
+                    "{}          ERROR - ENDF Data Does not include ZA={}",
+                    i(self.izaget[im], 7),
+                    i(self.izaget[im], 7)
+                );
                 self.both(&s);
                 self.igoof += 1;
             } else {
@@ -576,7 +591,8 @@ impl Mx {
                     self.yb[im] = self.ya[im];
                     continue;
                 }
-                self.yb[im] = ((xnow - xlast) * self.ya[im] + (self.xa[im] - xnow) * self.yb[im]) / (self.xa[im] - xlast);
+                self.yb[im] =
+                    ((xnow - xlast) * self.ya[im] + (self.xa[im] - xnow) * self.yb[im]) / (self.xa[im] - xlast);
             }
             if iptn >= self.npage {
                 if self.nptab[un] == 0 {

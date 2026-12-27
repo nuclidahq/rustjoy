@@ -514,7 +514,8 @@ impl Groupr {
                         if k != jm1 {
                             let kp1 = k + 1;
                             for ii in kp1..=jm1 {
-                                r[(k - 1) * imax + j] = r[(k - 1) * imax + j] + r[(ii - 1) * imax + j] * aa[(k - 1) * imax + ii];
+                                r[(k - 1) * imax + j] =
+                                    r[(k - 1) * imax + j] + r[(ii - 1) * imax + j] * aa[(k - 1) * imax + ii];
                             }
                         }
                     }
@@ -862,8 +863,23 @@ impl Groupr {
                                     let lcd = 2;
                                     self.lct = 2;
                                     let mut nl = 21;
-                                    let cp = dist::CoPar { awr: self.awr, awrp: self.awrp, izap: self.izap, izat: self.izat };
-                                    dist::getco(c, &cp, &mut fl[1..], &mut nl, lcd, &mut scr.0[..], self.lct, ltt, &mut idis);
+                                    let cp = dist::CoPar {
+                                        awr: self.awr,
+                                        awrp: self.awrp,
+                                        izap: self.izap,
+                                        izat: self.izat,
+                                    };
+                                    dist::getco(
+                                        c,
+                                        &cp,
+                                        &mut fl[1..],
+                                        &mut nl,
+                                        lcd,
+                                        &mut scr.0[..],
+                                        self.lct,
+                                        ltt,
+                                        &mut idis,
+                                    );
                                     scr[3] = 2.0;
                                     scr[5] = nl as f64;
                                     scr[6] = nl as f64;

@@ -43,19 +43,27 @@ mod c {
 #[inline]
 pub fn exp(x: f64) -> f64 {
     let f = EXP_FN.load(std::sync::atomic::Ordering::Relaxed);
-    let f: unsafe extern "C" fn(f64) -> f64 = if f.is_null() { exp_init() } else { unsafe { std::mem::transmute(f) } };
+    let f: unsafe extern "C" fn(f64) -> f64 = if f.is_null() {
+        exp_init()
+    } else {
+        unsafe { std::mem::transmute::<*mut (), unsafe extern "C" fn(f64) -> f64>(f) }
+    };
     unsafe { f(x) }
 }
 
 /// The libm `exp` itself (the reference for `exp`).
 #[cfg(not(feature = "pure-libm"))]
 #[inline(never)]
-pub fn exp_libm(x: f64) -> f64 { unsafe { c::exp(x) } }
+pub fn exp_libm(x: f64) -> f64 {
+    unsafe { c::exp(x) }
+}
 
 /// The pure-Rust `libm::exp` (reference for `exp` under `pure-libm`).
 #[cfg(feature = "pure-libm")]
 #[inline(never)]
-pub fn exp_libm(x: f64) -> f64 { libm::exp(x) }
+pub fn exp_libm(x: f64) -> f64 {
+    libm::exp(x)
+}
 
 #[cfg(all(not(feature = "pure-libm"), target_os = "linux", target_env = "gnu"))]
 static EXP_FN: std::sync::atomic::AtomicPtr<()> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
@@ -64,9 +72,15 @@ static EXP_FN: std::sync::atomic::AtomicPtr<()> = std::sync::atomic::AtomicPtr::
 #[cold]
 fn exp_init() -> unsafe extern "C" fn(f64) -> f64 {
     extern "C" {
-        fn dlvsym(handle: *mut std::ffi::c_void, symbol: *const std::ffi::c_char, version: *const std::ffi::c_char) -> *mut std::ffi::c_void;
+        fn dlvsym(
+            handle: *mut std::ffi::c_void,
+            symbol: *const std::ffi::c_char,
+            version: *const std::ffi::c_char,
+        ) -> *mut std::ffi::c_void;
     }
-    unsafe extern "C" fn libm_exp(x: f64) -> f64 { c::exp(x) }
+    unsafe extern "C" fn libm_exp(x: f64) -> f64 {
+        c::exp(x)
+    }
     // the test values raise floating-point exceptions (NaN, overflow,
     // underflow): keep the flags as they were before the test, so that a
     // Fortran STOP note (prustpro) does not list them
@@ -93,7 +107,8 @@ fn exp_init() -> unsafe extern "C" fn(f64) -> f64 {
                 0 => (t >> 11) as f64 / (1u64 << 53) as f64 * 1500.0 - 760.0,
                 1 => ((t >> 11) as f64 / (1u64 << 53) as f64 - 0.5) * 2.0,
                 2 => f64::from_bits(t),
-                _ => [0.0, -0.0, 709.78, 709.79, -745.13, -745.14, -708.4, f64::INFINITY, -f64::INFINITY, 1e-300][(i / 4 % 10) as usize],
+                _ => [0.0, -0.0, 709.78, 709.79, -745.13, -745.14, -708.4, f64::INFINITY, -f64::INFINITY, 1e-300]
+                    [(i / 4 % 10) as usize],
             };
             let (a, b) = (unsafe { g(x) }, unsafe { c::exp(x) });
             if a.to_bits() != b.to_bits() && !(a.is_nan() && b.is_nan()) {
@@ -118,122 +133,188 @@ fn exp_init() -> unsafe extern "C" fn(f64) -> f64 {
 /// calls it there.
 #[cfg(all(not(feature = "pure-libm"), not(all(target_os = "linux", target_env = "gnu"))))]
 #[inline(never)]
-pub fn exp(x: f64) -> f64 { unsafe { c::exp(x) } }
+pub fn exp(x: f64) -> f64 {
+    unsafe { c::exp(x) }
+}
 
 #[cfg(feature = "pure-libm")]
 #[inline]
-pub fn exp(x: f64) -> f64 { libm::exp(x) }
-
-#[cfg(not(feature = "pure-libm"))]
-#[inline(never)]
-pub fn log(x: f64) -> f64 { unsafe { c::log(x) } }
-#[cfg(feature = "pure-libm")]
-#[inline]
-pub fn log(x: f64) -> f64 { libm::log(x) }
+pub fn exp(x: f64) -> f64 {
+    libm::exp(x)
+}
 
 #[cfg(not(feature = "pure-libm"))]
 #[inline(never)]
-pub fn log10(x: f64) -> f64 { unsafe { c::log10(x) } }
+pub fn log(x: f64) -> f64 {
+    unsafe { c::log(x) }
+}
 #[cfg(feature = "pure-libm")]
 #[inline]
-pub fn log10(x: f64) -> f64 { libm::log10(x) }
+pub fn log(x: f64) -> f64 {
+    libm::log(x)
+}
+
+#[cfg(not(feature = "pure-libm"))]
+#[inline(never)]
+pub fn log10(x: f64) -> f64 {
+    unsafe { c::log10(x) }
+}
+#[cfg(feature = "pure-libm")]
+#[inline]
+pub fn log10(x: f64) -> f64 {
+    libm::log10(x)
+}
 
 /// `x**y` with a real exponent.
 #[cfg(not(feature = "pure-libm"))]
 #[inline(never)]
-pub fn pow(x: f64, y: f64) -> f64 { unsafe { c::pow(x, y) } }
+pub fn pow(x: f64, y: f64) -> f64 {
+    unsafe { c::pow(x, y) }
+}
 #[cfg(feature = "pure-libm")]
 #[inline]
-pub fn pow(x: f64, y: f64) -> f64 { libm::pow(x, y) }
+pub fn pow(x: f64, y: f64) -> f64 {
+    libm::pow(x, y)
+}
 
 #[cfg(not(feature = "pure-libm"))]
 #[inline(never)]
-pub fn sin(x: f64) -> f64 { unsafe { c::sin(x) } }
+pub fn sin(x: f64) -> f64 {
+    unsafe { c::sin(x) }
+}
 #[cfg(feature = "pure-libm")]
 #[inline]
-pub fn sin(x: f64) -> f64 { libm::sin(x) }
+pub fn sin(x: f64) -> f64 {
+    libm::sin(x)
+}
 
 #[cfg(not(feature = "pure-libm"))]
 #[inline(never)]
-pub fn cos(x: f64) -> f64 { unsafe { c::cos(x) } }
+pub fn cos(x: f64) -> f64 {
+    unsafe { c::cos(x) }
+}
 #[cfg(feature = "pure-libm")]
 #[inline]
-pub fn cos(x: f64) -> f64 { libm::cos(x) }
+pub fn cos(x: f64) -> f64 {
+    libm::cos(x)
+}
 
 #[cfg(not(feature = "pure-libm"))]
 #[inline(never)]
-pub fn tan(x: f64) -> f64 { unsafe { c::tan(x) } }
+pub fn tan(x: f64) -> f64 {
+    unsafe { c::tan(x) }
+}
 #[cfg(feature = "pure-libm")]
 #[inline]
-pub fn tan(x: f64) -> f64 { libm::tan(x) }
+pub fn tan(x: f64) -> f64 {
+    libm::tan(x)
+}
 
 #[cfg(not(feature = "pure-libm"))]
 #[inline(never)]
-pub fn atan(x: f64) -> f64 { unsafe { c::atan(x) } }
+pub fn atan(x: f64) -> f64 {
+    unsafe { c::atan(x) }
+}
 #[cfg(feature = "pure-libm")]
 #[inline]
-pub fn atan(x: f64) -> f64 { libm::atan(x) }
+pub fn atan(x: f64) -> f64 {
+    libm::atan(x)
+}
 
 #[cfg(not(feature = "pure-libm"))]
 #[inline(never)]
-pub fn atan2(y: f64, x: f64) -> f64 { unsafe { c::atan2(y, x) } }
+pub fn atan2(y: f64, x: f64) -> f64 {
+    unsafe { c::atan2(y, x) }
+}
 #[cfg(feature = "pure-libm")]
 #[inline]
-pub fn atan2(y: f64, x: f64) -> f64 { libm::atan2(y, x) }
+pub fn atan2(y: f64, x: f64) -> f64 {
+    libm::atan2(y, x)
+}
 
 #[cfg(not(feature = "pure-libm"))]
 #[inline(never)]
-pub fn atanh(x: f64) -> f64 { unsafe { c::atanh(x) } }
+pub fn atanh(x: f64) -> f64 {
+    unsafe { c::atanh(x) }
+}
 #[cfg(feature = "pure-libm")]
 #[inline]
-pub fn atanh(x: f64) -> f64 { libm::atanh(x) }
+pub fn atanh(x: f64) -> f64 {
+    libm::atanh(x)
+}
 
 #[cfg(not(feature = "pure-libm"))]
 #[inline(never)]
-pub fn sinh(x: f64) -> f64 { unsafe { c::sinh(x) } }
+pub fn sinh(x: f64) -> f64 {
+    unsafe { c::sinh(x) }
+}
 #[cfg(feature = "pure-libm")]
 #[inline]
-pub fn sinh(x: f64) -> f64 { libm::sinh(x) }
+pub fn sinh(x: f64) -> f64 {
+    libm::sinh(x)
+}
 
 #[cfg(not(feature = "pure-libm"))]
 #[inline(never)]
-pub fn cosh(x: f64) -> f64 { unsafe { c::cosh(x) } }
+pub fn cosh(x: f64) -> f64 {
+    unsafe { c::cosh(x) }
+}
 #[cfg(feature = "pure-libm")]
 #[inline]
-pub fn cosh(x: f64) -> f64 { libm::cosh(x) }
+pub fn cosh(x: f64) -> f64 {
+    libm::cosh(x)
+}
 
 #[cfg(not(feature = "pure-libm"))]
 #[inline(never)]
-pub fn tanh(x: f64) -> f64 { unsafe { c::tanh(x) } }
+pub fn tanh(x: f64) -> f64 {
+    unsafe { c::tanh(x) }
+}
 #[cfg(feature = "pure-libm")]
 #[inline]
-pub fn tanh(x: f64) -> f64 { libm::tanh(x) }
+pub fn tanh(x: f64) -> f64 {
+    libm::tanh(x)
+}
 
 #[cfg(not(feature = "pure-libm"))]
 #[inline]
-pub fn acos(x: f64) -> f64 { unsafe { c::acos(x) } }
+pub fn acos(x: f64) -> f64 {
+    unsafe { c::acos(x) }
+}
 #[cfg(feature = "pure-libm")]
 #[inline]
-pub fn acos(x: f64) -> f64 { libm::acos(x) }
+pub fn acos(x: f64) -> f64 {
+    libm::acos(x)
+}
 
 /// sqrt is correctly rounded in IEEE arithmetic; gfortran emits `sqrtsd`.
 #[inline]
-pub fn sqrt(x: f64) -> f64 { x.sqrt() }
+pub fn sqrt(x: f64) -> f64 {
+    x.sqrt()
+}
 
 #[cfg(not(feature = "pure-libm"))]
 #[inline]
-pub fn hypot(x: f64, y: f64) -> f64 { unsafe { c::hypot(x, y) } }
+pub fn hypot(x: f64, y: f64) -> f64 {
+    unsafe { c::hypot(x, y) }
+}
 #[cfg(feature = "pure-libm")]
 #[inline]
-pub fn hypot(x: f64, y: f64) -> f64 { libm::hypot(x, y) }
+pub fn hypot(x: f64, y: f64) -> f64 {
+    libm::hypot(x, y)
+}
 
 /// Fortran `mod(a,p)` for reals: gfortran uses `fmod`.
 #[cfg(not(feature = "pure-libm"))]
 #[inline(never)]
-pub fn fmod(x: f64, y: f64) -> f64 { unsafe { c::fmod(x, y) } }
+pub fn fmod(x: f64, y: f64) -> f64 {
+    unsafe { c::fmod(x, y) }
+}
 #[cfg(feature = "pure-libm")]
 #[inline]
-pub fn fmod(x: f64, y: f64) -> f64 { libm::fmod(x, y) }
+pub fn fmod(x: f64, y: f64) -> f64 {
+    libm::fmod(x, y)
+}
 
 /// libgcc `__powidf2`: `x**m` for a run-time integer `m`.
 pub fn powi(x: f64, m: i32) -> f64 {
@@ -247,10 +328,14 @@ pub fn powi(x: f64, m: i32) -> f64 {
         }
         x = x * x;
         if n % 2 != 0 {
-            y = y * x;
+            y *= x;
         }
     }
-    if m < 0 { 1.0 / y } else { y }
+    if m < 0 {
+        1.0 / y
+    } else {
+        y
+    }
 }
 
 /// `x**k` for a compile-time constant integer `k`. At -O0 gfortran does not
@@ -281,7 +366,11 @@ pub fn nint(x: f64) -> i32 {
 /// The original `nint` (`x.round()`), the reference for `nint`.
 pub fn nint_ref(x: f64) -> i32 {
     let r = x.round();
-    if r.abs() < 9_223_372_036_854_775_808.0 { r as i64 as i32 } else { 0 }
+    if r.abs() < 9_223_372_036_854_775_808.0 {
+        r as i64 as i32
+    } else {
+        0
+    }
 }
 
 /// Fortran `int` (truncation toward zero). As gfortran on x86-64
@@ -315,7 +404,13 @@ pub fn ipow(a: i32, b: i32) -> i32 {
     if b < 0 {
         return match a {
             1 => 1,
-            -1 => if b % 2 == 0 { 1 } else { -1 },
+            -1 => {
+                if b % 2 == 0 {
+                    1
+                } else {
+                    -1
+                }
+            }
             _ => 0,
         };
     }
@@ -337,16 +432,24 @@ pub fn ipow(a: i32, b: i32) -> i32 {
 /// Fortran `sign(a,b)` for reals.
 #[inline]
 pub fn sign(a: f64, b: f64) -> f64 {
-    if b.is_sign_negative() { -a.abs() } else { a.abs() }
+    if b.is_sign_negative() {
+        -a.abs()
+    } else {
+        a.abs()
+    }
 }
 
 /// Fortran `aint`.
 #[inline]
-pub fn aint(x: f64) -> f64 { x.trunc() }
+pub fn aint(x: f64) -> f64 {
+    x.trunc()
+}
 
 /// Fortran `anint` (round half away from zero, as `round`).
 #[inline]
-pub fn anint(x: f64) -> f64 { x.round() }
+pub fn anint(x: f64) -> f64 {
+    x.round()
+}
 
 #[cfg(test)]
 mod tests {

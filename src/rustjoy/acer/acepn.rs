@@ -2,7 +2,9 @@
 //! and its plots.
 
 use super::acecm::{ascle, ascll, bachaa, eavl, fix, len_trim, mtname, ptleg2, pttab2, NXSS};
-use super::acefile::{read_header, read_xss_bin, read_xss_text, write_bin, write_dir, write_header_text, AceId, FirstLine, ALL_INTS};
+use super::acefile::{
+    read_header, read_xss_bin, read_xss_text, write_bin, write_dir, write_header_text, AceId, FirstLine, ALL_INTS,
+};
 use super::{rd_a, rd_f, Acer};
 use crate::endf::Ctx;
 use crate::farr::RV;
@@ -81,7 +83,16 @@ impl Phn {
     /// The 48 integers of the nxs and jxs blocks, in file order.
     fn ints(&self) -> Vec<i32> {
         let mut v = vec![
-            self.lxs, self.za, self.nes, self.ntr, self.ntype, self.npixs, self.neixs, self.ignored, self.is, self.iz,
+            self.lxs,
+            self.za,
+            self.nes,
+            self.ntr,
+            self.ntype,
+            self.npixs,
+            self.neixs,
+            self.ignored,
+            self.is,
+            self.iz,
             self.ia,
         ];
         v.extend_from_slice(&self.nxsd);
@@ -1230,7 +1241,8 @@ impl Acer {
                                         }
                                         if ii > 1 && intt == 1 {
                                             let sum = xss[nex + 1 + 2 * n + ii - 1]
-                                                + xss[nex + 1 + n + ii - 1] * (xss[nex + 1 + ii] - xss[nex + 1 + ii - 1]);
+                                                + xss[nex + 1 + n + ii - 1]
+                                                    * (xss[nex + 1 + ii] - xss[nex + 1 + ii - 1]);
                                             xss[nex + 1 + 2 * n + ii] = sum;
                                         }
                                         if ii > 1 && intt == 2 {
@@ -1272,7 +1284,11 @@ impl Acer {
                                                 &text,
                                             );
                                         } else {
-                                            c.mess("acephn", "law=2 (discrete two-body scattering) used in mt=5", &text);
+                                            c.mess(
+                                                "acephn",
+                                                "law=2 (discrete two-body scattering) used in mt=5",
+                                                &text,
+                                            );
                                         }
                                     }
                                     let mut ss = 0.0;
@@ -1523,10 +1539,10 @@ impl Acer {
                                 }
                                 let mut ebar = 0.0;
                                 if lf == 7 && x > zero {
-                                    let anorm = powc(sqrt(theta), 3)
-                                        * (sqrt(PI) * (1.0 - erfc(x)) / 2.0 - sqrt(x) * exp(-x));
-                                    ebar = 3.0 * theta / 2.0
-                                        - (powc(sqrt(theta), 2) * powc(sqrt(x), 3) * exp(-x)) / anorm;
+                                    let anorm =
+                                        powc(sqrt(theta), 3) * (sqrt(PI) * (1.0 - erfc(x)) / 2.0 - sqrt(x) * exp(-x));
+                                    ebar =
+                                        3.0 * theta / 2.0 - (powc(sqrt(theta), 2) * powc(sqrt(x), 3) * exp(-x)) / anorm;
                                 } else if lf == 9 && x > zero {
                                     let anorm = powc(theta, 2) * (1.0 - exp(-x) * (1.0 + x));
                                     ebar = 2.0 * theta - (powc(theta, 3) * powc(x, 2) * exp(-x)) / anorm;
@@ -1780,7 +1796,8 @@ impl Acer {
                                         let renorm = one / xss[nex + 1 + 3 * ng];
                                         for ig in 1..=ng {
                                             xss[nex + 1 + ng + ig] = sigfig(renorm * xss[nex + 1 + ng + ig], 7, 0);
-                                            xss[nex + 1 + 2 * ng + ig] = sigfig(renorm * xss[nex + 1 + 2 * ng + ig], 9, 0);
+                                            xss[nex + 1 + 2 * ng + ig] =
+                                                sigfig(renorm * xss[nex + 1 + 2 * ng + ig], 9, 0);
                                         }
                                         scr[llh + 6 + 2 * ie] = ee;
                                         scr[llh + 7 + 2 * ie] = avlab;
@@ -1809,7 +1826,10 @@ impl Acer {
                                         let hh = h * scr[lld + ie - iaa];
                                         xss[phn + 2 + ie - it] = xss[phn + 2 + ie - it] + hh;
                                         for ii in 1..=mtx {
-                                            if mfm[ii] == 6 && mtm[ii] == c.mth && nr6[ii] == 0 && xss[tot + ie - 1] != 0.0
+                                            if mfm[ii] == 6
+                                                && mtm[ii] == c.mth
+                                                && nr6[ii] == 0
+                                                && xss[tot + ie - 1] != 0.0
                                             {
                                                 xss[thn + ie - 1] = xss[thn + ie - 1] - hh / xss[tot + ie - 1];
                                             }
@@ -2035,9 +2055,8 @@ impl Acer {
         o.so(&format!("{}sig{}\n\n", sp(39), i10(p.sig)));
         o.so(&format!("      hk--- {}\n\n\n", fix(hk, 70)));
 
-        let (ntr, nes, esz, tot, non, els, thn, mtr, lqr, lsig, sig, ntype, ixsa, neixs) = (
-            p.ntr, p.nes, p.esz, p.tot, p.non, p.els, p.thn, p.mtr, p.lqr, p.lsig, p.sig, p.ntype, p.ixsa, p.neixs,
-        );
+        let (ntr, nes, esz, tot, non, els, thn, mtr, lqr, lsig, sig, ntype, ixsa, neixs) =
+            (p.ntr, p.nes, p.esz, p.tot, p.non, p.els, p.thn, p.mtr, p.lqr, p.lsig, p.sig, p.ntype, p.ixsa, p.neixs);
         let gname = |mt: i32| -> String {
             let mut name = fix(&mtname(iverf, mt, 0), 10).into_bytes();
             if name[0] == b'(' {
@@ -2079,7 +2098,13 @@ impl Acer {
                 ));
             }
             let e15 = |x: f64| ffmt::e1p(x, 15, 6);
-            let mut s = format!("{}{}{}{}", ffmt::i(i, 6), ffmt::e1p(xss[esz + i - 1], 17, 8), e15(xss[tot + i - 1]), e15(xss[non + i - 1]));
+            let mut s = format!(
+                "{}{}{}{}",
+                ffmt::i(i, 6),
+                ffmt::e1p(xss[esz + i - 1], 17, 8),
+                e15(xss[tot + i - 1]),
+                e15(xss[non + i - 1])
+            );
             if els == 0 && thn == 0 {
             } else if els == 0 {
                 s.push_str(&sp(15));
@@ -2820,7 +2845,8 @@ impl Acer {
         let w = |c: &mut Ctx, s: &str| c.io.write_line(nout, s);
         let p1 = |a: f64| format!("{}/", ffmt::e1p(a, 14, 6));
         let p2 = |a: f64, b: f64| format!("{}{}/", ffmt::e1p(a, 14, 6), ffmt::e1p(b, 14, 6));
-        let p3 = |a: f64, b: f64, d: f64| format!("{}{}{}/", ffmt::e1p(a, 12, 3), ffmt::e1p(b, 12, 3), ffmt::e1p(d, 12, 3));
+        let p3 =
+            |a: f64, b: f64, d: f64| format!("{}{}{}/", ffmt::e1p(a, 12, 3), ffmt::e1p(b, 12, 3), ffmt::e1p(d, 12, 3));
         let tag = |a: f64, b: f64| format!("1 0 2 1{}{}/", ffmt::e(a, 12, 4), ffmt::e(b, 12, 4));
         let iverf = c.iverf;
         let gname = |mt: i32| -> String {

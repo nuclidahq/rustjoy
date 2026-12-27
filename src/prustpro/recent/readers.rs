@@ -54,8 +54,14 @@ impl Recent {
 
     /// `READ2`: read all the MF=2 parameters of a MAT.
     pub(crate) fn read2(&mut self) {
-        let fislst: [&str; 3] = [" (No Fission Widths)        ", " (Fission Widths Given)     ", " (ERROR - MUST be 0 or 1)   "];
-        let reglst: [&str; 4] = [" (No Parameters)            ", " (Resolved Region)          ", " (Unresolved Region)        ", " (ERROR - See Below)        "];
+        let fislst: [&str; 3] =
+            [" (No Fission Widths)        ", " (Fission Widths Given)     ", " (ERROR - MUST be 0 or 1)   "];
+        let reglst: [&str; 4] = [
+            " (No Parameters)            ",
+            " (Resolved Region)          ",
+            " (Unresolved Region)        ",
+            " (ERROR - See Below)        ",
+        ];
         let rtype: [&str; 8] = [
             " (Single Level Breit-Wigner)",
             " (Multi-Level Breit-Wigner) ",
@@ -66,9 +72,16 @@ impl Recent {
             " (Reich-Moore + Competition)",
             " (ERROR - see Below)        ",
         ];
-        let utype: [&str; 4] = [" (All Energy Independent)   ", " (Fission Energy Dependent) ", " (All Energy Dependent)     ", " (ERROR - see Below)        "];
-        let holnro: [&str; 3] = ["(Energy Independent)        ", "(Energy Dependent)          ", "(ERROR - MUST be 0 or 1)    "];
-        let holnap: [&str; 3] = ["(Calculate)                 ", "(= Scattering Radius)       ", "(ERROR - MUST be 0 to 2)    "];
+        let utype: [&str; 4] = [
+            " (All Energy Independent)   ",
+            " (Fission Energy Dependent) ",
+            " (All Energy Dependent)     ",
+            " (ERROR - see Below)        ",
+        ];
+        let holnro: [&str; 3] =
+            ["(Energy Independent)        ", "(Energy Dependent)          ", "(ERROR - MUST be 0 or 1)    "];
+        let holnap: [&str; 3] =
+            ["(Calculate)                 ", "(= Scattering Radius)       ", "(ERROR - MUST be 0 to 2)    "];
         let etherm = 2.53e-02f64;
         let eminl = 0.999 * self.emin;
         self.za = self.e.h.c1;
@@ -205,7 +218,10 @@ impl Recent {
                 t.s(&rule('=', 78)).nl();
                 t.s(" Lower Limit of the Energy Range------").b(&f[0]).s(" eV").nl();
                 t.s(" Upper Limit of the Energy Range------").b(&f[1]).s(" eV").nl();
-                t.s(" LRU (Type of Region)-----------------").i(self.lruin, 11).s(reglst[((lrulst - 1).clamp(0, 3)) as usize]).nl();
+                t.s(" LRU (Type of Region)-----------------")
+                    .i(self.lruin, 11)
+                    .s(reglst[((lrulst - 1).clamp(0, 3)) as usize])
+                    .nl();
                 self.e.both(&t);
                 let lrf = self.lrf;
                 if self.lru == 1 {
@@ -247,7 +263,11 @@ impl Recent {
                     knaps = 3;
                 }
                 let mut t = L::new();
-                t.s(" NAPS (Channel Radius)----------------").i(self.naps, 11).x(1).s(holnap[(knaps - 1) as usize]).nl();
+                t.s(" NAPS (Channel Radius)----------------")
+                    .i(self.naps, 11)
+                    .x(1)
+                    .s(holnap[(knaps - 1) as usize])
+                    .nl();
                 self.e.both(&t);
                 if self.lruin >= 3 && self.lruin <= 5 {
                     let mut t = L::new();
@@ -302,7 +322,15 @@ impl Recent {
                     self.e.enderror();
                 }
                 // 100
-                let mut c = Card { c1: self.elx, c2: self.ehx, l1: lruout, l2: self.lrf, n1: self.e.ld.n1, n2: self.e.ld.n2, ..Default::default() };
+                let mut c = Card {
+                    c1: self.elx,
+                    c2: self.ehx,
+                    l1: lruout,
+                    l2: self.lrf,
+                    n1: self.e.ld.n1,
+                    n2: self.e.ld.n2,
+                    ..Default::default()
+                };
                 self.e.cardo(&mut c);
                 if self.nro == 1 {
                     self.rdap();
@@ -353,7 +381,15 @@ impl Recent {
                     }
                     if lrflst == 4 {
                         let mut t = L::new();
-                        t.nl().nl().nl().s(" ERROR - Illegal LRF=").i(self.lrf, 5).s(" LFW=").i(self.lfw, 5).s(" Combination").nl();
+                        t.nl()
+                            .nl()
+                            .nl()
+                            .s(" ERROR - Illegal LRF=")
+                            .i(self.lrf, 5)
+                            .s(" LFW=")
+                            .i(self.lfw, 5)
+                            .s(" Combination")
+                            .nl();
                         t.s("         (Expect LRF=1,LFW=0 OR LRF=1,LFW=1 OR LRF=2)").nl();
                         t.s("         Cannot Determine Format of ENDF/B Data").nl();
                         t.s("         Execution Terminated").nl().nl().nl().nl();
@@ -439,7 +475,10 @@ impl Recent {
                 if self.lfi == 0 && self.lfwx > 0 {
                     t.s(&rule('=', 78)).nl();
                     warn7(&mut t);
-                    t.s(" WARNING - LFI=").i(self.lfi, 2).s(" from MF=1, MT=451 (Indicates Material is NOT Fissile)").nl();
+                    t.s(" WARNING - LFI=")
+                        .i(self.lfi, 2)
+                        .s(" from MF=1, MT=451 (Indicates Material is NOT Fissile)")
+                        .nl();
                     t.s("           but Fission Data Read are NOT ZERO. Will Ignor LFI and Assume").nl();
                     t.s("           Data Read is Correct.").nl().s(&rule('=', 78)).nl();
                 }
@@ -753,7 +792,17 @@ impl Recent {
                     }
                     out9(gamc, &mut f[6]);
                     let mut t = L::new();
-                    t.s(" ").b(&f[0]).f(self.rs(2, jr), 7, 2).x(2).b(&f[2]).b(&f[3]).b(&f[4]).b(&f[5]).x(1).b(&f[6]).nl();
+                    t.s(" ")
+                        .b(&f[0])
+                        .f(self.rs(2, jr), 7, 2)
+                        .x(2)
+                        .b(&f[2])
+                        .b(&f[3])
+                        .b(&f[4])
+                        .b(&f[5])
+                        .x(1)
+                        .b(&f[6])
+                        .nl();
                     self.e.lst(&t);
                     if negres > 0 {
                         negsum += negres;
@@ -835,7 +884,16 @@ impl Recent {
         }
         if negsum > 0 {
             let mut t = L::new();
-            t.nl().nl().nl().s(" ERROR - Execution Terminated because of").i(negsum, 8).s(" Negative Widths.").nl().nl().nl().nl();
+            t.nl()
+                .nl()
+                .nl()
+                .s(" ERROR - Execution Terminated because of")
+                .i(negsum, 8)
+                .s(" Negative Widths.")
+                .nl()
+                .nl()
+                .nl()
+                .nl();
             self.e.tty(&t);
             self.e.lst(&t);
             self.e.enderror();
@@ -975,7 +1033,9 @@ impl Recent {
                 }
                 // 80
                 if imold > 0 {
-                    if (self.rs(3, jr) - (self.rs(4, jr) + self.rs(5, jr))).abs() > (allow * self.rs(3, jr)).abs() || self.rs(6, jr).abs() != 0.0 {
+                    if (self.rs(3, jr) - (self.rs(4, jr) + self.rs(5, jr))).abs() > (allow * self.rs(3, jr)).abs()
+                        || self.rs(6, jr).abs() != 0.0
+                    {
                         imold = 0;
                     }
                 }
@@ -1041,14 +1101,32 @@ impl Recent {
         }
         if negsum > 0 {
             let mut t = L::new();
-            t.nl().nl().nl().s(" ERROR - Execution Terminated because of").i(negsum, 8).s(" Negative Widths.").nl().nl().nl().nl();
+            t.nl()
+                .nl()
+                .nl()
+                .s(" ERROR - Execution Terminated because of")
+                .i(negsum, 8)
+                .s(" Negative Widths.")
+                .nl()
+                .nl()
+                .nl()
+                .nl();
             self.e.tty(&t);
             self.e.lst(&t);
             self.e.enderror();
         }
         if nocapsum > 0 {
             let mut t = L::new();
-            t.nl().nl().nl().s(" Execution Terminated because of No Capture in").i(nocapsum, 8).s(" Resonances.").nl().nl().nl().nl();
+            t.nl()
+                .nl()
+                .nl()
+                .s(" Execution Terminated because of No Capture in")
+                .i(nocapsum, 8)
+                .s(" Resonances.")
+                .nl()
+                .nl()
+                .nl()
+                .nl();
             self.e.tty(&t);
             self.e.lst(&t);
             self.e.enderror();
@@ -1477,7 +1555,14 @@ impl Recent {
                     self.lispar12(low, nlsj12);
                     if self.imedit != 0 {
                         let mut t = L::new();
-                        t.s(" ").rep(112, "=").nl().s(" Hybrid R-Function Resonance Parameters").nl().s(" ").rep(112, "=").nl();
+                        t.s(" ")
+                            .rep(112, "=")
+                            .nl()
+                            .s(" Hybrid R-Function Resonance Parameters")
+                            .nl()
+                            .s(" ")
+                            .rep(112, "=")
+                            .nl();
                         t.s("                                              Competitive Widths                          Exit Channel").nl();
                         t.s("      Energy    Neutron    Capture    Fission Reaction-1 Reaction-2 Reaction-3 Reaction-4 L-Values").nl();
                         t.s("        (eV)       (eV)       (eV)       (eV)       (eV)       (eV)       (eV)       (eV) L-1 L-2 L-3 L-4").nl();
@@ -1803,14 +1888,25 @@ impl Recent {
                     }
                     t.nl().s(&rule('=', 78)).nl().s(" Resonance Parameters").nl().s(&rule('=', 78)).nl();
                     t.s("      Energy     Level Competition    Neutron    Capture    Fission      Total").nl();
-                    t.x(12).s("    Spacing").rep(5, "      Width").nl().s(" ").rep(7, "       (eV)").nl().s(&rule('=', 78)).nl();
+                    t.x(12)
+                        .s("    Spacing")
+                        .rep(5, "      Width")
+                        .nl()
+                        .s(" ")
+                        .rep(7, "       (eV)")
+                        .nl()
+                        .s(&rule('=', 78))
+                        .nl();
                     self.e.lst(&t);
                     if self.imedit == 2 {
                         if lstint == 6 {
                             let mut t = L::new();
                             t.s(&rule('=', 78)).nl();
                             warn7(&mut t);
-                            t.s(" Unresolved Interpolation Law=").i(intx, 5).s(" (MUST be 1 to 5). Cannot Interpolate Unresolved Data.").nl();
+                            t.s(" Unresolved Interpolation Law=")
+                                .i(intx, 5)
+                                .s(" (MUST be 1 to 5). Cannot Interpolate Unresolved Data.")
+                                .nl();
                             t.s(" Correct Evaluated Data Before Using it for Calculations.").nl();
                             t.s(" If Data is NOT Corrected this Program will Abort During Calculations.").nl();
                             t.s(" Execution Terminated").nl().s(&rule('=', 78)).nl();
@@ -1821,7 +1917,13 @@ impl Recent {
                 }
                 if !skip_check && !(intx >= 1 && intx <= 5) {
                     let mut t = L::new();
-                    t.nl().nl().nl().s(" ERROR - Unresolved Interpolation Law=").i(intx, 5).s(" (MUST be 1 to 5).").nl();
+                    t.nl()
+                        .nl()
+                        .nl()
+                        .s(" ERROR - Unresolved Interpolation Law=")
+                        .i(intx, 5)
+                        .s(" (MUST be 1 to 5).")
+                        .nl();
                     t.s("         Cannot Interpolate Unresolved Data.").nl();
                     t.s("         Execution Terminated").nl().nl().nl().nl();
                     self.e.both(&t);
@@ -1874,7 +1976,16 @@ impl Recent {
         }
         if negsum > 0 {
             let mut t = L::new();
-            t.nl().nl().nl().s(" ERROR - Execution Terminated because of").i(negsum, 8).s(" Negative Widths.").nl().nl().nl().nl();
+            t.nl()
+                .nl()
+                .nl()
+                .s(" ERROR - Execution Terminated because of")
+                .i(negsum, 8)
+                .s(" Negative Widths.")
+                .nl()
+                .nl()
+                .nl()
+                .nl();
             self.e.tty(&t);
             self.e.lst(&t);
             self.e.enderror();
@@ -2060,7 +2171,13 @@ impl Recent {
             t.nl().nl().nl().s(" ERROR").nl().s(" Energy Dependent Scattering Radius Table Overflow").nl();
             t.s(" Interpolation Regions---").i(inx2, 6).s(" (Cannot Exceed").i(MAXSEC as i32, 6).s(")").nl();
             t.s(" Tabulated Energies------").i(inx4, 6).s(" (Cannot Exceed").i(MAXRHO as i32, 6).s(")").nl();
-            t.s(" Increase Dimension in COMMON/TABRHO/ and Re-Run").nl().s(" Execution Terminated.").nl().nl().nl().nl();
+            t.s(" Increase Dimension in COMMON/TABRHO/ and Re-Run")
+                .nl()
+                .s(" Execution Terminated.")
+                .nl()
+                .nl()
+                .nl()
+                .nl();
             self.e.both(&t);
             self.e.enderror();
         }
@@ -2075,7 +2192,12 @@ impl Recent {
         self.intrho[a..a + n].copy_from_slice(&it);
         if self.imedit > 0 {
             let mut t = L::new();
-            t.s(&rule('=', 78)).nl().s(" Energy Dependent Scattering Radius Interpolation Law").nl().s(&rule('=', 78)).nl();
+            t.s(&rule('=', 78))
+                .nl()
+                .s(" Energy Dependent Scattering Radius Interpolation Law")
+                .nl()
+                .s(&rule('=', 78))
+                .nl();
             t.i(n1, 5).s(" Interpolation Ranges").nl().i(n2, 5).s(" Tabulated Values").nl();
             t.s(&rule('=', 78)).nl().s(" Interpolation Law").nl().s(&rule('=', 78)).nl();
             t.s(" Index  Boundary       Law").nl().s(&rule('=', 78)).nl();

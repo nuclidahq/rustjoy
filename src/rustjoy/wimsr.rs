@@ -847,7 +847,8 @@ impl Wimsr {
                     let locf = nsigz * (it - 1 + ires * (ig - 1));
                     let locr = nsigz * (it - 1);
                     for jz in 1..=nsigz {
-                        let refflx = flxr[jz + locr] / log(beside(&self.egb, n, self.igref) / beside(&self.egb, n, self.igref + 1));
+                        let refflx = flxr[jz + locr]
+                            / log(beside(&self.egb, n, self.igref) / beside(&self.egb, n, self.igref + 1));
                         let mut x = self.flux[jz + locf] / log(self.egb[nfg + ig] / self.egb[nfg + ig + 1]);
                         x = x / refflx;
                         v[(jz - 1) as usize] = x;
@@ -1336,7 +1337,11 @@ impl Wimsr {
                 // check for fission spectrum consistency
                 if !jfspt {
                     if !jfspd || !jfspp {
-                        c.mess("xsecs ", "spectrum calculated from fission matrix", "only prompt contribution available");
+                        c.mess(
+                            "xsecs ",
+                            "spectrum calculated from fission matrix",
+                            "only prompt contribution available",
+                        );
                     }
                     for i in 1..=ngnd {
                         self.uff[i] = chi[i];

@@ -77,7 +77,7 @@ impl Fake {
 
     /// The text tape of this material alone.
     pub fn tape(&self) -> Tape {
-        tape_of(&[self.clone()])
+        tape_of(std::slice::from_ref(self))
     }
 
     pub fn evaluation(&self) -> Evaluation {

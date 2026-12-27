@@ -53,11 +53,7 @@ impl Ccccr {
         let l13r = self.l13 - 1 + nwh * MULT;
         let nwr = ngroup * (2 + ichist * (2 / (ichist + 1))) + 1;
         let l13i = l13r + nwr;
-        self.mem.write_parts(
-            c,
-            n4,
-            &[(MULT * l13h + 1, MULT * nwh), (l13r + 1, nwr), (l13i + 1, self.niso)],
-        );
+        self.mem.write_parts(c, n4, &[(MULT * l13h + 1, MULT * nwh), (l13r + 1, nwr), (l13i + 1, self.niso)]);
 
         //--set chi data
         // no set chi data provided
@@ -578,7 +574,8 @@ impl Ccccr {
                 self.mem.a4_set(locn, nu);
                 //--fission chi
                 for ispec in 1..=ichid {
-                    let locn = a + if ichid == 1 { fr.iptr(6) - 1 + j + nwd } else { mchi + (j - 1) * ichid + ispec - 1 };
+                    let locn =
+                        a + if ichid == 1 { fr.iptr(6) - 1 + j + nwd } else { mchi + (j - 1) * ichid + ispec - 1 };
                     if fr.c(ispec) != zero {
                         self.mem.a_set(locn, f64::from(self.mem.a(locn)) / fr.c(ispec));
                     }
@@ -987,10 +984,8 @@ impl Ccccr {
             c.io.so_latin1(&format!("      {}      {}", ffmt::i(i, 3), a6(&m.ta(12 + i))));
         }
         let mut next = (12 + niso) * MULT + 1;
-        c.io.so(
-            "\n           neutron velocity         upper energy\
-             \n group             (cm/sec)                 (ev)\n\n",
-        );
+        c.io.so("\n           neutron velocity         upper energy\
+             \n group             (cm/sec)                 (ev)\n\n");
         for j in 1..=ngroup {
             let v = reals([m.a(next - 1 + j), m.a(next - 1 + ngroup + j)].into_iter(), 21, 6);
             c.io.so(&format!(" {}{v}", ffmt::i(j, 5)));
@@ -1190,8 +1185,7 @@ impl Ccccr {
                     ));
                 } else if lordn > 1 {
                     // 9 columns on a line
-                    let head: Vec<String> =
-                        (0..lordn).map(|ii| format!(" order {}", ffmt::i(ii, 1))).collect();
+                    let head: Vec<String> = (0..lordn).map(|ii| format!(" order {}", ffmt::i(ii, 1))).collect();
                     let head: Vec<String> = head.chunks(9).map(|h| h.join("    ")).collect();
                     let rules: Vec<String> = (0..(lordn + 8) / 9).map(|k| rule((lordn - 9 * k).min(9))).collect();
                     c.io.so(&format!(
@@ -1239,7 +1233,9 @@ impl Ccccr {
             c.io.so(&format!("{head}{}  {v}", ffmt::i(initial, 3)));
             if at.len() > 9 {
                 // the format starts again with the integer
-                fatal_runtime("Fortran runtime error: Expected INTEGER for item 12 in formatted transfer, got CHARACTER");
+                fatal_runtime(
+                    "Fortran runtime error: Expected INTEGER for item 12 in formatted transfer, got CHARACTER",
+                );
             }
         };
         if lordn <= 1 {

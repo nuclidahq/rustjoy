@@ -54,11 +54,7 @@ fn tape_from_prepro(o: PreproTapeOutput) -> Tape {
 /// Run any PREPRO program in memory with virtual input files (`dict[str, bytes]`).
 /// Returns a dict `{"files": dict[str, bytes], "listing": str, "terminal": str}`.
 #[pyfunction]
-fn prepro_run<'py>(
-    py: Python<'py>,
-    program: &str,
-    files: &Bound<'py, PyDict>,
-) -> PyResult<Bound<'py, PyDict>> {
+fn prepro_run<'py>(py: Python<'py>, program: &str, files: &Bound<'py, PyDict>) -> PyResult<Bound<'py, PyDict>> {
     let mut in_files = Vec::with_capacity(files.len());
     for (k, v) in files.iter() {
         let name: String = k.extract()?;

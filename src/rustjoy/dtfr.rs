@@ -191,11 +191,7 @@ impl Dtfr {
 
         //--read  user input and write heading
         let time = c.timer();
-        c.io.so(&format!(
-            "\n dtfr...produce dtf format from groupr output{}{}s",
-            " ".repeat(24),
-            ffmt::f(time, 8, 1)
-        ));
+        c.io.so(&format!("\n dtfr...produce dtf format from groupr output{}{}s", " ".repeat(24), ffmt::f(time, 8, 1)));
         c.io.se(&format!("\n dtfr...{}{}s", " ".repeat(61), ffmt::f(time, 8, 1)));
         self.ruin(c);
         let mut nscr = 11;
@@ -714,7 +710,11 @@ impl Dtfr {
                                         }
                                         if self.kpos > 0 {
                                             if dnorm == ZERO {
-                                                c.error("dtfr", "delayed nubar required", "to add delayed chi to total.");
+                                                c.error(
+                                                    "dtfr",
+                                                    "delayed nubar required",
+                                                    "to add delayed chi to total.",
+                                                );
                                             }
                                             let locs = self.kpos + itabl * (jg - 1);
                                             sig[locs] = sig[locs] + dnorm * a[loca];

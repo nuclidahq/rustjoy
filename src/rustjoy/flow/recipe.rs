@@ -504,11 +504,11 @@ impl Leaf for Merger {
                 "Select takes one tape, but it gets a tuple of {} tapes; use Merger(requests) to merge them",
                 v.len()
             )),
-            (true, Shape::MaybeNone(_)) => Err(
-                "Select takes one tape, but it can get None (Sixpak gives None when there is no MF=6 data); \
+            (true, Shape::MaybeNone(_)) => {
+                Err("Select takes one tape, but it can get None (Sixpak gives None when there is no MF=6 data); \
                  use (Keep() & Sixpak()) | Merger(requests), which skips None"
-                    .into(),
-            ),
+                    .into())
+            }
             (true, s) => self.item_ok(0, s).map(|_| out),
             (false, Shape::Tuple(v)) => {
                 for (i, s) in v.iter().enumerate() {
@@ -611,9 +611,7 @@ impl Leaf for Sixpak {
             return Ok(Value::None);
         };
         let has_mat = mf9.records.iter().skip(1).any(|r| {
-            r.get(66..70)
-                .and_then(|f| std::str::from_utf8(f).ok()?.trim().parse::<i32>().ok())
-                .is_some_and(|m| m > 0)
+            r.get(66..70).and_then(|f| std::str::from_utf8(f).ok()?.trim().parse::<i32>().ok()).is_some_and(|m| m > 0)
         });
         if !has_mat {
             return Ok(Value::None);
@@ -803,9 +801,9 @@ impl Recipe {
     pub fn validate(&self) -> Result<()> {
         fn walk(c: &Compiled) -> Result<()> {
             match c {
-                Compiled::Leaf { leaf, path, .. } => leaf
-                    .validate()
-                    .map_err(|m| FlowError::setting(format!("{} ({})", path, leaf.describe()), m)),
+                Compiled::Leaf { leaf, path, .. } => {
+                    leaf.validate().map_err(|m| FlowError::setting(format!("{} ({})", path, leaf.describe()), m))
+                }
                 Compiled::Chain(v) | Compiled::Fork(v) => v.iter().try_for_each(walk),
             }
         }

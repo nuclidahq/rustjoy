@@ -10,7 +10,7 @@
 use crate::farr::F;
 use crate::ffmt;
 use crate::fio::{Io, RecW};
-use crate::fmath::{exp, log, log10, nint, int, powi, pow, sqrt};
+use crate::fmath::{exp, int, log, log10, nint, pow, powi, sqrt};
 use crate::util::{int_log10, ten_to};
 
 pub struct Ctx {
@@ -1598,7 +1598,7 @@ impl Ctx {
                     if math > mat {
                         igo = -1;
                     }
-                                        lbl = 200;
+                    lbl = 200;
                 }
                 120 => {
                     let (_math, mfh, _mth) = ff;
@@ -1618,7 +1618,7 @@ impl Ctx {
                     if mfh > mf {
                         igo = -1;
                     }
-                                        lbl = 200;
+                    lbl = 200;
                 }
                 130 => {
                     let (_math, _mfh, mth) = ff;
@@ -1639,7 +1639,7 @@ impl Ctx {
                     if mth > mt {
                         igo = -1;
                     }
-                                        lbl = 200;
+                    lbl = 200;
                 }
                 200 => {
                     let (math0, mfh0, _) = ff;

@@ -97,7 +97,19 @@ fn main() {
     // the formats NJOY uses, over a dense set of values
     for j in 0..2_000_000u64 {
         let x = value(&mut r);
-        for &(w, d, k) in &[(11usize, 8usize, 0i32), (11, 7, 1), (11, 6, 2), (11, 5, 3), (11, 4, 4), (11, 3, 5), (8, 3, 1), (10, 3, 0), (8, 1, 0), (12, 5, 0), (10, 4, 0)] {
+        for &(w, d, k) in &[
+            (11usize, 8usize, 0i32),
+            (11, 7, 1),
+            (11, 6, 2),
+            (11, 5, 3),
+            (11, 4, 4),
+            (11, 3, 5),
+            (8, 3, 1),
+            (10, 3, 0),
+            (8, 1, 0),
+            (12, 5, 0),
+            (10, 4, 0),
+        ] {
             let a = ffmt::fp(x, w, d, k);
             let b = ffmt::fp_ref(x, w, d, k);
             if a != b {
@@ -146,7 +158,11 @@ fn main() {
         if j % 2 == 0 {
             let n = 1 + r.below(14) as usize;
             for _ in 0..n {
-                let c = if r.below(3) == 0 { alpha[r.below(alpha.len() as u64) as usize] } else { b"0123456789"[r.below(10) as usize] };
+                let c = if r.below(3) == 0 {
+                    alpha[r.below(alpha.len() as u64) as usize]
+                } else {
+                    b"0123456789"[r.below(10) as usize]
+                };
                 f.push(c);
             }
         } else {
@@ -158,7 +174,11 @@ fn main() {
         let a = ffmt::read_f(&f, d);
         let b = ffmt::read_f_ref(&f, d);
         if !same(&a, &b) {
-            fail(&format!("read_f('{}',{})", String::from_utf8_lossy(&f), d), &format!("{:?}", a.map_err(|e| e.0)), &format!("{:?}", b.map_err(|e| e.0)));
+            fail(
+                &format!("read_f('{}',{})", String::from_utf8_lossy(&f), d),
+                &format!("{:?}", a.map_err(|e| e.0)),
+                &format!("{:?}", b.map_err(|e| e.0)),
+            );
         }
         let a = ffmt::read_i(&f).map_err(|e| e.0);
         let b = ffmt::read_i_ref(&f).map_err(|e| e.0);
@@ -206,7 +226,11 @@ fn main() {
             _ => {
                 let v = (r.next() >> 11) as f64 * 2f64.powi(r.below(64) as i32 - 52);
                 let v = f64::from_bits((v.to_bits() as i64 + r.below(5) as i64 - 2) as u64);
-                if r.below(2) == 0 { v } else { -v }
+                if r.below(2) == 0 {
+                    v
+                } else {
+                    -v
+                }
             }
         };
         let (a, b) = (rustjoy::fmath::nint(x), rustjoy::fmath::nint_ref(x));

@@ -599,8 +599,7 @@ impl Powr {
                             let loc = locnus + jg - 1;
                             let loca = l + lz;
                             let locf = l + lz;
-                            a[loc] = a[loc]
-                                + self.scr[loca + 1] * self.scr[loca + 2] * self.scr[locf] * self.cflux[jg];
+                            a[loc] = a[loc] + self.scr[loca + 1] * self.scr[loca + 2] * self.scr[locf] * self.cflux[jg];
                             dnorm = dnorm + self.scr[loca] * self.scr[loca + 1] * self.scr[loca + 2];
                             lbl = if ig < self.ngn { 160 } else { 200 };
                             continue;
@@ -767,8 +766,8 @@ impl Powr {
                                             if isg > 0 && nz >= iz {
                                                 index += ngnd;
                                             }
-                                            xtr[jg2c] = xtr[jg2c]
-                                                - self.scr[loca + 1] * self.scr[locf + 1] * self.flux[index];
+                                            xtr[jg2c] =
+                                                xtr[jg2c] - self.scr[loca + 1] * self.scr[locf + 1] * self.flux[index];
                                             if ip1opt != 0 {
                                                 let loc = jg2c + ngnd * (jg2c - 1);
                                                 self.elas[loc] = self.elas[loc]
@@ -908,7 +907,8 @@ impl Powr {
                             continue;
                         }
                         *jtemp -= 1;
-                        let strng = format!("use only {} temperatures for mat {}", ffmt::i(*jtemp, 2), ffmt::i(matd, 4));
+                        let strng =
+                            format!("use only {} temperatures for mat {}", ffmt::i(*jtemp, 2), ffmt::i(matd, 4));
                         c.mess("sfile4", &strng, "mti missing from higher temperatures");
                         lbl = 350;
                     }
@@ -956,7 +956,9 @@ impl Powr {
                         lbl = 500;
                     }
                     500 => {
-                        self.sf4out(c, matd, nmat, ntemp, jfiss, nina, locab0, locsf0, locnus, locxtr, locxs, &l1, &l2, &a);
+                        self.sf4out(
+                            c, matd, nmat, ntemp, jfiss, nina, locab0, locsf0, locnus, locxtr, locxs, &l1, &l2, &a,
+                        );
                         if nina != 3 {
                             lbl = 505;
                             continue;
@@ -1854,9 +1856,9 @@ impl Powr {
                                 lim = ncol;
                             }
                             let mut s = format!("{}{}{}", ffmt::i(ia, 3), ffmt::i(lone, 3), ffmt::i(ltwo, 3));
-                        if lim >= i1 {
-                            s.push_str("     ");
-                        }
+                            if lim >= i1 {
+                                s.push_str("     ");
+                            }
                             for i in i1..=lim {
                                 s.push_str(&pe(b[(i - 1) as usize], 12, 4));
                             }
@@ -1887,8 +1889,8 @@ impl Powr {
             1001, 1002, 5000, 5010, 6000, 8000, 8001, 13000, 14000, 24000, 25000, 26000, 28000, 29063, 47000, 48000,
             49000, 64154, 64155, 64156, 64157, 64158, 66164, 71176, 36083, 45103, 45105, 47109, 54131, 54135, 55133,
             55134, 55135, 60143, 60145, 61147, 61148, 61248, 62147, 62149, 62150, 62151, 62152, 63153, 63154, 63155,
-            401, 402, 92234, 92235, 92236, 92238, 93237, 94238, 94239, 94240, 94241, 94242, 95241, 95242, 95243,
-            96242, 96244, 1, 302, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            401, 402, 92234, 92235, 92236, 92238, 93237, 94238, 94239, 94240, 94241, 94242, 95241, 95242, 95243, 96242,
+            96244, 1, 302, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         ];
         let nreso = 4;
         const IDRESO: [i32; 20] = [92235, 92236, 92238, 94329, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -1905,7 +1907,13 @@ impl Powr {
         let nscr = self.nscr;
         let ngnd = self.ngnd;
         let newmat = self.newmat;
-        let idnto = |ip: i32| -> i32 { if ip >= 1 && ip <= 80 { IDNTO[(ip - 1) as usize] } else { 0 } };
+        let idnto = |ip: i32| -> i32 {
+            if ip >= 1 && ip <= 80 {
+                IDNTO[(ip - 1) as usize]
+            } else {
+                0
+            }
+        };
         let wl = |c: &mut Ctx, s: &str| c.io.write_line(nout, s);
         let wrows = |c: &mut Ctx, v: &[f64]| {
             for s in rows(v, 6, |x| pe(x, 12, 5)) {

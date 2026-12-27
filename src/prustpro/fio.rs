@@ -135,10 +135,7 @@ pub(crate) fn mem_program() -> Option<String> {
 
 /// Install a `MemContext` on the current thread for the duration of `f`,
 /// always restoring and returning it even if `f` unwinds.
-pub(crate) fn run_with_mem_context(
-    ctx: MemContext,
-    f: fn() -> !,
-) -> (Result<(), PreproExit>, MemContext) {
+pub(crate) fn run_with_mem_context(ctx: MemContext, f: fn() -> !) -> (Result<(), PreproExit>, MemContext) {
     MEM_CTX.with(|c| {
         *c.borrow_mut() = Some(ctx);
     });
@@ -163,8 +160,13 @@ enum Mode {
     Fresh,
     Read(BufReader<File>),
     Write(BufWriter<File>),
-    MemRead { data: Arc<Vec<u8>>, pos: usize },
-    MemWrite { buf: Vec<u8> },
+    MemRead {
+        data: Arc<Vec<u8>>,
+        pos: usize,
+    },
+    MemWrite {
+        buf: Vec<u8>,
+    },
     /// End of file was read (a further read is an error in gfortran;
     /// the PREPRO codes always stop at END=).
     Eof,
@@ -260,10 +262,7 @@ pub fn runtime_error(unit: i32, path: &str, msg: &str) -> ! {
     let m = if path.is_empty() {
         format!("At line 0 of file {} (unit = {})\nFortran runtime error: {}", prog, unit, msg)
     } else {
-        format!(
-            "At line 0 of file {} (unit = {}, file = '{}')\nFortran runtime error: {}",
-            prog, unit, path, msg
-        )
+        format!("At line 0 of file {} (unit = {}, file = '{}')\nFortran runtime error: {}", prog, unit, path, msg)
     };
     if mem_active() {
         std::panic::resume_unwind(Box::new(PreproExit::RuntimeError(m)));
@@ -387,10 +386,7 @@ impl Units {
             // file is left as it is until the first write.
             let _ = OpenOptions::new().write(true).create(true).truncate(false).open(&p);
         }
-        self.units.insert(
-            u,
-            Unit::Fmt(FmtUnit { path: p, mode: Mode::Fresh, nread: 0 }),
-        );
+        self.units.insert(u, Unit::Fmt(FmtUnit { path: p, mode: Mode::Fresh, nread: 0 }));
     }
 
     /// OPEN(u, FILE=path, STATUS='OLD', ERR=...): false if the file cannot
@@ -401,10 +397,8 @@ impl Units {
             return match mem_read_file(&p) {
                 Some(data) => {
                     self.close(u);
-                    self.units.insert(
-                        u,
-                        Unit::Fmt(FmtUnit { path: p, mode: Mode::MemRead { data, pos: 0 }, nread: 0 }),
-                    );
+                    self.units
+                        .insert(u, Unit::Fmt(FmtUnit { path: p, mode: Mode::MemRead { data, pos: 0 }, nread: 0 }));
                     true
                 }
                 None => false,
@@ -418,11 +412,7 @@ impl Units {
                 self.close(u);
                 self.units.insert(
                     u,
-                    Unit::Fmt(FmtUnit {
-                        path: p,
-                        mode: Mode::Read(BufReader::with_capacity(1 << 16, f)),
-                        nread: 0,
-                    }),
+                    Unit::Fmt(FmtUnit { path: p, mode: Mode::Read(BufReader::with_capacity(1 << 16, f)), nread: 0 }),
                 );
                 true
             }
@@ -561,7 +551,11 @@ impl Units {
             }
             Mode::Eof => {
                 let p = f.path.clone();
-                runtime_error(u, &p, "Sequential READ or WRITE not allowed after EOF marker, possibly use REWIND or BACKSPACE")
+                runtime_error(
+                    u,
+                    &p,
+                    "Sequential READ or WRITE not allowed after EOF marker, possibly use REWIND or BACKSPACE",
+                )
             }
             Mode::Write(_) | Mode::MemWrite { .. } => Rd::Eof,
             Mode::Fresh => unreachable!(),

@@ -5,8 +5,8 @@
 //!
 //! Arrays are 1-based as in the Fortran (element 0 is not used).
 
-use crate::prustpro::endfio::{dp, fint, in9, incore10, out9, terpit, zaholm, Endf};
 use crate::ffmt;
+use crate::prustpro::endfio::{dp, fint, in9, incore10, out9, terpit, zaholm, Endf};
 use crate::prustpro::fio::{self, Rd, Val, L};
 use crate::prustpro::linear::{blank, rdi};
 
@@ -402,19 +402,16 @@ impl Spectra {
         }
         let d = Self::dash();
         if self.modget == 0 {
-            self.both(format!("{d}\n  Requested Ranges\n{d}\n       Minimum       Maximum   \n     MAT MF  MT    MAT MF  MT\n{d}"));
+            self.both(format!(
+                "{d}\n  Requested Ranges\n{d}\n       Minimum       Maximum   \n     MAT MF  MT    MAT MF  MT\n{d}"
+            ));
         } else {
-            self.both(format!("{d}\n  Requested Ranges\n{d}\n       Minimum       Maximum   \n      ZA MF  MT     ZA MF  MT\n{d}"));
+            self.both(format!(
+                "{d}\n  Requested Ranges\n{d}\n       Minimum       Maximum   \n      ZA MF  MT     ZA MF  MT\n{d}"
+            ));
         }
         let rng = |l: &[u8]| -> Option<[i32; 6]> {
-            Some([
-                rdi(l, 0, 6)?,
-                rdi(l, 6, 2)?,
-                rdi(l, 8, 3)?,
-                rdi(l, 11, 6)?,
-                rdi(l, 17, 2)?,
-                rdi(l, 19, 3)?,
-            ])
+            Some([rdi(l, 0, 6)?, rdi(l, 6, 2)?, rdi(l, 8, 3)?, rdi(l, 11, 6)?, rdi(l, 17, 2)?, rdi(l, 19, 3)?])
         };
         let mut have = false;
         if self.istat1 != 1 {
@@ -448,7 +445,13 @@ impl Spectra {
         if self.mtmin[1] <= 0 {
             self.mtmin[1] = 0;
         }
-        if !(self.matmin[1] > 0 || self.mfmin[1] > 0 || self.mtmin[1] > 0 || self.matmax[1] > 0 || self.mfmax[1] > 0 || self.mtmax[1] > 0) {
+        if !(self.matmin[1] > 0
+            || self.mfmin[1] > 0
+            || self.mtmin[1] > 0
+            || self.matmax[1] > 0
+            || self.mfmax[1] > 0
+            || self.mtmax[1] > 0)
+        {
             self.matmax[1] = 9999;
             self.mfmax[1] = 99;
             self.mtmax[1] = 999;
@@ -1104,7 +1107,8 @@ impl Spectra {
     }
 
     fn spaceout(&mut self, x: &mut Vec<f64>, y: &mut Vec<f64>, narray: &mut usize, nts: usize) {
-        const ESPACE: [f64; 12] = [0.0, 0.0e6, 2.0e6, 3.0e6, 4.0e6, 6.0e6, 8.0e6, 10.0e6, 12.0e6, 14.0e6, 16.0e6, 18.0e6];
+        const ESPACE: [f64; 12] =
+            [0.0, 0.0e6, 2.0e6, 3.0e6, 4.0e6, 6.0e6, 8.0e6, 10.0e6, 12.0e6, 14.0e6, 16.0e6, 18.0e6];
         if *narray < 2 {
             let s = format!(" WARNING - ONLY{} ENERGIES (EXPECT 2 OR MORE)", ffmt::i(*narray as i32, 6));
             self.both(&s);
@@ -1187,7 +1191,9 @@ impl Spectra {
                 if self.eadd[kadd] == x[i1] && self.yadd[kadd] == y[i1] {
                     continue;
                 }
-                if (self.eadd[kadd] - x[i1]).abs() <= 0.001 * self.eadd[kadd] && (self.yadd[kadd] - y[i1]).abs() <= 0.001 * self.yadd[kadd] {
+                if (self.eadd[kadd] - x[i1]).abs() <= 0.001 * self.eadd[kadd]
+                    && (self.yadd[kadd] - y[i1]).abs() <= 0.001 * self.yadd[kadd]
+                {
                     continue;
                 }
                 kadd += 1;
@@ -1370,7 +1376,8 @@ impl Spectra {
                         if !go180 {
                             loop {
                                 // label 130
-                                xn2p1 = if xn2 <= 0.0 || intype == 4 { 0.5 * (xn2 + xn2p2) } else { (xn2 * xn2p2).sqrt() };
+                                xn2p1 =
+                                    if xn2 <= 0.0 || intype == 4 { 0.5 * (xn2 + xn2p2) } else { (xn2 * xn2p2).sqrt() };
                                 incore10(&mut xn2p1);
                                 if xn2p1 <= xn2 || xn2p1 >= xn2p2 {
                                     go180 = true;
@@ -1822,7 +1829,13 @@ impl Spectra {
                         G::L50 => {
                             dxc = dxc.abs();
                             if m != self.ithin3 {
-                                g = if dxc > 0.0 { G::L120 } else if m <= self.ithin3 { G::L130 } else { G::L120 };
+                                g = if dxc > 0.0 {
+                                    G::L120
+                                } else if m <= self.ithin3 {
+                                    G::L130
+                                } else {
+                                    G::L120
+                                };
                             } else if dxc <= 0.0 {
                                 g = G::L140;
                             } else {
@@ -1975,7 +1988,6 @@ impl Spectra {
         }
         self.n2tot = self.n2scr + self.ithin1;
     }
-
 
     fn copout(&mut self) {
         let ld = self.io.ld;
@@ -2340,7 +2352,8 @@ impl Slatec {
         if !self.lgmc_init {
             self.nalgm = initds(&ALGMCS, 15, d1mach(3));
             self.lgmc_xbig = 1.0 / d1mach(3).sqrt();
-            self.lgmc_xmax = crate::fmath::exp(crate::fmath::log(d1mach(2) / 12.0).min(-crate::fmath::log(12.0 * d1mach(1))));
+            self.lgmc_xmax =
+                crate::fmath::exp(crate::fmath::log(d1mach(2) / 12.0).min(-crate::fmath::log(12.0 * d1mach(1))));
             self.lgmc_init = true;
         }
         if x < 10.0 {

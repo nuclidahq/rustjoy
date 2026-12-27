@@ -204,6 +204,7 @@ impl ScatteringLaw {
         if self.mat < 1 || self.mat > 9999 {
             return Err(format!("the MAT number must be 1 to 9999, not {}", self.mat));
         }
+        #[allow(clippy::neg_cmp_op_on_partial_ord)] // true for a NaN also
         if !(self.mass_ratio > 0.0) || !(self.free_cross_section > 0.0) || self.atoms < 1 {
             return Err("the mass ratio, the free cross section and the atoms must be more than 0".into());
         }
@@ -225,7 +226,11 @@ fn setting(operation: &str, message: impl Into<String>) -> FlowError {
 }
 
 fn record(operation: &str, listing: &[u8], terminal: &[u8]) -> Record {
-    Record::new(operation.to_string(), String::from_utf8_lossy(listing).into_owned(), String::from_utf8_lossy(terminal).into_owned())
+    Record::new(
+        operation.to_string(),
+        String::from_utf8_lossy(listing).into_owned(),
+        String::from_utf8_lossy(terminal).into_owned(),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -333,8 +338,7 @@ fn with_tape_label(tape: &crate::tape::Tape) -> crate::tape::Tape {
     }
     label.extend_from_slice(&[b' '; 66]);
     label.resize(20 + 136, 0);
-    let records: crate::tape::RecordBuf =
-        std::iter::once(&label[..]).chain(tape.records.iter().skip(1)).collect();
+    let records: crate::tape::RecordBuf = std::iter::once(&label[..]).chain(tape.records.iter().skip(1)).collect();
     crate::tape::Tape::from_records(Mode::Binary, records)
 }
 
@@ -406,9 +410,9 @@ pub fn resxs_with(parts: &[(&str, &Pointwise)], settings: &Resxs, options: &Opti
     if let Some(m) = settings.max_temperatures.filter(|&m| m < 1) {
         return Err(setting(S, format!("max_temperatures must be 1 or more, not {}", m)));
     }
-    let maxt = settings.max_temperatures.unwrap_or_else(|| {
-        parts.iter().map(|(_, p)| p.temperatures().len() as i32).max().unwrap_or(1)
-    });
+    let maxt = settings
+        .max_temperatures
+        .unwrap_or_else(|| parts.iter().map(|(_, p)| p.temperatures().len() as i32).max().unwrap_or(1));
     let o = api::ResxsrOpts {
         materials: parts.iter().enumerate().map(|(i, (n, p))| (n.to_string(), p.material().mat, i)).collect(),
         maxt,

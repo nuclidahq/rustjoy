@@ -17,7 +17,7 @@
 #![allow(unused_assignments)]
 
 use crate::endf::Ctx;
-use crate::farr::{RV, F};
+use crate::farr::{F, RV};
 use crate::ffmt;
 use crate::fio::{geti, getr, Kind, Val};
 use crate::fmath::{exp, int, log, log10, nint, pow, powi};
@@ -251,7 +251,8 @@ impl Plotr {
             &format!("{}{}{}{} /", ffmt::i(lori, 2), ffmt::i(istyle, 2), ffmt::f(size, 8, 3), ffmt::i(ipcol, 8)),
         );
         //  default page size is paper size with 0.5in margins all around
-        let (xpage, ypage) = if lori == 0 { (xpaper - xmarg, ypaper - ymarg) } else { (ypaper - xmarg, xpaper - ymarg) };
+        let (xpage, ypage) =
+            if lori == 0 { (xpaper - xmarg, ypaper - ymarg) } else { (ypaper - xmarg, xpaper - ymarg) };
 
         // the locals of the Fortran routine (those without a value at the
         // start are 0 here)
@@ -375,9 +376,39 @@ impl Plotr {
         macro_rules! frame_in {
             () => {
                 Frame {
-                    iplot, iwcol, itype, jtype, igrid, xleft, xright, xstep, ybot, ytop, ystep, rbot, rtop,
-                    rstep, t1: t1.clone(), t2: t2.clone(), xl: xl.clone(), yl: yl.clone(), rl: rl.clone(),
-                    nx, ny, nr, xv, yv, zv, x3, y3, z3, xll, yll, ww, wh, wr,
+                    iplot,
+                    iwcol,
+                    itype,
+                    jtype,
+                    igrid,
+                    xleft,
+                    xright,
+                    xstep,
+                    ybot,
+                    ytop,
+                    ystep,
+                    rbot,
+                    rtop,
+                    rstep,
+                    t1: t1.clone(),
+                    t2: t2.clone(),
+                    xl: xl.clone(),
+                    yl: yl.clone(),
+                    rl: rl.clone(),
+                    nx,
+                    ny,
+                    nr,
+                    xv,
+                    yv,
+                    zv,
+                    x3,
+                    y3,
+                    z3,
+                    xll,
+                    yll,
+                    ww,
+                    wh,
+                    wr,
                 }
             };
         }
@@ -624,8 +655,7 @@ impl Plotr {
 
                     //--read plotting parameters for next 2d curve
                     if i3d == 0 {
-                        let v =
-                            c.io.input.read(&[Kind::Int, Kind::Int, Kind::Int, Kind::Int, Kind::Int, Kind::Int]);
+                        let v = c.io.input.read(&[Kind::Int, Kind::Int, Kind::Int, Kind::Int, Kind::Int, Kind::Int]);
                         icon = geti(&v[0], 0);
                         isym = geti(&v[1], 0);
                         idash = geti(&v[2], 0);
@@ -666,14 +696,8 @@ impl Plotr {
 
                     //--read parameters for plotting 3d surface
                     } else {
-                        let v = c.io.input.read(&[
-                            Kind::Real,
-                            Kind::Real,
-                            Kind::Real,
-                            Kind::Real,
-                            Kind::Real,
-                            Kind::Real,
-                        ]);
+                        let v =
+                            c.io.input.read(&[Kind::Real, Kind::Real, Kind::Real, Kind::Real, Kind::Real, Kind::Real]);
                         xv = getr(&v[0], dxv);
                         yv = getr(&v[1], dyv);
                         zv = getr(&v[2], dzv);
@@ -1912,7 +1936,9 @@ impl Plotr {
                     }
                     if c.mfh == mfd && c.mth == mtd {
                         let mut f = frame_in!();
-                        self.gg3d(c, nin, nplt, iauto, mfd, mtd, &mut f, ngn, ngg, locngn, locngg, jbase, &mut aa, &mut a);
+                        self.gg3d(
+                            c, nin, nplt, iauto, mfd, mtd, &mut f, ngn, ngg, locngn, locngg, jbase, &mut aa, &mut a,
+                        );
                         frame_out!(f);
                         lab = if iauto > 0 { 321 } else { 110 };
                         continue;
@@ -3079,7 +3105,17 @@ impl Plotr {
 
     /// Retrieve y4(x) for a MF4 list structure. Call with x=0 to
     /// initialize. As in the Fortran, `idis` is not set.
-    fn gety4(&mut self, c: &mut Ctx, x: f64, xnext: &mut f64, _idis: &mut i32, y4: &mut f64, nth: i32, nin: i32, a: &mut F) {
+    fn gety4(
+        &mut self,
+        c: &mut Ctx,
+        x: f64,
+        xnext: &mut f64,
+        _idis: &mut i32,
+        y4: &mut f64,
+        nth: i32,
+        nin: i32,
+        a: &mut F,
+    ) {
         let (mut nb, mut nw) = (0i32, 0i32);
         let g = &mut self.g4;
 
@@ -3372,30 +3408,175 @@ fn fixl7(c: &mut Ctx, itape: i32, aa: &mut F, maa: i32, a: &mut F, nb: &mut i32,
 
 /// The reaction names of `rname`, `hndf(1:415)`.
 const HNDF_HEAD: [&str; 150] = [
-    "total     ", "elastic   ", "nonelastic", "inelastic ", "(n,x)     ", "(n,2n_1f) ", "(n,2n_2f) ", "(n,2n_3f) ",
-    "(n,2n_4f) ", "(n,x)     ", "(n,2nd)   ", "(n,x)     ", "(n,x)     ", "(n,x)     ", "(n,x)     ", "(n,2n)    ",
-    "(n,3n)    ", "fission   ", "(n,f)     ", "(n,n''f)  ", "(n,2nf)   ", "(n,n''a)  ", "(n,n'')3a ", "(n,2n)a   ",
-    "(n,3n)a   ", "(n,2n)iso ", "(n,abs)   ", "(n,n''p)  ", "(n,n''a)  ", "(n,2n)2a  ", "(n,x)     ", "(n,n''d)  ",
-    "(n,n''t)  ", "(n,n''he3)", "(n,n'')d2a", "(n,n'')t2a", "(n,4n)    ", "(n,3nf)   ", "(n,x)     ", "(n,x)     ",
-    "(n,2np)   ", "(n,3np)   ", "(n,n2p)   ", "(n,npa)   ", "(n,x)     ", "(n,2n_1s) ", "(n,2n_2s) ", "(n,2n_3s) ",
-    "(n,2n_4s) ", "(n,x)     ", "(n,n_1)   ", "(n,n_2)   ", "(n,n_3)   ", "(n,n_4)   ", "(n,n_5)   ", "(n,n_6)   ",
-    "(n,n_7)   ", "(n,n_8)   ", "(n,n_9)   ", "(n,n_10)  ", "(n,n_11)  ", "(n,n_12)  ", "(n,n_13)  ", "(n,n_14)  ",
-    "(n,n_15)  ", "(n,n_16)  ", "(n,n_17)  ", "(n,n_18)  ", "(n,n_19)  ", "(n,n_20)  ", "(n,n_21)  ", "(n,n_22)  ",
-    "(n,n_23)  ", "(n,n_24)  ", "(n,n_25)  ", "(n,n_26)  ", "(n,n_27)  ", "(n,n_28)  ", "(n,n_29)  ", "(n,n_30)  ",
-    "(n,n_31)  ", "(n,n_32)  ", "(n,n_33)  ", "(n,n_34)  ", "(n,n_35)  ", "(n,n_36)  ", "(n,n_37)  ", "(n,n_38)  ",
-    "(n,n_39)  ", "(n,n_40)  ", "(n,n_c)   ", "(n,x)     ", "(n,x)     ", "(n,x)     ", "(n,x)     ", "(n,x)     ",
-    "(n,x)     ", "(n,x)     ", "(n,n'')g  ", "(n,x)     ", "(n,parab) ", "(n,g)     ", "(n,p)     ", "(n,d)     ",
-    "(n,t)     ", "(n,he3)   ", "(n,a)     ", "(n,2a)    ", "(n,3a)    ", "(n,x)     ", "(n,2p)    ", "(n,pa)    ",
-    "(n,t2a)   ", "(n,d2a)   ", "(n,pd)    ", "(n,pt)    ", "(n,da)    ", "(n,x)     ", "(n,x)     ", "(n,dest)  ",
-    "(n,x)     ", "(n,x)     ", "(n,x)     ", "(n,x)     ", "(n,x)     ", "(n,x)     ", "(n,x)     ", "(n,x)     ",
-    "(n,x)     ", "(n,x)     ", "(n,x)     ", "(n,x)     ", "(n,x)     ", "(n,x)     ", "(n,x)     ", "(n,x)     ",
-    "(n,x)     ", "(n,x)     ", "(n,x)     ", "(n,x)     ", "(n,x)     ", "(n,x)     ", "(n,x)     ", "(n,x)     ",
-    "(n,x)     ", "(n,x)     ", "(n,x)     ", "(n,x)     ", "(n,x)     ", "(n,p_0)   ",
+    "total     ",
+    "elastic   ",
+    "nonelastic",
+    "inelastic ",
+    "(n,x)     ",
+    "(n,2n_1f) ",
+    "(n,2n_2f) ",
+    "(n,2n_3f) ",
+    "(n,2n_4f) ",
+    "(n,x)     ",
+    "(n,2nd)   ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,2n)    ",
+    "(n,3n)    ",
+    "fission   ",
+    "(n,f)     ",
+    "(n,n''f)  ",
+    "(n,2nf)   ",
+    "(n,n''a)  ",
+    "(n,n'')3a ",
+    "(n,2n)a   ",
+    "(n,3n)a   ",
+    "(n,2n)iso ",
+    "(n,abs)   ",
+    "(n,n''p)  ",
+    "(n,n''a)  ",
+    "(n,2n)2a  ",
+    "(n,x)     ",
+    "(n,n''d)  ",
+    "(n,n''t)  ",
+    "(n,n''he3)",
+    "(n,n'')d2a",
+    "(n,n'')t2a",
+    "(n,4n)    ",
+    "(n,3nf)   ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,2np)   ",
+    "(n,3np)   ",
+    "(n,n2p)   ",
+    "(n,npa)   ",
+    "(n,x)     ",
+    "(n,2n_1s) ",
+    "(n,2n_2s) ",
+    "(n,2n_3s) ",
+    "(n,2n_4s) ",
+    "(n,x)     ",
+    "(n,n_1)   ",
+    "(n,n_2)   ",
+    "(n,n_3)   ",
+    "(n,n_4)   ",
+    "(n,n_5)   ",
+    "(n,n_6)   ",
+    "(n,n_7)   ",
+    "(n,n_8)   ",
+    "(n,n_9)   ",
+    "(n,n_10)  ",
+    "(n,n_11)  ",
+    "(n,n_12)  ",
+    "(n,n_13)  ",
+    "(n,n_14)  ",
+    "(n,n_15)  ",
+    "(n,n_16)  ",
+    "(n,n_17)  ",
+    "(n,n_18)  ",
+    "(n,n_19)  ",
+    "(n,n_20)  ",
+    "(n,n_21)  ",
+    "(n,n_22)  ",
+    "(n,n_23)  ",
+    "(n,n_24)  ",
+    "(n,n_25)  ",
+    "(n,n_26)  ",
+    "(n,n_27)  ",
+    "(n,n_28)  ",
+    "(n,n_29)  ",
+    "(n,n_30)  ",
+    "(n,n_31)  ",
+    "(n,n_32)  ",
+    "(n,n_33)  ",
+    "(n,n_34)  ",
+    "(n,n_35)  ",
+    "(n,n_36)  ",
+    "(n,n_37)  ",
+    "(n,n_38)  ",
+    "(n,n_39)  ",
+    "(n,n_40)  ",
+    "(n,n_c)   ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,n'')g  ",
+    "(n,x)     ",
+    "(n,parab) ",
+    "(n,g)     ",
+    "(n,p)     ",
+    "(n,d)     ",
+    "(n,t)     ",
+    "(n,he3)   ",
+    "(n,a)     ",
+    "(n,2a)    ",
+    "(n,3a)    ",
+    "(n,x)     ",
+    "(n,2p)    ",
+    "(n,pa)    ",
+    "(n,t2a)   ",
+    "(n,d2a)   ",
+    "(n,pd)    ",
+    "(n,pt)    ",
+    "(n,da)    ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,dest)  ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,x)     ",
+    "(n,p_0)   ",
 ];
 
 const HNDF_TAIL: [&str; 16] = [
-    "free gas  ", "H(H2O)    ", "poly      ", "          ", "H(ZrH) inc", "H(ZrH) coh", "benzine   ", "D(D2O)    ",
-    "graph inc ", "graph coh ", "Be inc    ", "Be coh    ", "BeO inc   ", "BeO coh   ", "Zr(ZrH)inc", "Zr(ZrH)coh",
+    "free gas  ",
+    "H(H2O)    ",
+    "poly      ",
+    "          ",
+    "H(ZrH) inc",
+    "H(ZrH) coh",
+    "benzine   ",
+    "D(D2O)    ",
+    "graph inc ",
+    "graph coh ",
+    "Be inc    ",
+    "Be coh    ",
+    "BeO inc   ",
+    "BeO coh   ",
+    "Zr(ZrH)inc",
+    "Zr(ZrH)coh",
 ];
 
 /// `hndf(i)` of `rname`, for i in 1 to 415. Entries 151 to 399 are the

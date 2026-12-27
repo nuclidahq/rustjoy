@@ -11,10 +11,10 @@
 
 use std::ops::{Add, Div, Mul, Sub};
 
-#[cfg(target_arch = "x86_64")]
-use std::arch::x86_64::*;
 #[cfg(target_arch = "aarch64")]
 use std::arch::aarch64::*;
+#[cfg(target_arch = "x86_64")]
+use std::arch::x86_64::*;
 
 /// Two `f64` lanes.
 #[derive(Clone, Copy)]
@@ -187,9 +187,7 @@ impl F2 {
 }
 
 /// `N` lanes of `f64`, for a loop that is written once for `F2` and `F4`.
-pub trait Lanes:
-    Copy + Add<Output = Self> + Sub<Output = Self> + Mul<Output = Self> + Div<Output = Self>
-{
+pub trait Lanes: Copy + Add<Output = Self> + Sub<Output = Self> + Mul<Output = Self> + Div<Output = Self> {
     const N: usize;
     /// `x` in all the lanes.
     fn all(x: f64) -> Self;

@@ -38,6 +38,10 @@ The output of all the modules is the same as before, but for the two cases under
 
 ### Changed
 
+* Rust: the crate does not compile with `panic = "abort"`. Before, an NJOY or
+  PREPRO error stopped the whole process with no message with that setting.
+* CI checks the code with `cargo fmt` (`rustfmt.toml`), and with clippy with no
+  warnings.
 * Faster: SIGMA1, RECENT, RECONR and BROADR, and the PREPRO operations that
   get binary NJOY data (for example `Select`). See `docs/PERFORMANCE.md`.
 * Faster, for the cases where an optimised NJOY2016 was faster than rustjoy:

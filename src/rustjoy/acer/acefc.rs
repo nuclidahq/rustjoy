@@ -4,7 +4,9 @@
 //! `acefp.rs`.
 
 use super::acecm::{fix, ilines, len_trim, mtname, ptitle, rows, vlines};
-use super::acefile::{read_header, read_xss_bin, read_xss_text, write_bin, write_header_text, AceId, FirstLine, ALL_INTS};
+use super::acefile::{
+    read_header, read_xss_bin, read_xss_text, write_bin, write_header_text, AceId, FirstLine, ALL_INTS,
+};
 use super::{rd_a, rd_f, Acer};
 use crate::endf::Ctx;
 use crate::farr::RV;
@@ -1110,7 +1112,12 @@ pub fn consis(c: &mut Ctx, f: &Fc, xss: &mut RV) {
                         for im in 1..=nk {
                             let v = xss[k1 + im - 1];
                             if v < -oneup || v > oneup {
-                                c.io.so(&format!("   consis: mu out of range for {} at e={}{}", nm, e14(xss[na + ie]), e14(v)));
+                                c.io.so(&format!(
+                                    "   consis: mu out of range for {} at e={}{}",
+                                    nm,
+                                    e14(xss[na + ie]),
+                                    e14(v)
+                                ));
                                 nerr += 1;
                             }
                             if im > 1 && v <= xss[k1 + im - 2] {
@@ -1233,7 +1240,7 @@ pub fn consis(c: &mut Ctx, f: &Fc, xss: &mut RV) {
                 if law == 18 {
                     // (only moves the pointer)
 
-                //--law4 and law44
+                    //--law4 and law44
                 } else if law == 4 || law == 44 {
                     let j = x(xss, l);
                     if j != 0 {
@@ -1282,7 +1289,12 @@ pub fn consis(c: &mut Ctx, f: &Fc, xss: &mut RV) {
                                     nerr += 1;
                                 }
                                 if cc < zero || cc > oplus {
-                                    c.io.so(&format!("   consis: bad cumm. prob for {} at {} ->{}", nm, e14(e), e13(ep)));
+                                    c.io.so(&format!(
+                                        "   consis: bad cumm. prob for {} at {} ->{}",
+                                        nm,
+                                        e14(e),
+                                        e13(ep)
+                                    ));
                                     nerr += 1;
                                 }
                                 if cc < clast {
@@ -1314,7 +1326,12 @@ pub fn consis(c: &mut Ctx, f: &Fc, xss: &mut RV) {
                                     }
                                 }
                                 if cc < zero || cc > oplus {
-                                    c.io.so(&format!("   consis: bad cumm. prob. for {}at{} ->{}", nm, e14(e), e13(ep)));
+                                    c.io.so(&format!(
+                                        "   consis: bad cumm. prob. for {}at{} ->{}",
+                                        nm,
+                                        e14(e),
+                                        e13(ep)
+                                    ));
                                     nerr += 1;
                                 }
                                 if cc < clast {
@@ -1336,7 +1353,9 @@ pub fn consis(c: &mut Ctx, f: &Fc, xss: &mut RV) {
                         if n2big > 0 {
                             let ishift = n2big - 1;
                             if ishift == 0 {
-                                c.io.so("   consis: shifting one eprime greater than epmax and renorming the distribution");
+                                c.io.so(
+                                    "   consis: shifting one eprime greater than epmax and renorming the distribution",
+                                );
                             } else {
                                 c.io.so(&format!(
                                     "   consis: shifting one eprime greater than epmax, removing {} eprimes and renorming the distribution",
@@ -1347,7 +1366,8 @@ pub fn consis(c: &mut Ctx, f: &Fc, xss: &mut RV) {
                             xss[loci] = nnew as f64;
                             xss[loci + nnew] = sigfig(epmax, 7, -1);
                             if intt == 1 {
-                                let p = (1.0 - xss[loci + nnew - 1 + 2 * nn]) / (xss[loci + nnew] - xss[loci + nnew - 1]);
+                                let p =
+                                    (1.0 - xss[loci + nnew - 1 + 2 * nn]) / (xss[loci + nnew] - xss[loci + nnew - 1]);
                                 xss[loci + nnew - 1 + nn] = p;
                                 xss[loci + nnew + nn] = p;
                             } else {
@@ -1466,8 +1486,14 @@ pub fn consis(c: &mut Ctx, f: &Fc, xss: &mut RV) {
         if lurf == 1 {
             c.io.so("     tables are factors (lssf=1)");
         }
-        let what = ["probability value", "total cross section/factor", "elastic cross section/factor",
-            "fission cross section/factor", "capture cross section/factor", "heating cross section/factor"];
+        let what = [
+            "probability value",
+            "total cross section/factor",
+            "elastic cross section/factor",
+            "fission cross section/factor",
+            "capture cross section/factor",
+            "heating cross section/factor",
+        ];
         for ie in 1..=nure {
             c.io.so(&format!("\n energy={}", e14(xss[iurpt + 5 + ie])));
             let ll = iurpt + 5 + nure + (ie - 1) * 6 * nurb;
@@ -1708,7 +1734,12 @@ pub fn consis(c: &mut Ctx, f: &Fc, xss: &mut RV) {
                             let cc = xss[j + 2 * nn + loci];
                             if law == 4 {
                                 if cc < zero || cc > oplus {
-                                    c.io.so(&format!("   consis: bad law4 cumm. prob for {} at {} ->{}", nm, e14(e), e13(ep)));
+                                    c.io.so(&format!(
+                                        "   consis: bad law4 cumm. prob for {} at {} ->{}",
+                                        nm,
+                                        e14(e),
+                                        e13(ep)
+                                    ));
                                     nerr += 1;
                                 }
                                 if cc < clast {
@@ -1753,7 +1784,12 @@ pub fn consis(c: &mut Ctx, f: &Fc, xss: &mut RV) {
                                 clast = cc;
                             } else {
                                 if cc < zero || cc > oplus {
-                                    c.io.so(&format!(" consis: bad law61 cumm. prob for {} at {} ->{}", nm, e14(e), e13(ep)));
+                                    c.io.so(&format!(
+                                        " consis: bad law61 cumm. prob for {} at {} ->{}",
+                                        nm,
+                                        e14(e),
+                                        e13(ep)
+                                    ));
                                     nerr += 1;
                                 }
                                 if cc < clast {
@@ -3138,12 +3174,7 @@ fn aceppp(c: &mut Ctx, f: &Fc, xss: &RV) {
                     i6(mtrn),
                     ffmt::i(nlaw, 1)
                 ));
-                c.io.so(&format!(
-                    "\n    law ={}{}st of{} laws\n",
-                    ffmt::i(law, 2),
-                    ffmt::i(nlaw, 5),
-                    ffmt::i(nlaw, 2)
-                ));
+                c.io.so(&format!("\n    law ={}{}st of{} laws\n", ffmt::i(law, 2), ffmt::i(nlaw, 5), ffmt::i(nlaw, 2)));
                 k += 3;
                 let m = x(loct + 3);
                 loct += 3;

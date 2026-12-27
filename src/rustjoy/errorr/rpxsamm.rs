@@ -50,8 +50,8 @@ impl Errorr {
         let mut spin = 0.0f64;
         let mut ap = 0.0f64;
         self.samm.rdsammy(
-            c, self.nscr6, ier, &mut jnow, self.nro, self.naps, self.lrf, el, eh, &mut enode, &mut nodes, NODMAX, &mut spin,
-            &mut ap, &mut b, MAXB,
+            c, self.nscr6, ier, &mut jnow, self.nro, self.naps, self.lrf, el, eh, &mut enode, &mut nodes, NODMAX,
+            &mut spin, &mut ap, &mut b, MAXB,
         );
         let mut nresp = 1;
         let mut ncoef = 0;
@@ -101,11 +101,8 @@ impl Errorr {
                     l1 += nw;
                 }
                 if l1 > nwscr {
-                    let strng2 = format!(
-                        "require={}  supply={} for nwds given in s.covout",
-                        ffmt::i(l1, 8),
-                        ffmt::i(nwscr, 8)
-                    );
+                    let strng2 =
+                        format!("require={}  supply={} for nwds given in s.covout", ffmt::i(l1, 8), ffmt::i(nwscr, 8));
                     c.error("rpxsamm", "storage exceeded", &strng2);
                 }
                 let lptr = self.lptr;
@@ -284,9 +281,7 @@ impl Errorr {
             nnn = nmtres + 2;
         }
         let nnn = nnn as usize;
-        let sidx = |n1: i32, i1: i32, n3: i32| -> usize {
-            ((n1 - 1) + nmt * ((i1 - 1) + ngn * (n3 - 1))) as usize
-        };
+        let sidx = |n1: i32, i1: i32, n3: i32| -> usize { ((n1 - 1) + nmt * ((i1 - 1) + ngn * (n3 - 1))) as usize };
         let mut sens = vec![0.0f64; (nmt * ngn * nresp).max(0) as usize];
         // sens of one group, in the order in which it is used
         let mut group = RM::new(nresp.max(0) as usize, nmt.max(0) as usize);
@@ -355,7 +350,8 @@ impl Errorr {
                         std::mem::swap(&mut sigp, &mut sigpn);
                         std::mem::swap(&mut sigx, &mut sigxn);
                     } else {
-                        self.samm.cssammy(c, ee, &mut sigp, &mut siga, &mut sigx, &mmtres, nmtres, ncoef, nresp, ier, &b);
+                        self.samm
+                            .cssammy(c, ee, &mut sigp, &mut siga, &mut sigx, &mmtres, nmtres, ncoef, nresp, ier, &b);
                         if ee > enode[nodes] {
                             for n1 in 1..=nmtres + 2 {
                                 sigp[n1] = 0.0;
@@ -440,7 +436,8 @@ impl Errorr {
                         }
                         if k2 != 0 {
                             let de = self.akxy_k(n2, n1, k) * (ee - eel);
-                            let col = |s: &RM| (k2 - 1) as usize * s.n1..(k2 - 1) as usize * s.n1 + nresp.max(0) as usize;
+                            let col =
+                                |s: &RM| (k2 - 1) as usize * s.n1..(k2 - 1) as usize * s.n1 + nresp.max(0) as usize;
                             let x = sigx.v[col(&sigx)].iter().zip(&sigxl.v[col(&sigxl)]);
                             for (s, (x, xl)) in group.col_mut(n1).iter_mut().zip(x) {
                                 *s = *s + de * (x * wt + xl * wtl) / 2.0;

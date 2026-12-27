@@ -738,29 +738,17 @@ pub fn leapr(o: &LeaprOpts, opts: &Options) -> Result<TapeOutput, NjoyError> {
     let mut cards = format!("{}/\n{}/\n", out, quoted(&o.title));
     cards.push_str(&card(&[int(ntemp as i32), int(o.iprint), int(o.nphon)]));
     cards.push_str(&card(&[int(o.mat), Some(real(o.za)), int(o.isabt), int(o.ilog), Some(real(o.smin))]));
-    cards.push_str(&card(&[
-        Some(real(o.awr)),
-        Some(real(o.spr)),
-        int(o.npr),
-        int(o.iel),
-        int(o.ncold),
-        int(o.nsk),
-    ]));
+    cards.push_str(&card(&[Some(real(o.awr)), Some(real(o.spr)), int(o.npr), int(o.iel), int(o.ncold), int(o.nsk)]));
     match &o.secondary {
         None => cards.push_str("0/\n"),
-        Some(s) => cards.push_str(&card(&[
-            int(1),
-            Some(real(s.b7)),
-            Some(real(s.aws)),
-            Some(real(s.sps)),
-            int(s.mss),
-        ])),
+        Some(s) => cards.push_str(&card(&[int(1), Some(real(s.b7)), Some(real(s.aws)), Some(real(s.sps)), int(s.mss)])),
     }
     cards.push_str(&card(&[int(o.alpha.len() as i32), int(o.beta.len() as i32), int(o.lat)]));
     cards.push_str(&reals(&o.alpha));
     cards.push_str(&reals(&o.beta));
     leapr_temps(&mut cards, o, &o.temperatures);
     if let Some(s) = &o.secondary {
+        #[allow(clippy::neg_cmp_op_on_partial_ord)] // true for a NaN also
         if !(s.b7 > 0.0) {
             leapr_temps(&mut cards, o, &s.temperatures);
         }
@@ -995,7 +983,17 @@ pub struct GrouprFlux {
 
 impl Default for GrouprFlux {
     fn default() -> GrouprFlux {
-        GrouprFlux { fehi: 0.0, sigpot: 0.0, nflmax: 0, jsigz: 1, alpha2: 0.0, sam: 0.0, beta: 0.0, alpha3: 0.0, gamma: 0.0 }
+        GrouprFlux {
+            fehi: 0.0,
+            sigpot: 0.0,
+            nflmax: 0,
+            jsigz: 1,
+            alpha2: 0.0,
+            sam: 0.0,
+            beta: 0.0,
+            alpha3: 0.0,
+            gamma: 0.0,
+        }
     }
 }
 
@@ -1765,7 +1763,15 @@ pub struct PowrFast {
 
 impl Default for PowrFast {
     fn default() -> PowrFast {
-        PowrFast { mat: 0, rtemp: 300.0, iff: 1, nsgz: 0, izref: 1, name: String::new(), fission_spectrum: String::new() }
+        PowrFast {
+            mat: 0,
+            rtemp: 300.0,
+            iff: 1,
+            nsgz: 0,
+            izref: 1,
+            name: String::new(),
+            fission_spectrum: String::new(),
+        }
     }
 }
 
@@ -2139,10 +2145,7 @@ impl CovrOpts {
             return need(l.hdescr.len() <= 21, "hdescr has up to 21 characters (bytes)");
         }
         need((0..=2).contains(&o.icolor), "icolor must be 0, 1 or 2")?;
-        need(
-            o.icolor != 2 || (1..=9).contains(&o.levels.len()),
-            "icolor 2 needs 1 to 9 levels",
-        )?;
+        need(o.icolor != 2 || (1..=9).contains(&o.levels.len()), "icolor 2 needs 1 to 9 levels")?;
         need(o.levels.windows(2).all(|w| w[1] > w[0]), "the levels must increase")?;
         need(o.irelco == 0 || o.irelco == 1, "irelco must be 0 or 1")?;
         need((-1..=1).contains(&o.noleg), "noleg must be -1, 0 or 1")?;
@@ -2303,10 +2306,7 @@ impl PlotrTapeData {
 pub enum PlotrData {
     /// Data on an input tape (card 8). `second` is the second curve of a
     /// percent difference or ratio plot (card 8a), on another tape.
-    Tape {
-        data: PlotrTapeData,
-        second: Option<PlotrTapeData>,
-    },
+    Tape { data: PlotrTapeData, second: Option<PlotrTapeData> },
     /// Data given here (cards 12 and 13): x, y, lower and upper y error,
     /// left and right x error (an error of 0: no error bar; an upper or
     /// right error of 0 is the same as the lower or left one).
@@ -2790,12 +2790,7 @@ pub fn acer_thermal(pendf: &Tape, t: &AcerThermal, o: &AcerOpts, opts: &Options)
         assert!(n.len() <= 6 && !n.contains('\'') && !n.contains('\n'), "acer: tname is 1 to 6 characters (bytes)");
     }
     let mut cards = o.cards(0, unit(21, pendf.mode), 0, 2, o.output);
-    cards.push_str(&card(&[
-        int(t.mat),
-        opt_real(t.temp),
-        t.tname.as_deref().map(quoted),
-        int(t.iza.len() as i32),
-    ]));
+    cards.push_str(&card(&[int(t.mat), opt_real(t.temp), t.tname.as_deref().map(quoted), int(t.iza.len() as i32)]));
     cards.push_str(&ints(&t.iza));
     cards.push_str(&card(&[
         int(t.mti),
@@ -2892,7 +2887,20 @@ mod tests {
 
     #[test]
     fn reals_read_back_the_same() {
-        let xs = [0.001, 0.02, 293.6, 900.0, 1e10, 1e-6, 0.1 + 0.2, 2.5e-5, 6.5e6, 1.0 / 3.0, 5e-324, 1.7976931348623157e308];
+        let xs = [
+            0.001,
+            0.02,
+            293.6,
+            900.0,
+            1e10,
+            1e-6,
+            0.1 + 0.2,
+            2.5e-5,
+            6.5e6,
+            1.0 / 3.0,
+            5e-324,
+            1.7976931348623157e308,
+        ];
         for x in xs {
             let s = real(x);
             assert_eq!(crate::ffmt::read_f(s.as_bytes(), 0).unwrap(), x, "{}", s);

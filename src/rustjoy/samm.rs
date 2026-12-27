@@ -22,8 +22,8 @@ use crate::endf::Ctx;
 use crate::farr::{F, RM, RV};
 use crate::ffmt;
 use crate::fmath::{atan, atan2, cos, exp, log, log10, nint, pow, powi, sin, sqrt};
-use crate::util::physics::{AMASSA, AMASSD, AMASSH, AMASSN, AMASSP, AMASST, AMU, CLIGHT, EULER, EV, FINSTRI, HBAR, PI};
 use crate::simd2::{Lanes, F2};
+use crate::util::physics::{AMASSA, AMASSD, AMASSH, AMASSN, AMASSP, AMASST, AMU, CLIGHT, EULER, EV, FINSTRI, HBAR, PI};
 use crate::util::sigfig;
 
 const SLACK: usize = 64;
@@ -283,7 +283,9 @@ struct Chain {
 fn add_terms<const N: usize>(chains: &mut [Chain], len: usize, ar: &[f64], ai: &[f64], beta: &[f64], next: usize) {
     let chains: &mut [Chain; N] = chains.try_into().unwrap();
     let mut sums = chains.each_ref().map(|c| c.sum);
-    let a = chains.each_ref().map(|c| (&ar[c.at..][..len], &ai[c.at..][..len], &beta[c.at * next..][..(len - 1) * next + 1]));
+    let a = chains
+        .each_ref()
+        .map(|c| (&ar[c.at..][..len], &ai[c.at..][..len], &beta[c.at * next..][..(len - 1) * next + 1]));
     for i in 0..len {
         for (sum, (ar, ai, beta)) in sums.iter_mut().zip(&a) {
             *sum = *sum + F2::new(ar[i], ai[i]) * F2::splat(beta[i * next]);
@@ -337,7 +339,11 @@ impl Coulomb {
         let mut new: Vec<[f64; 2]> = Vec::with_capacity(16);
         for &[x, eta] in points {
             // (a smaller x has another method, see `pspcou`)
-            if x >= 1.02 && !new.contains(&[x, eta]) && self.cf2.get([x.to_bits(), eta.to_bits()]).is_none() && self.needs_cf2(x, eta) {
+            if x >= 1.02
+                && !new.contains(&[x, eta])
+                && self.cf2.get([x.to_bits(), eta.to_bits()]).is_none()
+                && self.needs_cf2(x, eta)
+            {
                 new.push([x, eta]);
             }
         }
@@ -402,7 +408,6 @@ fn cf2_two(x: F2, eta: F2) -> [Option<[f64; 2]>; 2] {
     }
     done
 }
-
 
 /// The last 16 values that were added, each with its key.
 #[derive(Default, Clone)]
@@ -556,7 +561,15 @@ impl Samm {
     }
 
     // ============================================================ s2sammy
-    pub fn s2sammy(&mut self, c: &mut Ctx, nin: i32, res: &mut RV, maxres: i32, mmtres: &mut [i32; 11], nmtres: &mut i32) {
+    pub fn s2sammy(
+        &mut self,
+        c: &mut Ctx,
+        nin: i32,
+        res: &mut RV,
+        maxres: i32,
+        mmtres: &mut [i32; 11],
+        nmtres: &mut i32,
+    ) {
         let zero = 0.0f64;
         let half = 0.5e0f64;
         let (mut nb, mut nw) = (0i32, 0i32);
@@ -586,7 +599,11 @@ impl Samm {
         let mut jj: i32 = 0;
 
         if nis > 1 {
-            c.mess("s2sammy", "multiple isotopes do not work with sammy ", " method--reverting to normal RM processing");
+            c.mess(
+                "s2sammy",
+                "multiple isotopes do not work with sammy ",
+                " method--reverting to normal RM processing",
+            );
             *nmtres = 0;
         } else {
             c.io.so(" resonance range information\n ----------------------------------\n ier     energy-range     lru lrf  method");
@@ -606,7 +623,11 @@ impl Samm {
                     let lru = c.l1h;
                     let lrf = c.l2h;
                     if lrf == 4 {
-                        c.mess("s2sammy", "adler-adler format does not work with sammy", " method, reverting to normal a-a processing");
+                        c.mess(
+                            "s2sammy",
+                            "adler-adler format does not work with sammy",
+                            " method, reverting to normal a-a processing",
+                        );
                         *nmtres = 0;
                         return;
                     }
@@ -962,7 +983,11 @@ impl Samm {
         let z123 = 0.123e0f64;
         let (mut nb, mut nw) = (0i32, 0i32);
         if nro != 0 {
-            c.error("rdsammy", "energy dependent scattering radius", "not currently allowed for sammy rml or rm methods");
+            c.error(
+                "rdsammy",
+                "energy dependent scattering radius",
+                "not currently allowed for sammy rml or rm methods",
+            );
         }
         let mut idum = vec![0i32; self.nres.max(0) as usize + 2];
         let mut igamma = 0;
@@ -1639,7 +1664,8 @@ impl Samm {
         let half = 0.5e0f64;
         for j in 1..=self.ngroupm[ier as usize] {
             if crate::fmath::fmod(self.sspin[(j, ier)], half) != zero {
-                let strng = format!("spin group number {} with spin ={}", ffmt::i(j, 3), ffmt::f(self.sspin[(j, ier)], 10, 5));
+                let strng =
+                    format!("spin group number {} with spin ={}", ffmt::i(j, 3), ffmt::f(self.sspin[(j, ier)], 10, 5));
                 c.error("checkqn", "error in quantum numbers", &strng);
             }
             self.goj[(j, ier)] = 0.0;
@@ -1776,9 +1802,9 @@ impl Samm {
                 self.zkfe[(ichan, kgroup, ier)] = z * self.rdeff[(ichan, kgroup, ier)] * 10.0;
                 self.zkte[(ichan, kgroup, ier)] = z * self.rdtru[(ichan, kgroup, ier)] * 10.0;
                 if self.kzb[(ippx, ier)] != 0 && self.kza[(ippx, ier)] != 0 {
-                    self.zeta[(ichan, kgroup, ier)] = etac * self.kzb[(ippx, ier)] as f64 * self.kza[(ippx, ier)] as f64
-                        * redmas
-                        / self.zke[(ichan, kgroup, ier)];
+                    self.zeta[(ichan, kgroup, ier)] =
+                        etac * self.kzb[(ippx, ier)] as f64 * self.kza[(ippx, ier)] as f64 * redmas
+                            / self.zke[(ichan, kgroup, ier)];
                 }
             }
         }
@@ -1825,25 +1851,57 @@ impl Samm {
                                     if self.zeta[(j, ig, ier)] == zero {
                                         p = pf(rho, lsp);
                                         let (mut hr, mut hi, mut ds, mut iffy) = (0.0, 0.0, 0.0, 0);
-                                        pgh(rho, lsp, self.bound[(j, ig, ier)], &mut hr, &mut hi, &mut p, &mut dp, &mut ds, self.ishift[(ipx, ier)], &mut iffy);
+                                        pgh(
+                                            rho,
+                                            lsp,
+                                            self.bound[(j, ig, ier)],
+                                            &mut hr,
+                                            &mut hi,
+                                            &mut p,
+                                            &mut dp,
+                                            &mut ds,
+                                            self.ishift[(ipx, ier)],
+                                            &mut iffy,
+                                        );
                                     } else {
                                         let eta = self.zeta[(j, ig, ier)] / ex;
                                         let jdopha = 0;
                                         let (mut hr, mut hi, mut ds, mut iffy) = (0.0, 0.0, 0.0, 0);
                                         let (mut sp, mut cp, mut dph) = (0.0, 0.0, 0.0);
                                         pghcou(
-                                            c, &mut self.coulomb, rho, lsp, self.bound[(j, ig, ier)], &mut hr, &mut hi, &mut p, &mut dp, &mut ds,
-                                            self.ishift[(ipx, ier)], &mut iffy, eta, &mut sp, &mut cp, &mut dph, jdopha,
+                                            c,
+                                            &mut self.coulomb,
+                                            rho,
+                                            lsp,
+                                            self.bound[(j, ig, ier)],
+                                            &mut hr,
+                                            &mut hi,
+                                            &mut p,
+                                            &mut dp,
+                                            &mut ds,
+                                            self.ishift[(ipx, ier)],
+                                            &mut iffy,
+                                            eta,
+                                            &mut sp,
+                                            &mut cp,
+                                            &mut dph,
+                                            jdopha,
                                         );
                                         if p < zero {
                                             p = 1.0;
                                             dp = 0.0;
-                                            let s = format!("p<0 set to 1 at eres={}", ffmt::e1p(self.eres[(ires, ier)], 12, 4));
+                                            let s = format!(
+                                                "p<0 set to 1 at eres={}",
+                                                ffmt::e1p(self.eres[(ires, ier)], 12, 4)
+                                            );
                                             c.mess("betset", &s, " ");
                                         } else if p == zero {
                                             p = 1.0;
                                             dp = 0.0;
-                                            let s = format!("p=0 set to 1 at eres={}", ffmt::e1p(self.eres[(ires, ier)], 12, 4));
+                                            let s = format!(
+                                                "p=0 set to 1 at eres={}",
+                                                ffmt::e1p(self.eres[(ires, ier)], 12, 4)
+                                            );
                                             c.mess("betset", &s, " ");
                                         }
                                     }
@@ -1898,7 +1956,8 @@ impl Samm {
                             } else {
                                 let m2 = m - 2;
                                 if self.gamma[(m2, ires, ier)] != zero {
-                                    self.uuuu[(knpar, ier)] = 2.0 * self.gamma[(m2, ires, ier)] / self.betapr[(m2, ires, ier)];
+                                    self.uuuu[(knpar, ier)] =
+                                        2.0 * self.gamma[(m2, ires, ier)] / self.betapr[(m2, ires, ier)];
                                     self.duuu[(knpar, ier)] = dum[(m2, ires)];
                                 } else {
                                     self.uuuu[(knpar, ier)] = 0.0;
@@ -1988,11 +2047,13 @@ impl Samm {
                             if m == 1 {
                                 // variable is resonance-energy
                                 self.upi[(ipar, ier)] = self.upr[(ipar, ier)] * self.upi[(ipar, ier)];
-                                self.upr[(ipar, ier)] = self.xden[(n, ier)] - 2.0 * self.upr[(ipar, ier)] * self.upr[(ipar, ier)];
+                                self.upr[(ipar, ier)] =
+                                    self.xden[(n, ier)] - 2.0 * self.upr[(ipar, ier)] * self.upr[(ipar, ier)];
                             } else if m == 2 {
                                 // variable is capture width
                                 self.upr[(ipar, ier)] = self.upr[(ipar, ier)] * self.upi[(ipar, ier)];
-                                self.upi[(ipar, ier)] = self.xden[(n, ier)] - 2.0 * self.upi[(ipar, ier)] * self.upi[(ipar, ier)];
+                                self.upi[(ipar, ier)] =
+                                    self.xden[(n, ier)] - 2.0 * self.upi[(ipar, ier)] * self.upi[(ipar, ier)];
                             }
                         }
                     }
@@ -2052,7 +2113,11 @@ impl Samm {
         for n in 1..=ngroup {
             let at = end;
             end = self.nresg[(n, ier)];
-            if self.nchan[(n, ier)] == 1 && self.backgr[(1, n, ier)] <= 0 && self.su > self.echan[(1, n, ier)] && end > at {
+            if self.nchan[(n, ier)] == 1
+                && self.backgr[(1, n, ier)] <= 0
+                && self.su > self.echan[(1, n, ier)]
+                && end > at
+            {
                 chains.push(Chain { group: n as usize, at: at as usize, end: end as usize, sum: F2::splat(0.0) });
             }
         }
@@ -2171,8 +2236,8 @@ impl Samm {
                             }
                             if self.duuu[(mplus, ier)] != 0.0 {
                                 for ip in 1..=self.nppm[ier as usize] {
-                                    self.dsigma[(ip, m, ier)] =
-                                        self.dsigma[(ip, m, ier)] - self.duuu[(mplus, ier)] * self.dsigma[(ip, mplus, ier)];
+                                    self.dsigma[(ip, m, ier)] = self.dsigma[(ip, m, ier)]
+                                        - self.duuu[(mplus, ier)] * self.dsigma[(ip, mplus, ier)];
                                 }
                             }
                         }
@@ -2428,10 +2493,10 @@ impl Samm {
                                 ij += 1;
                                 let (qr, qi) = (self.qr[(kl, ij, ier)], self.qi[(kl, ij, ier)]);
                                 if qi != zero || qr != zero {
-                                    self.tr[(m, ij, ier)] =
-                                        self.tr[(m, ij, ier)] + (qr * self.xxxxr[(kl, ier)] + qi * self.xxxxi[(kl, ier)]) / zz;
-                                    self.ti[(m, ij, ier)] =
-                                        self.ti[(m, ij, ier)] + (qi * self.xxxxr[(kl, ier)] - qr * self.xxxxi[(kl, ier)]) / zz;
+                                    self.tr[(m, ij, ier)] = self.tr[(m, ij, ier)]
+                                        + (qr * self.xxxxr[(kl, ier)] + qi * self.xxxxi[(kl, ier)]) / zz;
+                                    self.ti[(m, ij, ier)] = self.ti[(m, ij, ier)]
+                                        + (qi * self.xxxxr[(kl, ier)] - qr * self.xxxxi[(kl, ier)]) / zz;
                                 }
                             }
                         }
@@ -2444,7 +2509,18 @@ impl Samm {
 
     /// deriv(k,ipar): partial of crss(k) with respect to u(ipar) for the
     /// resonance parameters.
-    fn derres(&mut self, n: i32, _nent: i32, nchan: i32, _minres: i32, _maxres: i32, kstart: i32, npr: i32, _nn: i32, ier: i32) {
+    fn derres(
+        &mut self,
+        n: i32,
+        _nent: i32,
+        nchan: i32,
+        _minres: i32,
+        _maxres: i32,
+        kstart: i32,
+        npr: i32,
+        _nn: i32,
+        ier: i32,
+    ) {
         let zero = 0.0f64;
         let npp = self.npp;
         let nij = (nchan * (nchan + 1)) / 2;
@@ -2511,7 +2587,17 @@ impl Samm {
         }
     }
 
-    fn setr(&mut self, c: &mut Ctx, n: i32, lrmat: &mut i32, min: i32, max: i32, _nent: i32, nchan: &mut i32, ier: i32) {
+    fn setr(
+        &mut self,
+        c: &mut Ctx,
+        n: i32,
+        lrmat: &mut i32,
+        min: i32,
+        max: i32,
+        _nent: i32,
+        nchan: &mut i32,
+        ier: i32,
+    ) {
         let zero = 0.0f64;
         let one = 1.0f64;
         let tiny = 1.0e-8f64;
@@ -2663,28 +2749,85 @@ impl Samm {
                         self.dphi[(i, ier)] = cc;
                         self.sinphi[(i, ier)] = d;
                         self.cosphi[(i, ier)] = e;
-                        pgh(rho, lsp, self.bound[(i, n, ier)], &mut hr, &mut hi, &mut p, &mut dp, &mut ds, self.ishift[(ipx, ier)], &mut iffy);
+                        pgh(
+                            rho,
+                            lsp,
+                            self.bound[(i, n, ier)],
+                            &mut hr,
+                            &mut hi,
+                            &mut p,
+                            &mut dp,
+                            &mut ds,
+                            self.ishift[(ipx, ier)],
+                            &mut iffy,
+                        );
                     } else {
                         let eta = self.zeta[(i, n, ier)] / ex;
-                        let (mut sp, mut cp, mut dph) = (self.sinphi[(i, ier)], self.cosphi[(i, ier)], self.dphi[(i, ier)]);
+                        let (mut sp, mut cp, mut dph) =
+                            (self.sinphi[(i, ier)], self.cosphi[(i, ier)], self.dphi[(i, ier)]);
                         if rho == rhof {
                             let jdopha = 1;
                             pghcou(
-                                c, &mut self.coulomb, rho, lsp, self.bound[(i, n, ier)], &mut hr, &mut hi, &mut p, &mut dp, &mut ds,
-                                self.ishift[(ipx, ier)], &mut iffy, eta, &mut sp, &mut cp, &mut dph, jdopha,
+                                c,
+                                &mut self.coulomb,
+                                rho,
+                                lsp,
+                                self.bound[(i, n, ier)],
+                                &mut hr,
+                                &mut hi,
+                                &mut p,
+                                &mut dp,
+                                &mut ds,
+                                self.ishift[(ipx, ier)],
+                                &mut iffy,
+                                eta,
+                                &mut sp,
+                                &mut cp,
+                                &mut dph,
+                                jdopha,
                             );
                         } else {
                             let jdopha = 0;
                             let (mut sinphx, mut cosphx, mut dphix) = (0.0, 0.0, 0.0);
                             pghcou(
-                                c, &mut self.coulomb, rho, lsp, self.bound[(i, n, ier)], &mut hr, &mut hi, &mut p, &mut dp, &mut ds,
-                                self.ishift[(ipx, ier)], &mut iffy, eta, &mut sinphx, &mut cosphx, &mut dphix, jdopha,
+                                c,
+                                &mut self.coulomb,
+                                rho,
+                                lsp,
+                                self.bound[(i, n, ier)],
+                                &mut hr,
+                                &mut hi,
+                                &mut p,
+                                &mut dp,
+                                &mut ds,
+                                self.ishift[(ipx, ier)],
+                                &mut iffy,
+                                eta,
+                                &mut sinphx,
+                                &mut cosphx,
+                                &mut dphix,
+                                jdopha,
                             );
                             let jdopha = 1;
                             let (mut hrx, mut hix, mut px, mut dpx, mut dsx) = (0.0, 0.0, 0.0, 0.0, 0.0);
                             pghcou(
-                                c, &mut self.coulomb, rhof, lsp, self.bound[(i, n, ier)], &mut hrx, &mut hix, &mut px, &mut dpx, &mut dsx,
-                                self.ishift[(ipx, ier)], &mut iffy, eta, &mut sp, &mut cp, &mut dph, jdopha,
+                                c,
+                                &mut self.coulomb,
+                                rhof,
+                                lsp,
+                                self.bound[(i, n, ier)],
+                                &mut hrx,
+                                &mut hix,
+                                &mut px,
+                                &mut dpx,
+                                &mut dsx,
+                                self.ishift[(ipx, ier)],
+                                &mut iffy,
+                                eta,
+                                &mut sp,
+                                &mut cp,
+                                &mut dph,
+                                jdopha,
                             );
                         }
                         self.sinphi[(i, ier)] = sp;
@@ -2798,7 +2941,8 @@ impl Samm {
                     let jk = ijkl(k, j);
                     self.xqr[(k, i, ier)] = self.xqr[(k, i, ier)] + self.yinv[(1, ij, ier)] * self.rmat[(1, jk, ier)]
                         - self.yinv[(2, ij, ier)] * self.rmat[(2, jk, ier)];
-                    self.xqi[(k, i, ier)] = self.xqi[(k, i, ier)] + self.yinv[(1, ij, ier)] * self.rmat[(2, jk, ier)]
+                    self.xqi[(k, i, ier)] = self.xqi[(k, i, ier)]
+                        + self.yinv[(1, ij, ier)] * self.rmat[(2, jk, ier)]
                         + self.yinv[(2, ij, ier)] * self.rmat[(1, jk, ier)];
                 }
             }
@@ -2809,8 +2953,10 @@ impl Samm {
             let pli = self.rootp[(i, ier)] * self.elinvi[(i, ier)];
             for j in 1..=i {
                 ij += 1;
-                self.xxxxr[(ij, ier)] = self.rootp[(j, ier)] * (self.xqr[(j, i, ier)] * plr - self.xqi[(j, i, ier)] * pli);
-                self.xxxxi[(ij, ier)] = self.rootp[(j, ier)] * (self.xqi[(j, i, ier)] * plr + self.xqr[(j, i, ier)] * pli);
+                self.xxxxr[(ij, ier)] =
+                    self.rootp[(j, ier)] * (self.xqr[(j, i, ier)] * plr - self.xqi[(j, i, ier)] * pli);
+                self.xxxxi[(ij, ier)] =
+                    self.rootp[(j, ier)] * (self.xqi[(j, i, ier)] * plr + self.xqr[(j, i, ier)] * pli);
             }
         }
     }
@@ -2824,7 +2970,8 @@ impl Samm {
         for i in 1..=nent {
             let zz = sq(self.zke[(i, n, ier)]);
             ii += i;
-            let mut termn = self.sinsqr[(i, ier)] * (1.0 - 2.0 * self.xxxxi[(ii, ier)]) - self.sin2ph[(i, ier)] * self.xxxxr[(ii, ier)];
+            let mut termn = self.sinsqr[(i, ier)] * (1.0 - 2.0 * self.xxxxi[(ii, ier)])
+                - self.sin2ph[(i, ier)] * self.xxxxr[(ii, ier)];
             termn = termn / zz;
             for j in 1..=i {
                 ij += 1;
@@ -2861,7 +3008,8 @@ impl Samm {
                 for i in 1..=nent {
                     let zz = sq(self.zke[(i, n, ier)]);
                     let ij = (j * (j - 1)) / 2 + i;
-                    self.crss[(ip, ier)] = self.crss[(ip, ier)] + (sq(self.xxxxr[(ij, ier)]) + sq(self.xxxxi[(ij, ier)])) / zz;
+                    self.crss[(ip, ier)] =
+                        self.crss[(ip, ier)] + (sq(self.xxxxr[(ij, ier)]) + sq(self.xxxxi[(ij, ier)])) / zz;
                 }
             }
         }
@@ -2878,8 +3026,17 @@ impl Samm {
         let keep = (self.want_partial_derivs, self.want_angular_dist, self.want_samrml_bw, self.want_samrml_rm);
         let ifneg = self.findsp_ifneg;
         let (ngroup, mchan, nres, npp, ntriag, npar, lllmax, nback, nrext, nparr, nerm) = (
-            self.ngroup, self.mchan, self.nres, self.npp, self.ntriag, self.npar, self.lllmax, self.nback, self.nrext,
-            self.nparr, self.nerm,
+            self.ngroup,
+            self.mchan,
+            self.nres,
+            self.npp,
+            self.ntriag,
+            self.npar,
+            self.lllmax,
+            self.nback,
+            self.nrext,
+            self.nparr,
+            self.nerm,
         );
         let (ngroupm, nppm, nresm, awr, su) = (self.ngroupm, self.nppm, self.nresm, self.awr, self.su);
         *self = Samm::default();
@@ -2927,7 +3084,15 @@ pub fn ijkl(m: i32, n: i32) -> i32 {
 
 // ---------------------------------------------------------------- phases
 
-pub fn sinsix(rho: f64, lspin: i32, sinsqr: &mut f64, sin2ph: &mut f64, dphi: &mut f64, sinphi: &mut f64, cosphi: &mut f64) {
+pub fn sinsix(
+    rho: f64,
+    lspin: i32,
+    sinsqr: &mut f64,
+    sin2ph: &mut f64,
+    dphi: &mut f64,
+    sinphi: &mut f64,
+    cosphi: &mut f64,
+) {
     let a = rho;
     let l = lspin;
     let c = cos(a);
@@ -2987,7 +3152,18 @@ pub fn sinsix(rho: f64, lspin: i32, sinsqr: &mut f64, sin2ph: &mut f64, dphi: &m
     *sinphi = (s * y - c * x) / dd;
 }
 
-pub fn pgh(rho: f64, l: i32, bound: f64, g: &mut f64, h: &mut f64, p: &mut f64, dp: &mut f64, ds: &mut f64, ishift: i32, iffy: &mut i32) {
+pub fn pgh(
+    rho: f64,
+    l: i32,
+    bound: f64,
+    g: &mut f64,
+    h: &mut f64,
+    p: &mut f64,
+    dp: &mut f64,
+    ds: &mut f64,
+    ishift: i32,
+    iffy: &mut i32,
+) {
     let zero = 0.0f64;
     *iffy = 0;
     let r = rho;
@@ -3043,7 +3219,8 @@ pub fn pgh(rho: f64, l: i32, bound: f64, g: &mut f64, h: &mut f64, p: &mut f64, 
         if ishift > 0 {
             *ds = (44100.0 + r2 * (4725.0 + r2 * (270.0 + 10.0 * r2))) / d;
             gg = -*ds - bound;
-            *ds = -60.0 * r * (157.5e0 + r2 * (18.0 + r2)) / d + *ds * r * (3150.0 + r2 * (540.0 + r2 * (60.0 + r2 * 8.0))) / d;
+            *ds = -60.0 * r * (157.5e0 + r2 * (18.0 + r2)) / d
+                + *ds * r * (3150.0 + r2 * (540.0 + r2 * (60.0 + r2 * 8.0))) / d;
         }
     } else {
         let (mut s, mut x, mut db, mut y) = (0.0, 0.0, 0.0, 0.0);
@@ -3088,7 +3265,17 @@ pub fn pgh(rho: f64, l: i32, bound: f64, g: &mut f64, h: &mut f64, p: &mut f64, 
     }
 }
 
-pub fn genpsf(rho: f64, ll: i32, pp: &mut f64, dp: &mut f64, ss: &mut f64, ds: &mut f64, qq: &mut f64, dq: &mut f64, yy: &mut f64) {
+pub fn genpsf(
+    rho: f64,
+    ll: i32,
+    pp: &mut f64,
+    dp: &mut f64,
+    ss: &mut f64,
+    ds: &mut f64,
+    qq: &mut f64,
+    dq: &mut f64,
+    yy: &mut f64,
+) {
     let lwant = ll;
     let a = rho;
     let a2 = a * a;
@@ -3205,7 +3392,24 @@ fn pghcou(
     if let Some(v) = known.psp.get(key) {
         [pent, shift, dpent, dshift, *sinphi, *cosphi, *dphi] = v;
     } else {
-        pspcou(c, known, rho, l, eta, ishift, jdopha, jdoder, &mut ifail, &mut pent, &mut shift, &mut dpent, &mut dshift, sinphi, cosphi, dphi);
+        pspcou(
+            c,
+            known,
+            rho,
+            l,
+            eta,
+            ishift,
+            jdopha,
+            jdoder,
+            &mut ifail,
+            &mut pent,
+            &mut shift,
+            &mut dpent,
+            &mut dshift,
+            sinphi,
+            cosphi,
+            dphi,
+        );
         // (with a failure there can be a message, which comes each time)
         if ifail == 0 {
             known.psp.add(key, [pent, shift, dpent, dshift, *sinphi, *cosphi, *dphi]);
@@ -3301,21 +3505,33 @@ fn pspcou(
     let mut dummy = [0.0f64; 101];
     let (mut p, mut s, mut dp, mut sp, mut cp, mut dphix) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     if rho < 1.02e0 {
-        coulx(c, known, eta, rho, lll, &mut llmax, &mut f, &mut fpr, &mut g, &mut gpr, &mut dummy, pencoul, shiftcoul, dpencoul, sinphi, cosphi, dphi, jdopha, jdoder, ishift);
+        coulx(
+            c, known, eta, rho, lll, &mut llmax, &mut f, &mut fpr, &mut g, &mut gpr, &mut dummy, pencoul, shiftcoul,
+            dpencoul, sinphi, cosphi, dphi, jdopha, jdoder, ishift,
+        );
         if ishift > 0 && jdoder > 0 {
             let rho2 = 1.01e0 * rho;
             let eta2 = eta * rho / rho2;
-            coulx(c, known, eta2, rho2, lll, &mut llmax, &mut f, &mut fpr, &mut g, &mut gpr, &mut dummy, &mut p, &mut s, &mut dp, &mut sp, &mut cp, &mut dphix, jdopha, jdoder, ishift);
+            coulx(
+                c, known, eta2, rho2, lll, &mut llmax, &mut f, &mut fpr, &mut g, &mut gpr, &mut dummy, &mut p, &mut s,
+                &mut dp, &mut sp, &mut cp, &mut dphix, jdopha, jdoder, ishift,
+            );
             *dshiftcoul = (s - *shiftcoul) / (rho2 - rho);
         }
     } else {
         let mut iexp = 0;
-        coulfg(c, known, rho, eta, lll, llmax, &mut f, &mut g, &mut fpr, &mut gpr, pencoul, shiftcoul, dpencoul, sinphi, cosphi, dphi, jdopha, jdoder, ishift, ifail, &mut iexp);
+        coulfg(
+            c, known, rho, eta, lll, llmax, &mut f, &mut g, &mut fpr, &mut gpr, pencoul, shiftcoul, dpencoul, sinphi,
+            cosphi, dphi, jdopha, jdoder, ishift, ifail, &mut iexp,
+        );
         if *ifail != 0 {
             if ishift > 0 && jdoder > 0 {
                 let rho2 = 1.01e0 * rho;
                 let eta2 = eta * rho / rho2;
-                coulfg(c, known, rho2, eta2, lll, llmax, &mut f, &mut g, &mut fpr, &mut gpr, &mut p, &mut s, &mut dp, &mut sp, &mut cp, &mut dphix, jdopha, jdoder, ishift, ifail, &mut iexp);
+                coulfg(
+                    c, known, rho2, eta2, lll, llmax, &mut f, &mut g, &mut fpr, &mut gpr, &mut p, &mut s, &mut dp,
+                    &mut sp, &mut cp, &mut dphix, jdopha, jdoder, ishift, ifail, &mut iexp,
+                );
                 if *ifail > 0 {
                     let msg = format!(
                         " Ifail,Rho,Eta,L,F,G={}{}{}{}{}{}",
@@ -3760,12 +3976,17 @@ pub fn asymp1(eeta: f64, rhoi: &mut f64, u: &mut f64, upr: &mut f64) {
         * (1.0
             + sq(temp)
                 * (0.04959570165e0
-                    + temp * (-0.008888888889e0 + sq(temp) * (0.002455199181e0 + temp * (-0.0009108958061e0 + sq(temp) * 0.0002534684115e0)))));
+                    + temp
+                        * (-0.008888888889e0
+                            + sq(temp)
+                                * (0.002455199181e0 + temp * (-0.0009108958061e0 + sq(temp) * 0.0002534684115e0)))));
     *upr = -0.7078817734e0
         * (1.0
             + temp
                 * (-0.1728260369e0
-                    + sq(temp) * (0.0003174603174e0 + temp * (-0.003581214850e0 + sq(temp) * (0.0003117824680e0 - temp * 0.0009073966427e0)))))
+                    + sq(temp)
+                        * (0.0003174603174e0
+                            + temp * (-0.003581214850e0 + sq(temp) * (0.0003117824680e0 - temp * 0.0009073966427e0)))))
         / seta;
     *rhoi = 2.0 * eta;
 }
@@ -4009,7 +4230,15 @@ pub fn taylor(eeta: f64, rrho: f64, u: &mut f64, upr: &mut f64, rhoi: &mut f64) 
     }
 }
 
-pub fn end1(llmax: &mut i32, f: &mut [f64; 101], fpr: &mut [f64; 101], g: &mut [f64; 101], gpr: &mut [f64; 101], g0: f64, g0pr: f64) {
+pub fn end1(
+    llmax: &mut i32,
+    f: &mut [f64; 101],
+    fpr: &mut [f64; 101],
+    g: &mut [f64; 101],
+    gpr: &mut [f64; 101],
+    g0: f64,
+    g0pr: f64,
+) {
     *llmax = 0;
     g[1] = g0;
     gpr[1] = g0pr;
@@ -4017,7 +4246,18 @@ pub fn end1(llmax: &mut i32, f: &mut [f64; 101], fpr: &mut [f64; 101], g: &mut [
     fpr[1] = 0.0;
 }
 
-pub fn getfg(eta: f64, rho: f64, llmax: &mut i32, lll: i32, f: &mut [f64; 101], fpr: &mut [f64; 101], g: &mut [f64; 101], gpr: &mut [f64; 101], g0: f64, g0pr: f64) {
+pub fn getfg(
+    eta: f64,
+    rho: f64,
+    llmax: &mut i32,
+    lll: i32,
+    f: &mut [f64; 101],
+    fpr: &mut [f64; 101],
+    g: &mut [f64; 101],
+    gpr: &mut [f64; 101],
+    g0: f64,
+    g0pr: f64,
+) {
     let big = 1.0e12f64;
     let lmax = *llmax;
     let mut limit = 3.max(lmax + 1);
@@ -4045,7 +4285,8 @@ pub fn getfg(eta: f64, rho: f64, llmax: &mut i32, lll: i32, f: &mut [f64; 101], 
     while j <= 10000 {
         let xl = j as f64;
         let temp1 = sqrt(xl * xl + eta * eta);
-        gm = (2.0 * xl - 1.0) / temp1 * (eta / (xl - 1.0) + xl / rho) * gm1 - xl / temp1 * sqrt(1.0 + sq(eta / (xl - 1.0))) * gm2;
+        gm = (2.0 * xl - 1.0) / temp1 * (eta / (xl - 1.0) + xl / rho) * gm1
+            - xl / temp1 * sqrt(1.0 + sq(eta / (xl - 1.0))) * gm2;
         if (g[limit as usize] / gm).abs() > 1.0e-4 {
             il = -2;
         }
@@ -4065,7 +4306,9 @@ pub fn getfg(eta: f64, rho: f64, llmax: &mut i32, lll: i32, f: &mut [f64; 101], 
         l -= 1;
         xl = l as f64;
         let temp2 = sqrt(sq(xl + 1.0) + sq(eta));
-        let fp = ((2.0 * xl + 3.0) * (eta / (xl + 2.0) + (xl + 1.0) / rho) * fp1 - (xl + 1.0) * sqrt(1.0 + sq(eta / (xl + 2.0))) * fp2) / temp2;
+        let fp = ((2.0 * xl + 3.0) * (eta / (xl + 2.0) + (xl + 1.0) / rho) * fp1
+            - (xl + 1.0) * sqrt(1.0 + sq(eta / (xl + 2.0))) * fp2)
+            / temp2;
         fp2 = fp1;
         fp1 = fp;
     }
@@ -4073,7 +4316,9 @@ pub fn getfg(eta: f64, rho: f64, llmax: &mut i32, lll: i32, f: &mut [f64; 101], 
         l -= 1;
         xl = l as f64;
         let temp2 = sqrt(sq(xl + 1.0) + sq(eta));
-        let fp = ((2.0 * xl + 3.0) * (eta / (xl + 2.0) + (xl + 1.0) / rho) * fp1 - (xl + 1.0) * sqrt(1.0 + sq(eta / (xl + 2.0))) * fp2) / temp2;
+        let fp = ((2.0 * xl + 3.0) * (eta / (xl + 2.0) + (xl + 1.0) / rho) * fp1
+            - (xl + 1.0) * sqrt(1.0 + sq(eta / (xl + 2.0))) * fp2)
+            / temp2;
         f[(l + 1) as usize] = fp;
         fp2 = fp1;
         fp1 = fp;
@@ -4408,8 +4653,11 @@ fn threech(rmat: &mut FA, rinv: &mut FA, ier: i32) {
     let fc2i = r(2, k21) * r(1, k33) + r(1, k21) * r(2, k33) - r(1, k31) * r(2, k32) - r(2, k31) * r(1, k32);
     let fc3r = r(1, k21) * r(1, k32) - r(2, k21) * r(2, k32) - r(1, k31) * r(1, k22) + r(2, k31) * r(2, k22);
     let fc3i = r(2, k21) * r(1, k32) + r(1, k21) * r(2, k32) - r(2, k31) * r(1, k22) - r(1, k31) * r(2, k22);
-    let aar = r(1, k11) * fc1r - r(1, k21) * fc2r + r(1, k31) * fc3r - (r(2, k11) * fc1i - r(2, k21) * fc2i + r(2, k31) * fc3i);
-    let aai = r(1, k11) * fc1i - r(1, k21) * fc2i + r(1, k31) * fc3i + (r(2, k11) * fc1r - r(2, k21) * fc2r + r(2, k31) * fc3r);
+    let aar = r(1, k11) * fc1r - r(1, k21) * fc2r + r(1, k31) * fc3r
+        - (r(2, k11) * fc1i - r(2, k21) * fc2i + r(2, k31) * fc3i);
+    let aai = r(1, k11) * fc1i - r(1, k21) * fc2i
+        + r(1, k31) * fc3i
+        + (r(2, k11) * fc1r - r(2, k21) * fc2r + r(2, k31) * fc3r);
     let (dcr, dci);
     if aar + aai != aai {
         if aar + aai != aar {
@@ -4729,7 +4977,11 @@ fn xdot(xdoti: &mut f64, n: i32, sx: &[f64], xo: usize, sy: &[f64], yo: usize) -
             - x2(i + 3) * y2(i + 3)
             + x1(i + 4) * y1(i + 4)
             - x2(i + 4) * y2(i + 4);
-        stempi = stempi + x2(i) * y1(i) + x1(i) * y2(i) + x2(i + 1) * y1(i + 1) + x1(i + 1) * y2(i + 1)
+        stempi = stempi
+            + x2(i) * y1(i)
+            + x1(i) * y2(i)
+            + x2(i + 1) * y1(i + 1)
+            + x1(i + 1) * y2(i + 1)
             + x2(i + 2) * y1(i + 2)
             + x1(i + 2) * y2(i + 2)
             + x2(i + 3) * y1(i + 3)
@@ -5043,7 +5295,10 @@ mod tests {
                 let mut r = [0.0f64; 6];
                 let [p, s, dp, sp, cp, dphi] = &mut r;
                 let (mut ifail, mut iexp) = (0, 0);
-                coulfg(&mut c, &mut known, x, eta, 1, 3, f, g, fp, gp, p, s, dp, sp, cp, dphi, 1, 1, 1, &mut ifail, &mut iexp);
+                coulfg(
+                    &mut c, &mut known, x, eta, 1, 3, f, g, fp, gp, p, s, dp, sp, cp, dphi, 1, 1, 1, &mut ifail,
+                    &mut iexp,
+                );
                 if let Some(one) = known.cf2.get([x.to_bits(), eta.to_bits()]) {
                     assert_eq!(v.map(|v| v.map(f64::to_bits)), Some(one.map(f64::to_bits)), "{x} {eta}");
                 }

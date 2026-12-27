@@ -246,7 +246,12 @@ impl Sx {
 
     /// `SIGMA`: the resonance cross sections at energy e. An R-Matrix
     /// Limited section is computed by `rml(e, signow)`.
-    pub(crate) fn sigma(&mut self, e: f64, signow: &mut [f64; MAXNREACT + 1], rml: &mut dyn FnMut(f64, i32, &mut [f64; MAXNREACT + 1]) -> Result<(), SigErr>) -> Result<(), SigErr> {
+    pub(crate) fn sigma(
+        &mut self,
+        e: f64,
+        signow: &mut [f64; MAXNREACT + 1],
+        rml: &mut dyn FnMut(f64, i32, &mut [f64; MAXNREACT + 1]) -> Result<(), SigErr>,
+    ) -> Result<(), SigErr> {
         if self.numrho > 0 {
             self.setrho(e)?;
         }
@@ -307,7 +312,8 @@ impl Sx {
             if self.nrho[ksect] == 0 {
                 continue;
             }
-            self.rhop1[ksect] = rho_at(e, ksect, &self.nrho, &self.inxrho, &self.erhotb, &self.rhotab, &self.nbtrho, &self.intrho)?;
+            self.rhop1[ksect] =
+                rho_at(e, ksect, &self.nrho, &self.inxrho, &self.erhotb, &self.rhotab, &self.nbtrho, &self.intrho)?;
             if self.naptab[ksect] == 1 {
                 self.rhox2[ksect] = self.rhop1[ksect] * self.rhop1[ksect];
             }
@@ -672,7 +678,8 @@ impl Sx {
             signg2 = signg2 + comfc2 * r.t[12];
         }
         let (cosps, sinps) = (self.cosps, self.sinps);
-        self.signti = TWO * (ONE - cosps) + esqrt * (self.signti + (signt1 + signt3) * cosps + (signt2 - signt4) * sinps);
+        self.signti =
+            TWO * (ONE - cosps) + esqrt * (self.signti + (signt1 + signt3) * cosps + (signt2 - signt4) * sinps);
         self.signfi = esqrt * (self.signfi + signf1 + signf2);
         self.signgi = esqrt * (self.signgi + signg1 + signg2);
         self.signni = self.signti - (self.signfi + self.signgi);
@@ -870,7 +877,16 @@ impl Sx {
 
 /// SETRHO/SETRHO1: the scattering radius of section ksect at energy e.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn rho_at(e: f64, ksect: usize, nrho: &[i32], inxrho: &[[i32; 5]], erhotb: &[f64], rhotab: &[f64], nbtrho: &[i32], intrho: &[i32]) -> Result<f64, SigErr> {
+pub(crate) fn rho_at(
+    e: f64,
+    ksect: usize,
+    nrho: &[i32],
+    inxrho: &[[i32; 5]],
+    erhotb: &[f64],
+    rhotab: &[f64],
+    nbtrho: &[i32],
+    intrho: &[i32],
+) -> Result<f64, SigErr> {
     let lnx = nrho[ksect] as usize;
     let inx1 = inxrho[lnx][1];
     let inx2 = inxrho[lnx][2];

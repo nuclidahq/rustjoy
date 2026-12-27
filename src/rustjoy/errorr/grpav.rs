@@ -5,7 +5,7 @@
 
 use super::{Errorr, SLACK};
 use crate::endf::Ctx;
-use crate::farr::{RV};
+use crate::farr::RV;
 use crate::ffmt;
 use crate::fio::{getr, Kind};
 use crate::fmath::{exp, pow, powc, sqrt};
@@ -22,8 +22,8 @@ const W9: [f64; 102] = [
     1.88e4, 1.67e2, 6.91e3, 4.54e2, 2.54e3, 1.235e3, 9.35e2, 3.35e3, 3.45e2, 9.12e3, 1.266e2, 2.48e4, 4.65e1, 6.76e4,
     1.71e1, 1.84e5, 6.27e0, 3.03e5, 3.88e0, 5.0e5, 3.6e0, 8.23e5, 2.87e0, 1.353e6, 1.75e0, 1.738e6, 1.13e0, 2.232e6,
     0.73e0, 2.865e6, 0.4e0, 3.68e6, 2.05e-1, 6.07e6, 3.9e-2, 7.79e6, 1.63e-2, 1.0e7, 6.5e-3, 1.2e7, 7.6e-3, 1.3e7,
-    1.23e-2, 1.35e7, 2.64e-2, 1.4e7, 1.14e-1, 1.41e7, 1.14e-1, 1.42e7, 1.01e-1, 1.43e7, 6.5e-2, 1.46e7, 1.49e-2,
-    1.5e7, 4.0e-3, 1.6e7, 1.54e-3, 1.7e7, 0.85e-3,
+    1.23e-2, 1.35e7, 2.64e-2, 1.4e7, 1.14e-1, 1.41e7, 1.14e-1, 1.42e7, 1.01e-1, 1.43e7, 6.5e-2, 1.46e7, 1.49e-2, 1.5e7,
+    4.0e-3, 1.6e7, 1.54e-3, 1.7e7, 0.85e-3,
 ];
 
 fn table(w: &[f64]) -> RV {
@@ -349,11 +349,7 @@ impl Errorr {
         //  energy range.
         if *wtf == zero && self.mwtf == 0 {
             self.mwtf = 1;
-            c.mess(
-                "egtwtf",
-                "xs energy range exceeds weight function range",
-                "some multgroup data may be suspect",
-            );
+            c.mess("egtwtf", "xs energy range exceeds weight function range", "some multgroup data may be suspect");
         }
 
         //--return enext on an even grid
@@ -798,12 +794,7 @@ impl Errorr {
                             ffmt::f(time, 8, 1)
                         ));
                     }
-                    c.io.so(&format!(
-                        " for mf{} and mt{} {}",
-                        ffmt::i(self.mfd, 2),
-                        ffmt::i(self.mtd, 3),
-                        mtname
-                    ));
+                    c.io.so(&format!(" for mf{} and mt{} {}", ffmt::i(self.mfd, 2), ffmt::i(self.mtd, 3), mtname));
                     c.io.so(&format!("{}group{}constant", " ".repeat(15), " ".repeat(5)));
                 }
 
@@ -837,7 +828,13 @@ impl Errorr {
                             ans[1] = zero;
                         }
                         if mprint != 0 {
-                            c.io.so(&format!("{}{}{}{}", " ".repeat(14), ffmt::i(ig, 4), " ".repeat(5), ffmt::e1p(ans[1], 11, 4)));
+                            c.io.so(&format!(
+                                "{}{}{}{}",
+                                " ".repeat(14),
+                                ffmt::i(ig, 4),
+                                " ".repeat(5),
+                                ffmt::e1p(ans[1], 11, 4)
+                            ));
                         }
                         c.mfh = self.mfd;
                         c.mth = self.mtd;

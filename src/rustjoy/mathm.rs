@@ -96,9 +96,17 @@ pub fn erfc(x: f64) -> f64 {
 enum ErfcPart {
     Done(f64),
     /// erfc = 1 - x*(1 + cs)
-    Small { x: f64, arg: f64 },
+    Small {
+        x: f64,
+        arg: f64,
+    },
     /// erfc = pre*(1/2 + cs), then 2 - erfc when x < 0
-    Large { x: f64, pre: f64, arg: f64, mid: bool },
+    Large {
+        x: f64,
+        pre: f64,
+        arg: f64,
+        mid: bool,
+    },
 }
 
 fn erfc_part(c: &ErfcInit, x: f64, emx2: Option<f64>) -> ErfcPart {
@@ -174,10 +182,7 @@ pub fn erfc_e2(x: [f64; 2], emx2: [Option<f64>; 2]) -> [f64; 2] {
     let s = [erfc_series(c, &p[0]), erfc_series(c, &p[1])];
     let cs = match s {
         [Some((a0, t0, n0)), Some((a1, t1, n1))] if n0 == n1 && std::ptr::eq(t0, t1) => csevl2([a0, a1], t0, n0),
-        _ => [
-            s[0].map_or(0.0, |(a, t, n)| csevl(a, t, n)),
-            s[1].map_or(0.0, |(a, t, n)| csevl(a, t, n)),
-        ],
+        _ => [s[0].map_or(0.0, |(a, t, n)| csevl(a, t, n)), s[1].map_or(0.0, |(a, t, n)| csevl(a, t, n))],
     };
     [erfc_finish(&p[0], cs[0]), erfc_finish(&p[1], cs[1])]
 }

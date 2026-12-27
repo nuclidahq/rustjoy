@@ -47,16 +47,8 @@ pub fn gaspr(c: &mut Ctx) {
 
     //--read user input
     let time = c.timer();
-    c.io.so(&format!(
-        "\n gaspr...add gas production cross sections{}{}s",
-        " ".repeat(27),
-        ffmt::f(time, 8, 1)
-    ));
-    c.io.se(&format!(
-        "\n gaspr...{}{}s",
-        " ".repeat(60),
-        ffmt::f(time, 8, 1)
-    ));
+    c.io.so(&format!("\n gaspr...add gas production cross sections{}{}s", " ".repeat(27), ffmt::f(time, 8, 1)));
+    c.io.se(&format!("\n gaspr...{}{}s", " ".repeat(60), ffmt::f(time, 8, 1)));
     let v = c.io.input.read(&[Kind::Int, Kind::Int, Kind::Int]);
     let nendf = geti(&v[0], 0);
     let npend = geti(&v[1], 0);
@@ -65,18 +57,9 @@ pub fn gaspr(c: &mut Ctx) {
         nscr1 = -nscr1;
     }
     if npend * noutp < 0 {
-        c.error(
-            "gaspr",
-            "npend and noutp must both be binary",
-            "or both be coded",
-        );
+        c.error("gaspr", "npend and noutp must both be binary", "or both be coded");
     }
-    c.io.so(&format!(
-        "\n units:{}{}{}",
-        ffmt::i(nendf, 6),
-        ffmt::i(npend, 6),
-        ffmt::i(noutp, 6)
-    ));
+    c.io.so(&format!("\n units:{}{}{}", ffmt::i(nendf, 6), ffmt::i(npend, 6), ffmt::i(noutp, 6)));
     c.openz(nendf, 0);
     c.openz(npend, 0);
     c.openz(noutp, 1);
@@ -668,10 +651,7 @@ pub fn gaspr(c: &mut Ctx) {
         }
         // 250
         if itemp == 1 {
-            c.io.so(&format!(
-                "\n the gas production threshold is{} ev",
-                ffmt::e1p(thrg, 12, 4)
-            ));
+            c.io.so(&format!("\n the gas production threshold is{} ev", ffmt::e1p(thrg, 12, 4)));
         }
 
         //--read through the scratch tape
@@ -1147,9 +1127,7 @@ pub fn gaspr(c: &mut Ctx) {
                     for g in 0..5 {
                         if ys[g] > HUND {
                             let f = six.at(ls[g]);
-                            c.terpa(
-                                &mut yyy, egas[i], &mut xnext, &mut idis, &f, &mut ip, &mut ir,
-                            );
+                            c.terpa(&mut yyy, egas[i], &mut xnext, &mut idis, &f, &mut ip, &mut ir);
                             sgas[(g as i32 + 1, i)] = sgas[(g as i32 + 1, i)] + yyy * y;
                         } else {
                             sgas[(g as i32 + 1, i)] = sgas[(g as i32 + 1, i)] + ys[g] * y;
@@ -1417,10 +1395,5 @@ pub fn gaspr(c: &mut Ctx) {
     c.closz(nscr1);
     c.io.so(&format!("\n found{} temperatures", ffmt::i(itemp - 1, 2)));
     let time = c.timer();
-    c.io.so(&format!(
-        "{}{}s\n {}*******",
-        " ".repeat(69),
-        ffmt::f(time, 8, 1),
-        "**********".repeat(7)
-    ));
+    c.io.so(&format!("{}{}s\n {}*******", " ".repeat(69), ffmt::f(time, 8, 1), "**********".repeat(7)));
 }

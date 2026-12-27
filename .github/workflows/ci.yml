@@ -9,6 +9,9 @@
 # pure-libm: with --features pure-libm the results do not depend on the
 #   system libm. The example decks give the same stored checksums on Linux,
 #   macOS and Windows (x86-64 and ARM).
+# lint: cargo fmt, and clippy with no warnings. The lints of each module are in
+#   src/rustjoy/lib.rs. The Rust version is fixed, so that a new version
+#   with new lints does not stop CI: update it by hand.
 name: CI
 
 on:
@@ -25,6 +28,28 @@ env:
   NJOY2016_COMMIT: ab27c6414a0f25b173f2b637e6dc7e428fdaff00
 
 jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      RUST_VERSION: 1.100.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy,rustfmt
+          rustup default "$RUST_VERSION"
+      - name: Format
+        run: |
+          cargo fmt -- --check
+          cargo fmt --manifest-path python/Cargo.toml -- --check
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Clippy with the features
+        run: cargo clippy --locked --all-targets --features pure-libm,powr-cards -- -D warnings
+      - name: Clippy of the Python package
+        run: cargo clippy --locked --manifest-path python/Cargo.toml --all-targets -- -D warnings
+
   # The crate as crates.io gets it: package it and build it from the
   # packaged files. The PyPI package must have the same version.
   package:

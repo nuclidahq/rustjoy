@@ -414,7 +414,12 @@ fn operations_give_the_same_tapes_as_the_typed_functions() {
     let pw = api::powr(
         &gt,
         &api::PowrOpts {
-            lib: api::PowrLib::Fast(vec![api::PowrFast { mat: 128, rtemp: 296.0, name: "H2".into(), ..Default::default() }]),
+            lib: api::PowrLib::Fast(vec![api::PowrFast {
+                mat: 128,
+                rtemp: 296.0,
+                name: "H2".into(),
+                ..Default::default()
+            }]),
             iprint: 0,
             iclaps: 0,
         },
@@ -469,11 +474,9 @@ fn thermal_with_a_law() {
 fn mix_and_resxs() {
     let b10 = Evaluation::from_file(endf_path("n-005_B_010-ENDF8.0.endf")).unwrap();
     let b = run(&Reconstruct::default(), &b10);
-    let m = mix(
-        &[(h2_0k(), 0.99), (&b, 0.01)],
-        &Mix { description: "99% h-2 and 1% b-10".into(), ..Default::default() },
-    )
-    .unwrap();
+    let m =
+        mix(&[(h2_0k(), 0.99), (&b, 0.01)], &Mix { description: "99% h-2 and 1% b-10".into(), ..Default::default() })
+            .unwrap();
     assert_eq!(m.material().mat, 9999);
     assert!(m.evaluation().is_none());
     let t = api::mixr(
@@ -537,15 +540,32 @@ fn settings_are_checked() {
         (dynp(vec![Arc::new(Heating::new([Kerma::Damage, Kerma::Mt(444)]))]), "twice"),
         (dynp(vec![Arc::new(Heating { q_values: vec![(102, 1e8)], ..Default::default() })]), "variable Q"),
         (dynp(vec![Arc::new(Thermal { reaction: Some(300), ..Thermal::free_gas() })]), "221 to 250"),
-        (dynp(vec![Arc::new(Thermal { law: Some(zrh_law().clone()), reaction: Some(250), elastic: Some(true), ..Default::default() })]), "221 to 249"),
-        (dynp(vec![Arc::new(Thermal { law: Some(h2().clone()), reaction: Some(222), ..Default::default() })]), "thermal scattering"),
+        (
+            dynp(vec![Arc::new(Thermal {
+                law: Some(zrh_law().clone()),
+                reaction: Some(250),
+                elastic: Some(true),
+                ..Default::default()
+            })]),
+            "221 to 249",
+        ),
+        (
+            dynp(vec![Arc::new(Thermal { law: Some(h2().clone()), reaction: Some(222), ..Default::default() })]),
+            "thermal scattering",
+        ),
         (dynp(vec![Arc::new(Thermal { law: Some(zrh_law().clone()), ..Default::default() })]), "give the reaction"),
         (dynp(vec![Arc::new(Thermal { inelastic: Some(Inelastic::Tabulated), ..Default::default() })]), "needs a law"),
         (dynp(vec![Arc::new(Thermal { inelastic: Some(Inelastic::None), ..Default::default() })]), "nothing to do"),
         (dynp(vec![Arc::new(GroupAverage::new("no-such-groups"))]), "no-such-groups"),
         (dynp(vec![Arc::new(GroupAverage::new(vec![1.0, 1.0]))]), "increase"),
-        (dynp(vec![Arc::new(GroupAverage { weight: Weight::Tabulated(vec![1.0]), ..GroupAverage::new("lanl-30") })]), "TAB1"),
-        (dynp(vec![Arc::new(GroupAverage { reactions: vec![(16, None)], ..GroupAverage::new("lanl-30") })]), "photon groups"),
+        (
+            dynp(vec![Arc::new(GroupAverage { weight: Weight::Tabulated(vec![1.0]), ..GroupAverage::new("lanl-30") })]),
+            "TAB1",
+        ),
+        (
+            dynp(vec![Arc::new(GroupAverage { reactions: vec![(16, None)], ..GroupAverage::new("lanl-30") })]),
+            "photon groups",
+        ),
         (dynp(vec![Arc::new(PhotonGroupAverage::new("csewg-240"))]), "csewg-240"),
     ];
     for (p, want) in cases {
@@ -606,7 +626,10 @@ fn order_rules() {
     // No operation twice.
     for (s, name) in [
         (dynp(vec![Arc::new(Unresolved::default()), Arc::new(Unresolved::default())]), "Unresolved"),
-        (dynp(vec![Arc::new(ProbabilityTables::default()), Arc::new(ProbabilityTables::default())]), "ProbabilityTables"),
+        (
+            dynp(vec![Arc::new(ProbabilityTables::default()), Arc::new(ProbabilityTables::default())]),
+            "ProbabilityTables",
+        ),
         (dynp(vec![Arc::new(Heating::new([Kerma::Damage])), Arc::new(Heating::default())]), "Heating"),
         (dynp(vec![Arc::new(GasProduction), Arc::new(GasProduction)]), "GasProduction"),
     ] {
@@ -668,14 +691,20 @@ fn photon_data() {
         e => panic!("not a data error: {:?}", e),
     };
     let m = data_error((Reconstruct::default() | PhotonGroupAverage::new("lanl-12")).run(&h).unwrap_err());
-    assert!(m.contains("operation 2 (PhotonGroupAverage(lanl-12)): the evaluation of H has no form factors (MF27)"), "{}", m);
+    assert!(
+        m.contains("operation 2 (PhotonGroupAverage(lanl-12)): the evaluation of H has no form factors (MF27)"),
+        "{}",
+        m
+    );
     let t32 = Library::from_file(examples().join("photon-gaminr").join("tape32")).unwrap();
-    let wrong = PhotonGroupAverage { form_factors: Some(t32.get_mat(92).unwrap()), ..PhotonGroupAverage::new("lanl-12") };
+    let wrong =
+        PhotonGroupAverage { form_factors: Some(t32.get_mat(92).unwrap()), ..PhotonGroupAverage::new("lanl-12") };
     // Found by the check, before RECONR runs.
     let (pos, m) = pipeline_error(&(Reconstruct::default() | wrong), &h);
     assert_eq!(pos, 2);
     assert!(m.contains("the form factors are for U (MAT 92), not for MAT 1"), "{}", m);
-    let gamma = PhotonGroupAverage { form_factors: Some(t32.get_mat(1).unwrap()), ..PhotonGroupAverage::new("lanl-12") };
+    let gamma =
+        PhotonGroupAverage { form_factors: Some(t32.get_mat(1).unwrap()), ..PhotonGroupAverage::new("lanl-12") };
     let g = run(&(Reconstruct::default() | gamma), &h);
     assert_eq!(g.kind(), MaterialKind::Photon);
     assert_eq!(g.name(), "H");
@@ -803,7 +832,9 @@ fn log_and_write_each() {
     let mut files = WriteEach::new(&d);
     {
         let mut l = Log::new(&mut log);
-        let p = Reconstruct::default() | Broaden::new([296.0]) | GroupAverage { legendre_order: 1, ..GroupAverage::new("gam-i-68") }
+        let p = Reconstruct::default()
+            | Broaden::new([296.0])
+            | GroupAverage { legendre_order: 1, ..GroupAverage::new("gam-i-68") }
             | PowrLibrary::fast();
         Runner::new().hook(&mut l).hook(&mut files).run(&p, h2()).unwrap();
     }
@@ -827,7 +858,10 @@ fn log_and_write_each() {
 struct Fails(usize);
 
 impl Hook for Fails {
-    fn on_event(&mut self, e: &OperationEvent<'_>) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    fn on_event(
+        &mut self,
+        e: &OperationEvent<'_>,
+    ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if e.phase == Phase::Start && e.position == self.0 {
             return Err("stop here".into());
         }
@@ -941,7 +975,11 @@ fn an_operation_that_gives_the_wrong_kind_is_an_error_not_a_panic() {
     // The operation says Groupwise: the runner finds that it gave Pointwise.
     let p = dynp(vec![Arc::new(Liar { says: Some(DataKind::Groupwise) })]);
     let e = p.run(&h2_296().clone().into_any()).unwrap_err();
-    assert!(e.to_string().contains("operation 1 (Liar): the operation gave Pointwise data, not the Groupwise data"), "{}", e);
+    assert!(
+        e.to_string().contains("operation 1 (Liar): the operation gave Pointwise data, not the Groupwise data"),
+        "{}",
+        e
+    );
     // The operation says nothing; the typed pipeline wants Groupwise.
     let e = LiarOperation(Liar { says: None }).run(h2_296()).unwrap_err();
     assert!(matches!(&e, FlowError::Data(m) if m.contains("not the output type of the pipeline")), "{}", e);
@@ -1010,7 +1048,12 @@ fn a_scattering_law() {
         (ScatteringLaw { atoms: 0, ..small_law() }, "more than 0"),
         (
             ScatteringLaw {
-                secondary: Some(SecondaryScatterer { mass_ratio: 15.9, free_cross_section: 3.8, atoms: 1, ..Default::default() }),
+                secondary: Some(SecondaryScatterer {
+                    mass_ratio: 15.9,
+                    free_cross_section: 3.8,
+                    atoms: 1,
+                    ..Default::default()
+                }),
                 ..small_law()
             },
             "one entry for each temperature",
@@ -1133,7 +1176,10 @@ fn a_branch_that_fails_stops_the_modules_of_the_other_branches() {
     let failed = Mutex::new(None);
     struct Fail<'a>(&'a Mutex<Vec<String>>, &'a Mutex<Option<std::time::Instant>>);
     impl rustjoy::flow::recipe::RecipeHook for Fail<'_> {
-        fn on_event(&mut self, e: &RecipeEvent<'_>) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        fn on_event(
+            &mut self,
+            e: &RecipeEvent<'_>,
+        ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
             if e.phase == Phase::End {
                 self.0.lock().unwrap().push(e.path.to_string());
                 *self.1.lock().unwrap() = Some(std::time::Instant::now());

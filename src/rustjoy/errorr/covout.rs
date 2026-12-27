@@ -358,12 +358,8 @@ impl Errorr {
                                     st = St::L225;
                                     continue;
                                 }
-                                let strng = format!(
-                                    "ld={}  ld1={}  mt1={}",
-                                    ffmt::i(ld, 3),
-                                    ffmt::i(ld1, 3),
-                                    ffmt::i(mt1, 3)
-                                );
+                                let strng =
+                                    format!("ld={}  ld1={}  mt1={}", ffmt::i(ld, 3), ffmt::i(ld1, 3), ffmt::i(mt1, 3));
                                 c.error("covout", "illegal condition for sad.", &strng);
                             }
                             if mta != mt1lst {
@@ -780,8 +776,20 @@ impl Errorr {
             c.closz(self.nscr4);
         }
         for v in [
-            &mut self.cff, &mut self.cfg, &mut self.cgg, &mut self.cee, &mut self.cef, &mut self.ceg, &mut self.ctt,
-            &mut self.ufg, &mut self.uef, &mut self.ueg, &mut self.uff, &mut self.ugg, &mut self.uee, &mut self.utt,
+            &mut self.cff,
+            &mut self.cfg,
+            &mut self.cgg,
+            &mut self.cee,
+            &mut self.cef,
+            &mut self.ceg,
+            &mut self.ctt,
+            &mut self.ufg,
+            &mut self.uef,
+            &mut self.ueg,
+            &mut self.uff,
+            &mut self.ugg,
+            &mut self.uee,
+            &mut self.utt,
         ] {
             *v = RV::default();
         }
@@ -972,12 +980,7 @@ impl Errorr {
         let dashes: Vec<String> = (0..nmtend).map(|_| "----------".to_string()).collect();
         c.io.so(&format!(" -----   ------      -----     {}", join_groups(&dashes, 2)));
         for ig in 1..=ngn {
-            let mut s = format!(
-                "{}{}{}",
-                ffmt::i(ig, 5),
-                ffmt::e1p(self.egn[ig], 12, 4),
-                ffmt::e1p(cflx[ig], 12, 4)
-            );
+            let mut s = format!("{}{}{}", ffmt::i(ig, 5), ffmt::e1p(self.egn[ig], 12, 4), ffmt::e1p(cflx[ig], 12, 4));
             for ia in 1..=nmtend {
                 s.push_str(&ffmt::e1p(csig[(ig, ia)], 12, 4));
             }

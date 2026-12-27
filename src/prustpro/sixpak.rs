@@ -8,8 +8,8 @@
 //! routines are not ported: NPLOT is always 0 in the Fortran, so they
 //! never do anything.
 
-use crate::prustpro::endfio::{dp, ep1, highend, out9, terpit, zahol, zaholm, Endf};
 use crate::ffmt::i;
+use crate::prustpro::endfio::{dp, ep1, highend, out9, terpit, zahol, zaholm, Endf};
 use crate::prustpro::fio::{self, Rd};
 
 const MAXPOINT: usize = 120000;
@@ -257,20 +257,14 @@ pub fn run() -> ! {
 /// row, row label).
 const LAWROWS: [(&str, &str); 13] = [
     ("", " (0) Unknown................"),
-    (
-        " (1) Continuum Energy-Angle",
-        "      Legendre..............",
-    ),
+    (" (1) Continuum Energy-Angle", "      Legendre.............."),
     ("", "      Kalbach-Mann.........."),
     ("", "      Tabulated............."),
     (" (2) Discrete 2 Body", "      Legendre.............."),
     ("", "      Tabulated............."),
     ("", " (3) Isotropic Discrete....."),
     ("", " (4) Discrete 2 Body Recoil."),
-    (
-        " (5) Charged Particle Elastic",
-        "      Legendre..............",
-    ),
+    (" (5) Charged Particle Elastic", "      Legendre.............."),
     ("", "      Tabulated............."),
     ("", " (6) n-Body Phase-Space....."),
     ("", " (7) Laboratory Angle-Energy"),
@@ -295,10 +289,7 @@ impl Sx {
     fn main(&mut self, mut a: Arr) -> ! {
         self.io().timer();
         self.filio1();
-        self.both(format!(
-            " Process ENDF/B Double Differential Data - MF=6 (SIXPAK 2026-1)\n{}",
-            eqs()
-        ));
+        self.both(format!(" Process ENDF/B Double Differential Data - MF=6 (SIXPAK 2026-1)\n{}", eqs()));
         self.hi.n2x4 = -9999;
         self.hi.n2x5 = -9999;
         self.hi.lastmat4 = -9999;
@@ -606,11 +597,7 @@ impl Sx {
             dash(),
             dash()
         ));
-        let r = if self.istat1 == 1 {
-            None
-        } else {
-            self.read_range()
-        };
+        let r = if self.istat1 == 1 { None } else { self.read_range() };
         match r {
             Some(v) => {
                 self.matmin[1] = v[0];
@@ -626,9 +613,7 @@ impl Sx {
                 self.mtmax[1] = 0;
             }
         }
-        let fmt140 = |a: i32, b: i32, c: i32, d: i32| {
-            format!("{}{}{}{}", i(a, 7), i(b, 4), i(c, 7), i(d, 4))
-        };
+        let fmt140 = |a: i32, b: i32, c: i32, d: i32| format!("{}{}{}{}", i(a, 7), i(b, 4), i(c, 7), i(d, 4));
         if self.matmin[1] <= 0 {
             self.matmin[1] = 0;
         }
@@ -638,10 +623,8 @@ impl Sx {
         if !(self.matmin[1] > 0 || self.mtmin[1] > 0 || self.matmax[1] > 0 || self.mtmax[1] > 0) {
             self.matmax[1] = 9999;
             self.mtmax[1] = 999;
-            let l = format!(
-                "{} (Default Option)",
-                fmt140(self.matmin[1], self.mtmin[1], self.matmax[1], self.mtmax[1])
-            );
+            let l =
+                format!("{} (Default Option)", fmt140(self.matmin[1], self.mtmin[1], self.matmax[1], self.mtmax[1]));
             self.lst(l);
             self.nmat = 1;
             return;
@@ -754,15 +737,8 @@ impl Sx {
         l.push(b' ');
         l.extend_from_slice(&zp);
         l.extend_from_slice(
-            format!(
-                "{}{} {}{}{}",
-                i(h.mat, 5),
-                i(h.mt, 4),
-                SYS[ilct as usize],
-                i(self.lip, 4),
-                i(self.law, 4)
-            )
-            .as_bytes(),
+            format!("{}{} {}{}{}", i(h.mat, 5), i(h.mt, 4), SYS[ilct as usize], i(self.lip, 4), i(self.law, 4))
+                .as_bytes(),
         );
         let ny = NOYES[self.imout as usize];
         let tail = match self.law {
@@ -774,12 +750,7 @@ impl Sx {
         l.extend_from_slice(tail.as_bytes());
         self.both(&l);
         if ilct == 4 {
-            let l = format!(
-                "{}\n ERROR: LCT={} (MUST be 1=Lab or 2 or 3=cm)\n{}",
-                dash(),
-                i(self.lctin, 6),
-                dash()
-            );
+            let l = format!("{}\n ERROR: LCT={} (MUST be 1=Lab or 2 or 3=cm)\n{}", dash(), i(self.lctin, 6), dash());
             self.both(l);
         }
     }
@@ -862,30 +833,13 @@ impl Sx {
 
     fn file3(&mut self, a: &mut Arr) {
         let h = self.io().h;
-        self.hmt5 = Six {
-            c1: h.c1,
-            c2: h.c2,
-            l1: h.l1,
-            l2: h.l2,
-            n1: h.n1,
-            n2: h.n2,
-        };
+        self.hmt5 = Six { c1: h.c1, c2: h.c2, l1: h.l1, l2: h.l2, n1: h.n1, n2: h.n2 };
         let r = self.io().cardi_ld();
-        self.lmt5 = Six {
-            c1: r.0,
-            c2: r.1,
-            l1: r.2,
-            l2: r.3,
-            n1: r.4,
-            n2: r.5,
-        };
+        self.lmt5 = Six { c1: r.0, c2: r.1, l1: r.2, l2: r.3, n1: r.4, n2: r.5 };
         let n1 = self.lmt5.n1.max(0) as usize;
         {
             let (nbt, int) = (&mut self.nbtmt5, &mut self.intmt5);
-            self.io
-                .as_mut()
-                .unwrap()
-                .terpi(&mut nbt[1..], &mut int[1..], n1);
+            self.io.as_mut().unwrap().terpi(&mut nbt[1..], &mut int[1..], n1);
         }
         if self.lmt5.n1 != 1 || self.nbtmt5[1] == 2 {
             self.lst(format!(
@@ -1035,17 +989,7 @@ fn fixint(int: &mut [i32]) {
 }
 
 /// CARDOUT.
-fn cardout(
-    io: &mut Endf,
-    otape: i32,
-    c1: f64,
-    c2: f64,
-    l1: i32,
-    l2: i32,
-    n1: i32,
-    n2: i32,
-    mf: i32,
-) {
+fn cardout(io: &mut Endf, otape: i32, c1: f64, c2: f64, l1: i32, l2: i32, n1: i32, n2: i32, mf: i32) {
     io.otape = otape;
     io.h.mf = mf;
     io.cardo(c1, c2, l1, l2, n1, n2);
@@ -1070,11 +1014,7 @@ fn tab1o(
     mf: i32,
 ) {
     if n1 <= 0 || n2 <= 0 {
-        io.both(format!(
-            " N1/N2={}{} Program ERROR in TAB1O",
-            i(n1, 8),
-            i(n2, 8)
-        ));
+        io.both(format!(" N1/N2={}{} Program ERROR in TAB1O", i(n1, 8), i(n2, 8)));
         io.enderror();
     }
     let n1u = n1 as usize;
@@ -1151,11 +1091,7 @@ fn tab2o(
     mf: i32,
 ) {
     if n1 <= 0 || n2 <= 0 {
-        io.both(format!(
-            " N1/N2={}{} Program ERROR in TAB2O",
-            i(n1, 8),
-            i(n2, 8)
-        ));
+        io.both(format!(" N1/N2={}{} Program ERROR in TAB2O", i(n1, 8), i(n2, 8)));
         io.enderror();
     }
     let n1u = n1 as usize;
@@ -1271,11 +1207,7 @@ impl Sx {
     fn tab2i(&mut self, k: i32) -> (f64, f64, i32, i32, i32, i32) {
         let io = self.io.as_mut().unwrap();
         let r = io.cardi();
-        let (nbt, int) = if k == 2 {
-            (&mut self.nbt2, &mut self.int2)
-        } else {
-            (&mut self.nbt4, &mut self.int4)
-        };
+        let (nbt, int) = if k == 2 { (&mut self.nbt2, &mut self.int2) } else { (&mut self.nbt4, &mut self.int4) };
         io.terpi(&mut nbt[1..], &mut int[1..], r.4.max(0) as usize);
         io.terptest(&nbt[1..], &int[1..], r.4, r.5, 0);
         if k == 2 {
@@ -1447,10 +1379,7 @@ impl Sx {
                 }
                 _ => {
                     self.next1();
-                    let l = bx(&format!(
-                        " WARNING: Law={} Assume Nu-Bar Data - Section Skipped",
-                        i(self.law, 5)
-                    ));
+                    let l = bx(&format!(" WARNING: Law={} Assume Nu-Bar Data - Section Skipped", i(self.law, 5)));
                     self.lst(l);
                     self.stats();
                     self.io().skips();
@@ -1463,10 +1392,7 @@ impl Sx {
 
     fn e20(&mut self) {
         if self.ei < E20MEV {
-            let l = bx(&format!(
-                " WARNING - Maximum Incident Energy={} eV (Expect at Least 20 MeV)",
-                pe12(self.ei)
-            ));
+            let l = bx(&format!(" WARNING - Maximum Incident Energy={} eV (Expect at Least 20 MeV)", pe12(self.ei)));
             self.lst(l);
         }
     }
@@ -1488,16 +1414,19 @@ impl Sx {
                 }
             }
             if !((ymax - ymin).abs() <= 0.001 * ymax) {
-                let l = format!("{}\n WARNING - Energy Dependent Yield={} to {}\n           Expect Constant\n{}", dash(), pe(ymin), pe(ymax), dash());
+                let l = format!(
+                    "{}\n WARNING - Energy Dependent Yield={} to {}\n           Expect Constant\n{}",
+                    dash(),
+                    pe(ymin),
+                    pe(ymax),
+                    dash()
+                );
                 self.lst(l);
             } else {
                 let iymin = ymin as i32;
                 let ymax = iymin as f64;
                 if (ymax - ymin).abs() > 0.001 * ymax {
-                    let l = bx(&format!(
-                        " WARNING - Yield={} (Expect Integer Yield)",
-                        pe(ymin)
-                    ));
+                    let l = bx(&format!(" WARNING - Yield={} (Expect Integer Yield)", pe(ymin)));
                     self.lst(l);
                 }
             }
@@ -1528,37 +1457,9 @@ impl Sx {
             self.cont_x(3, 1);
             self.cont_x(4, 1);
             let io = self.io.as_mut().unwrap();
-            tab1o(
-                io,
-                &mut self.hi,
-                OTAPE15,
-                0.0,
-                0.0,
-                0,
-                1,
-                1,
-                2,
-                &xy,
-                &yy,
-                &nbty,
-                &inty,
-                MF15,
-            );
+            tab1o(io, &mut self.hi, OTAPE15, 0.0, 0.0, 0, 1, 1, 2, &xy, &yy, &nbty, &inty, MF15);
             let n2 = self.nbt2[self.nr2.max(1) as usize];
-            tab2o(
-                io,
-                &mut self.hi,
-                OTAPE15,
-                0.0,
-                0.0,
-                0,
-                0,
-                self.nr2,
-                n2,
-                &self.nbt2[1..],
-                &self.int2[1..],
-                MF15,
-            );
+            tab2o(io, &mut self.hi, OTAPE15, 0.0, 0.0, 0, 0, self.nr2, n2, &self.nbt2[1..], &self.int2[1..], MF15);
             return;
         }
         let mut ltt = 2;
@@ -1581,57 +1482,16 @@ impl Sx {
         cardout(io, OTAPE4, 0.0, c2h, li, self.lct, 0, 0, MF4);
         if ltt != 0 {
             let n2 = self.nbt2[self.nr2.max(1) as usize];
-            tab2o(
-                io,
-                &mut self.hi,
-                OTAPE4,
-                0.0,
-                0.0,
-                0,
-                0,
-                self.nr2,
-                n2,
-                &self.nbt2[1..],
-                &self.int2[1..],
-                MF4,
-            );
+            tab2o(io, &mut self.hi, OTAPE4, 0.0, 0.0, 0, 0, self.nr2, n2, &self.nbt2[1..], &self.int2[1..], MF4);
         }
         if self.imout < 3 {
             return;
         }
         self.cont_x(1, 1);
         let io = self.io.as_mut().unwrap();
-        tab1o(
-            io,
-            &mut self.hi,
-            OTAPE5,
-            0.0,
-            0.0,
-            0,
-            1,
-            1,
-            2,
-            &xy,
-            &yy,
-            &nbty,
-            &inty,
-            MF5,
-        );
+        tab1o(io, &mut self.hi, OTAPE5, 0.0, 0.0, 0, 1, 1, 2, &xy, &yy, &nbty, &inty, MF5);
         let n2 = self.nbt2[self.nr2.max(1) as usize];
-        tab2o(
-            io,
-            &mut self.hi,
-            OTAPE5,
-            0.0,
-            0.0,
-            0,
-            0,
-            self.nr2,
-            n2,
-            &self.nbt2[1..],
-            &self.int2[1..],
-            MF5,
-        );
+        tab2o(io, &mut self.hi, OTAPE5, 0.0, 0.0, 0, 0, self.nr2, n2, &self.nbt2[1..], &self.int2[1..], MF5);
     }
 
     /// CM2LAB on X4/Y4 (k = 4) or X5/Y5 (k = 5).
@@ -1643,13 +1503,9 @@ impl Sx {
         ratcm *= ratcm;
         let ecm = self.ei * ratcm;
         let (x, y, nbt, int, nr, np) = if k == 4 {
-            (
-                &mut a.x4, &mut a.y4, &self.nbt4, &self.int4, self.nr4, self.npt4,
-            )
+            (&mut a.x4, &mut a.y4, &self.nbt4, &self.int4, self.nr4, self.npt4)
         } else {
-            (
-                &mut a.x5, &mut a.y5, &self.nbt3, &self.int3, self.nr3, self.npt5,
-            )
+            (&mut a.x5, &mut a.y5, &self.nbt3, &self.int3, self.nr3, self.npt5)
         };
         let np = np.max(0) as usize;
         for j in 1..=np {
@@ -1784,18 +1640,7 @@ impl Sx {
 
     fn testy(&mut self, a: &mut Arr) {
         let io = self.io.as_mut().unwrap();
-        check1(
-            io,
-            self.ei,
-            self.ep,
-            &a.x1,
-            &a.y1,
-            &mut self.nbt1,
-            &mut self.int1,
-            self.nr1,
-            self.np1,
-            1,
-        );
+        check1(io, self.ei, self.ep, &a.x1, &a.y1, &mut self.nbt1, &mut self.int1, self.nr1, self.np1, 1);
         let mut ymin = a.y1[1];
         let mut ymax = a.y1[1];
         for k in 1..=self.np1.max(0) as usize {
@@ -1854,10 +1699,7 @@ impl Sx {
             return;
         }
         if self.izap == 0 || self.izap == 1 {
-            let l = bx(&format!(
-                " WARNING: Law={} Assume Nu-Bar Data - Section Skipped",
-                i(self.law, 5)
-            ));
+            let l = bx(&format!(" WARNING: Law={} Assume Nu-Bar Data - Section Skipped", i(self.law, 5)));
             self.lst(l);
         }
     }
@@ -1867,11 +1709,7 @@ impl Sx {
         let ei = self.ei;
         if self.ie <= 1 {
             if self.ipo != 1 && self.nd > 1 {
-                let l = bx(&format!(
-                    " E={} ND={} (More than 1 Discrete Energy)",
-                    pe(ei),
-                    i(self.nd, 5)
-                ));
+                let l = bx(&format!(" E={} ND={} (More than 1 Discrete Energy)", pe(ei), i(self.nd, 5)));
                 self.lst(l);
             }
             if self.nd > 0 && self.nep != self.nd {
@@ -1884,11 +1722,7 @@ impl Sx {
                 self.lst(l);
             }
             if self.nd == 0 && self.nep < 2 {
-                let l = bx(&format!(
-                    " E={} NEP={} (No Secondary Energy Range)",
-                    pe(ei),
-                    i(self.nep, 5)
-                ));
+                let l = bx(&format!(" E={} NEP={} (No Secondary Energy Range)", pe(ei), i(self.nep, 5)));
                 self.lst(l);
             }
             self.nall = if self.na != 0 { 1 } else { 0 };
@@ -1904,12 +1738,7 @@ impl Sx {
             }
             if self.lang == 2 {
                 if self.na != 1 {
-                    let l = bx(&format!(
-                        " E={} LANG/NA={}{} (Expect NA=1)",
-                        pe(ei),
-                        i(self.lang, 5),
-                        i(self.na, 5)
-                    ));
+                    let l = bx(&format!(" E={} LANG/NA={}{} (Expect NA=1)", pe(ei), i(self.lang, 5), i(self.na, 5)));
                     self.lst(l);
                 }
                 if self.izat % 1000 == 0 {
@@ -1933,11 +1762,8 @@ impl Sx {
                 if self.langx < 1 || self.langx > 5 {
                     self.langx = 2;
                 }
-                let l = bx(&format!(
-                    " LANG={} (Expect 1, 2 or 11 to 15. Will Use{})",
-                    i(self.lang, 6),
-                    i(self.langx, 6)
-                ));
+                let l =
+                    bx(&format!(" LANG={} (Expect 1, 2 or 11 to 15. Will Use{})", i(self.lang, 6), i(self.langx, 6)));
                 self.lst(l);
             }
         }
@@ -1949,11 +1775,7 @@ impl Sx {
             if self.lepx < 1 || self.lepx > 5 {
                 self.lepx = 2;
             }
-            let l = bx(&format!(
-                " LEP={} (Expect 1 to 5. WILL USE{})",
-                i(self.lep, 6),
-                i(self.lepx, 6)
-            ));
+            let l = bx(&format!(" LEP={} (Expect 1 to 5. WILL USE{})", i(self.lep, 6), i(self.lepx, 6)));
             self.lst(l);
         }
         self.nap2 = self.na + 2;
@@ -1969,12 +1791,7 @@ impl Sx {
             self.lst(l);
         }
         if self.nep < self.nd {
-            let l = bx(&format!(
-                " E={} NEP/ND={}{} (expect NEP.ge.ND)",
-                pe(ei),
-                i(self.nep, 5),
-                i(self.nd, 5)
-            ));
+            let l = bx(&format!(" E={} NEP/ND={}{} (expect NEP.ge.ND)", pe(ei), i(self.nep, 5), i(self.nd, 5)));
             self.lst(l);
         }
         let ipo = self.ipo as usize;
@@ -2021,11 +1838,7 @@ impl Sx {
             a.x3[self.np3 as usize] = 1.0;
         }
         let nap2 = self.nap2;
-        let ntrip = if nap2 > 0 {
-            (self.nw - 1 + nap2) / nap2
-        } else {
-            0
-        };
+        let ntrip = if nap2 > 0 { (self.nw - 1 + nap2) / nap2 } else { 0 };
         let mut ix = 1i32;
         for _ in 0..ntrip.max(0) {
             let iu = ix as usize;
@@ -2033,12 +1846,7 @@ impl Sx {
             self.ep = a.xlist[iu];
             self.f0 = a.xlist[iu + 1];
             if self.f0 != 0.0 && !(self.f0 > 0.0) {
-                let l = bx(&format!(
-                    " E={} EP={} F0={} (F0 Negative Set=0)",
-                    pe(ei),
-                    pe(self.ep),
-                    pe(self.f0)
-                ));
+                let l = bx(&format!(" E={} EP={} F0={} (F0 Negative Set=0)", pe(ei), pe(self.ep), pe(self.f0)));
                 self.lst(l);
                 self.f0 = 0.0;
             }
@@ -2099,12 +1907,7 @@ impl Sx {
                 } else if self.lang == 2 {
                     self.rkm = a.xlist[i2 as usize];
                     if self.rkm < 0.0 || self.rkm > 1.0 {
-                        let l = bx(&format!(
-                            " E={} EP={} R={} (Expect 0 TO 1)",
-                            pe(ei),
-                            pe(self.ep),
-                            pe(self.rkm)
-                        ));
+                        let l = bx(&format!(" E={} EP={} R={} (Expect 0 TO 1)", pe(ei), pe(self.ep), pe(self.rkm)));
                         self.lst(l);
                     }
                     self.hemann();
@@ -2120,42 +1923,16 @@ impl Sx {
             }
             if lab == 140 {
                 let io = self.io.as_mut().unwrap();
-                check1(
-                    io,
-                    self.ei,
-                    self.ep,
-                    &a.x3,
-                    &a.y3,
-                    &mut self.nbt3,
-                    &mut self.int3,
-                    self.nr3,
-                    self.np3,
-                    5,
-                );
+                check1(io, self.ei, self.ep, &a.x3, &a.y3, &mut self.nbt3, &mut self.int3, self.nr3, self.np3, 5);
                 lab = 190;
             }
             if lab == 170 {
                 let io = self.io.as_mut().unwrap();
-                check1(
-                    io,
-                    self.ei,
-                    self.ep,
-                    &a.x3,
-                    &a.y3,
-                    &mut self.nbt3,
-                    &mut self.int3,
-                    self.nr3,
-                    self.np3,
-                    4,
-                );
+                check1(io, self.ei, self.ep, &a.x3, &a.y3, &mut self.nbt3, &mut self.int3, self.nr3, self.np3, 4);
                 let xintmu = xint2(&a.x3, &a.y3, &self.nbt3, &self.int3, self.nr3);
                 if (xintmu - 1.0).abs() > ERROK {
-                    let l = bx(&format!(
-                        " E={} EP={} Integral={} (Expect Integral=1)",
-                        pe(ei),
-                        pe(self.ep),
-                        pe(xintmu)
-                    ));
+                    let l =
+                        bx(&format!(" E={} EP={} Integral={} (Expect Integral=1)", pe(ei), pe(self.ep), pe(xintmu)));
                     self.lst(l);
                 }
                 for k in 1..=self.np3.max(0) as usize {
@@ -2183,11 +1960,7 @@ impl Sx {
             self.nbt4[1] = self.npt4;
             self.ep = self.ep.abs();
             if !(self.ep > 0.0) {
-                let l = bx(&format!(
-                    " E={} EP={} (Discrete Energy NOT Positive)",
-                    pe(ei),
-                    pe(self.ep)
-                ));
+                let l = bx(&format!(" E={} EP={} (Discrete Energy NOT Positive)", pe(ei), pe(self.ep)));
                 self.lst(l);
                 self.ep = 1.0;
             }
@@ -2204,18 +1977,12 @@ impl Sx {
         }
         {
             let io = self.io.as_mut().unwrap();
-            shole(
-                io, self.ei, &a.x4, &mut a.y4, &self.nbt4, &self.int4, self.nr4,
-            );
+            shole(io, self.ei, &a.x4, &mut a.y4, &self.nbt4, &self.int4, self.nr4);
         }
         let xintep = xint2(&a.x4, &a.y4, &self.nbt4, &self.int4, self.nr4);
         if self.ipo != 1 {
             if (xintep - 1.0).abs() > ERROK {
-                let l = bx(&format!(
-                    " E={} Spectrum Integral={} (Expect Integral=1)",
-                    pe(ei),
-                    pe(xintep)
-                ));
+                let l = bx(&format!(" E={} Spectrum Integral={} (Expect Integral=1)", pe(ei), pe(xintep)));
                 self.lst(l);
             }
             renorm(&mut a.y4, self.npt4.max(0) as usize, xintep);
@@ -2228,17 +1995,11 @@ impl Sx {
         } else {
             {
                 let io = self.io.as_mut().unwrap();
-                ahole(
-                    io, self.ei, &a.x5, &mut a.y5, &self.nbt3, &self.int3, self.nr3,
-                );
+                ahole(io, self.ei, &a.x5, &mut a.y5, &self.nbt3, &self.int3, self.nr3);
             }
             let xintmu = xint2(&a.x5, &a.y5, &self.nbt3, &self.int3, self.nr3);
             if (xintmu - 1.0).abs() > ERROK {
-                let l = bx(&format!(
-                    " E={} Angular Integral={} (Expect Integral=1)",
-                    pe(ei),
-                    pe(xintmu)
-                ));
+                let l = bx(&format!(" E={} Angular Integral={} (Expect Integral=1)", pe(ei), pe(xintmu)));
                 self.lst(l);
             }
             renorm(&mut a.y5, np3.max(0) as usize, xintmu);
@@ -2285,19 +2046,7 @@ impl Sx {
             );
         }
         if self.lang == 1 {
-            listout(
-                io,
-                &mut self.hi,
-                OTAPE4,
-                0.0,
-                ei,
-                0,
-                0,
-                self.np3,
-                0,
-                &a.y5[1..],
-                MF4,
-            );
+            listout(io, &mut self.hi, OTAPE4, 0.0, ei, 0, 0, self.np3, 0, &a.y5[1..], MF4);
         }
         if self.imout != 3 {
             return;
@@ -2372,9 +2121,7 @@ impl Sx {
             }
             if self.lang1 > 0 && self.lang != self.lang1 {
                 self.lang1 = 0;
-                self.lst(bx(
-                    " Both Tabulated and Legendre Data - ENDF/B Output Incorrect",
-                ));
+                self.lst(bx(" Both Tabulated and Legendre Data - ENDF/B Output Incorrect"));
             }
         }
         if self.lang == 0 {
@@ -2383,45 +2130,18 @@ impl Sx {
             self.checkl(&mut f0u, &mut a.xlist, 1, nw, 2);
             if self.imout >= 2 {
                 let io = self.io.as_mut().unwrap();
-                listout(
-                    io,
-                    &mut self.hi,
-                    OTAPE4,
-                    0.0,
-                    ei,
-                    0,
-                    0,
-                    self.nw,
-                    0,
-                    &a.xlist[1..],
-                    MF4,
-                );
+                listout(io, &mut self.hi, OTAPE4, 0.0, ei, 0, 0, self.nw, 0, &a.xlist[1..], MF4);
             }
             return;
         }
         let nw = self.nw;
         self.lsttab(a, 1, nw, self.langx);
         let io = self.io.as_mut().unwrap();
-        check1(
-            io,
-            self.ei,
-            self.ep,
-            &a.x3,
-            &a.y3,
-            &mut self.nbt3,
-            &mut self.int3,
-            self.nr3,
-            self.np3,
-            4,
-        );
+        check1(io, self.ei, self.ep, &a.x3, &a.y3, &mut self.nbt3, &mut self.int3, self.nr3, self.np3, 4);
         let xintmu = xint2(&a.x3, &a.y3, &self.nbt3, &self.int3, self.nr3);
         if self.ipo != 1 {
             if (xintmu - 1.0).abs() > ERROK {
-                let l = bx(&format!(
-                    " E={} Integral={} (Expect Integral=1)",
-                    pe(ei),
-                    pe(xintmu)
-                ));
+                let l = bx(&format!(" E={} Integral={} (Expect Integral=1)", pe(ei), pe(xintmu)));
                 self.lst(l);
             }
             renorm(&mut a.y3, self.np3.max(0) as usize, xintmu);
@@ -2462,10 +2182,7 @@ impl Sx {
         self.npt4 += 1;
         a.x4[self.npt4 as usize] = ei;
         if self.izai == 1 && (self.izap == 0 || self.izap == 1) {
-            let l = bx(&format!(
-                " WARNING: Law={} Assume Nu-Bar Data - Section Skipped",
-                i(self.law, 5)
-            ));
+            let l = bx(&format!(" WARNING: Law={} Assume Nu-Bar Data - Section Skipped", i(self.law, 5)));
             self.lst(l);
         }
         self.checke();
@@ -2477,25 +2194,15 @@ impl Sx {
             if self.ltpx < 1 || self.ltpx > 5 {
                 self.ltpx = 2;
             }
-            let l = bx(&format!(
-                " LTP={} (Expect 1, 2 or 11 to 15. WILL USE{})",
-                i(self.ltp, 6),
-                i(self.ltpx, 6)
-            ));
+            let l = bx(&format!(" LTP={} (Expect 1, 2 or 11 to 15. WILL USE{})", i(self.ltp, 6), i(self.ltpx, 6)));
             self.lst(l);
         }
         if self.izai == self.izat && self.lidp != 1 {
-            let l = bx1(&format!(
-                " LIDP={} (Expect 1 when ZAP = ZA)",
-                i(self.lidp, 5)
-            ));
+            let l = bx1(&format!(" LIDP={} (Expect 1 when ZAP = ZA)", i(self.lidp, 5)));
             self.lst(l);
         }
         if self.izai != self.izat && self.lidp != 0 {
-            let l = bx1(&format!(
-                " LIDP={} (Expect 0 when ZAP NOT = ZA)",
-                i(self.lidp, 5)
-            ));
+            let l = bx1(&format!(" LIDP={} (Expect 0 when ZAP NOT = ZA)", i(self.lidp, 5)));
             self.lst(l);
         }
         let nl = self.nl;
@@ -2543,44 +2250,19 @@ impl Sx {
         let xn = a.xlist[(nw - 1).max(0) as usize];
         if self.lidp != 0 {
             if x1 != 0.0 || xn != 1.0 {
-                let l = bx1(&format!(
-                    " E={} Cos={} to {} (Expect 0 TO +1)",
-                    pe(ei),
-                    pe(x1),
-                    pe(xn)
-                ));
+                let l = bx1(&format!(" E={} Cos={} to {} (Expect 0 TO +1)", pe(ei), pe(x1), pe(xn)));
                 self.lst(l);
             }
         } else if x1 != -1.0 || xn != 1.0 {
-            let l = bx1(&format!(
-                " E={} Cos={} to {} (Expect -1 TO +1)",
-                pe(ei),
-                pe(x1),
-                pe(xn)
-            ));
+            let l = bx1(&format!(" E={} Cos={} to {} (Expect -1 TO +1)", pe(ei), pe(x1), pe(xn)));
             self.lst(l);
         }
         self.lsttab(a, 1, nw, self.ltpx);
         let io = self.io.as_mut().unwrap();
-        check1(
-            io,
-            self.ei,
-            self.ep,
-            &a.x3,
-            &a.y3,
-            &mut self.nbt3,
-            &mut self.int3,
-            self.nr3,
-            self.np3,
-            4,
-        );
+        check1(io, self.ei, self.ep, &a.x3, &a.y3, &mut self.nbt3, &mut self.int3, self.nr3, self.np3, 4);
         let xintmu = xint2(&a.x3, &a.y3, &self.nbt3, &self.int3, self.nr3);
         if self.ipo != 1 && (xintmu - 1.0).abs() > ERROK {
-            let l = bx(&format!(
-                " E={} Integral={} (Expect Integral=1)",
-                pe(ei),
-                pe(xintmu)
-            ));
+            let l = bx(&format!(" E={} Integral={} (Expect Integral=1)", pe(ei), pe(xintmu)));
             self.lst(l);
         }
         let ipo = self.ipo as usize;
@@ -2607,11 +2289,7 @@ impl Sx {
             self.merge1(a);
         }
         if self.xmu.abs() > 1.0 {
-            let l = bx(&format!(
-                " E={} Cos={} (Cos NOT -1 to +1)",
-                pe(ei),
-                pe(self.xmu)
-            ));
+            let l = bx(&format!(" E={} Cos={} (Cos NOT -1 to +1)", pe(ei), pe(self.xmu)));
             self.lst(l);
         }
         if self.imu > 1 && self.xmu <= self.xmulst {
@@ -2627,18 +2305,7 @@ impl Sx {
         }
         self.xmulst = self.xmu;
         let io = self.io.as_mut().unwrap();
-        check1(
-            io,
-            self.ei,
-            self.ep,
-            &a.x3,
-            &a.y3,
-            &mut self.nbt3,
-            &mut self.int3,
-            self.nr3,
-            self.np3,
-            2,
-        );
+        check1(io, self.ei, self.ep, &a.x3, &a.y3, &mut self.nbt3, &mut self.int3, self.nr3, self.np3, 2);
         let xintep = xint2(&a.x3, &a.y3, &self.nbt3, &self.int3, self.nr3);
         self.npt4 = self.imu;
         a.x4[self.npt4 as usize] = self.xmu;
@@ -2651,34 +2318,22 @@ impl Sx {
         }
         {
             let io = self.io.as_mut().unwrap();
-            ahole(
-                io, self.ei, &a.x4, &mut a.y4, &self.nbt4, &self.int4, self.nr4,
-            );
+            ahole(io, self.ei, &a.x4, &mut a.y4, &self.nbt4, &self.int4, self.nr4);
         }
         let sum4 = xint2(&a.x4, &a.y4, &self.nbt4, &self.int4, self.nr4);
         if (sum4 - 1.0).abs() > ERROK {
-            let l = bx(&format!(
-                " E={} Angular Integral={} (Expect Integral=1)",
-                pe(ei),
-                pe(sum4)
-            ));
+            let l = bx(&format!(" E={} Angular Integral={} (Expect Integral=1)", pe(ei), pe(sum4)));
             self.lst(l);
         }
         renorm(&mut a.y4, self.npt4.max(0) as usize, sum4);
         {
             let io = self.io.as_mut().unwrap();
-            shole(
-                io, self.ei, &a.x5, &mut a.y5, &self.nbt3, &self.int3, self.nr3,
-            );
+            shole(io, self.ei, &a.x5, &mut a.y5, &self.nbt3, &self.int3, self.nr3);
         }
         let sum5 = xint2(&a.x5, &a.y5, &self.nbt3, &self.int3, self.nr3);
         if self.ipo != 1 {
             if (sum5 - 1.0).abs() > ERROK {
-                let l = bx(&format!(
-                    " E={} Spectrum Integral={} (Expect Integral=1)",
-                    pe(ei),
-                    pe(sum5)
-                ));
+                let l = bx(&format!(" E={} Spectrum Integral={} (Expect Integral=1)", pe(ei), pe(sum5)));
                 self.lst(l);
             }
             renorm(&mut a.y5, self.npt5.max(0) as usize, sum4);
@@ -2813,12 +2468,7 @@ impl Sx {
                 if k <= i1 {
                     self.aa0 = aa;
                 } else if aa > self.aa0 {
-                    let l = bx(&format!(
-                        " E={} AN**2={} Exceeds A0**2={} Set=0",
-                        pe(ei),
-                        pe(aa),
-                        pe(self.aa0)
-                    ));
+                    let l = bx(&format!(" E={} AN**2={} Exceeds A0**2={} Set=0", pe(ei), pe(aa), pe(self.aa0)));
                     self.lst(l);
                     fl[ku] = 0.0;
                     fl[ku + 1] = 0.0;
@@ -2828,18 +2478,18 @@ impl Sx {
             return;
         }
         if i2 > 30 {
-            self.both(format!(" WARNING - {} Legendre Coefficients. Using more\n{} than 30 gives NONSENSE Results", i(i2, 5), " ".repeat(16)));
+            self.both(format!(
+                " WARNING - {} Legendre Coefficients. Using more\n{} than 30 gives NONSENSE Results",
+                i(i2, 5),
+                " ".repeat(16)
+            ));
         }
         if !(*f0 >= 0.0) {
             let l = match itype {
                 2 => Some(format!(" E={} F0={} F0 Negative Set=0", pe(ei), pe(*f0))),
                 3 => Some(format!(" E={} B0={} B0 Negative Set=0", pe(ei), pe(*f0))),
                 4 => Some(format!(" E={} C0={} C0 Negative Set=0", pe(ei), pe(*f0))),
-                5 => Some(format!(
-                    " E={} Average F0={} F0 Negative Set=0",
-                    pe(ei),
-                    pe(*f0)
-                )),
+                5 => Some(format!(" E={} Average F0={} F0 Negative Set=0", pe(ei), pe(*f0))),
                 _ => None,
             };
             if let Some(l) = l {
@@ -2855,32 +2505,11 @@ impl Sx {
             }
             let v = fl[ku];
             let l = match itype {
-                1 => Some(format!(
-                    " E={} EP={} FN={} Exceeds F0={} Set=0",
-                    pe(ei),
-                    pe(ep),
-                    pe(v),
-                    pe(f)
-                )),
+                1 => Some(format!(" E={} EP={} FN={} Exceeds F0={} Set=0", pe(ei), pe(ep), pe(v), pe(f))),
                 2 => Some(format!(" E={} FN={} Exceeds 1.0 Set=0", pe(ei), pe(v))),
-                3 => Some(format!(
-                    " E={} BN={} Exceeds B0={} Set=0",
-                    pe(ei),
-                    pe(v),
-                    pe(f)
-                )),
-                4 => Some(format!(
-                    " E={} CN={} Exceeds C0={} Set=0",
-                    pe(ei),
-                    pe(v),
-                    pe(f)
-                )),
-                5 => Some(format!(
-                    " E={} Average FN={} Exceeds F0={} Set=0",
-                    pe(ei),
-                    pe(v),
-                    pe(f)
-                )),
+                3 => Some(format!(" E={} BN={} Exceeds B0={} Set=0", pe(ei), pe(v), pe(f))),
+                4 => Some(format!(" E={} CN={} Exceeds C0={} Set=0", pe(ei), pe(v), pe(f))),
+                5 => Some(format!(" E={} Average FN={} Exceeds F0={} Set=0", pe(ei), pe(v), pe(f))),
                 _ => None,
             };
             if let Some(l) = l {
@@ -2919,22 +2548,9 @@ impl Sx {
                     continue;
                 }
                 let l = match itype {
-                    1 => format!(
-                        " E={} EP={} Angular Distribution Negative at {}",
-                        pe(ei),
-                        pe(ep),
-                        WAYS[iway]
-                    ),
-                    5 => format!(
-                        " E={} EP Averaged Angular Distribution Negative at {}",
-                        pe(ei),
-                        WAYS[iway]
-                    ),
-                    _ => format!(
-                        " E={} Angular Distribution Negative at {}",
-                        pe(ei),
-                        WAYS[iway]
-                    ),
+                    1 => format!(" E={} EP={} Angular Distribution Negative at {}", pe(ei), pe(ep), WAYS[iway]),
+                    5 => format!(" E={} EP Averaged Angular Distribution Negative at {}", pe(ei), WAYS[iway]),
+                    _ => format!(" E={} Angular Distribution Negative at {}", pe(ei), WAYS[iway]),
                 };
                 self.lst(bx1(&l));
             }
@@ -2963,11 +2579,7 @@ impl Sx {
         loop {
             np55 += 1;
             if np55 > MAXPOINT {
-                self.both(format!(
-                    "{}\n MERGE2...Memory Exceeded..Execution Terminated\n{}",
-                    eqs(),
-                    eqs()
-                ));
+                self.both(format!("{}\n MERGE2...Memory Exceeded..Execution Terminated\n{}", eqs(), eqs()));
                 self.io().enderror();
             }
             if ip3 <= np3 && (ip5 > npt5 || !(a.x3[ip3] == a.x5[ip5] || a.x3[ip3] > a.x5[ip5])) {
@@ -3002,8 +2614,7 @@ impl Sx {
                     }
                     if a.x3[ip3] > xk {
                         if ip3 > 1 {
-                            a.yy3[k] =
-                                terpit(xk, a.x3[ip3], a.x3[ip3 - 1], a.y3[ip3], a.y3[ip3 - 1], 2);
+                            a.yy3[k] = terpit(xk, a.x3[ip3], a.x3[ip3 - 1], a.y3[ip3], a.y3[ip3 - 1], 2);
                         } else {
                             a.yy3[k] = 0.0;
                         }
@@ -3025,16 +2636,8 @@ impl Sx {
                     }
                     if a.x5[ip5] > xk {
                         if ip5 > 1 {
-                            a.yy5[k] =
-                                terpit(xk, a.x5[ip5], a.x5[ip5 - 1], a.y5[ip5], a.y5[ip5 - 1], 2);
-                            a.yy3lst[k] = terpit(
-                                xk,
-                                a.x5[ip5],
-                                a.x5[ip5 - 1],
-                                a.y3last[ip5],
-                                a.y3last[ip5 - 1],
-                                2,
-                            );
+                            a.yy5[k] = terpit(xk, a.x5[ip5], a.x5[ip5 - 1], a.y5[ip5], a.y5[ip5 - 1], 2);
+                            a.yy3lst[k] = terpit(xk, a.x5[ip5], a.x5[ip5 - 1], a.y3last[ip5], a.y3last[ip5 - 1], 2);
                         } else {
                             a.yy5[k] = 0.0;
                             a.yy3lst[k] = 0.0;
@@ -3126,14 +2729,7 @@ fn renorm(y: &mut [f64], n: usize, yint: f64) {
     }
 }
 
-const LAWNAMES: [&str; 6] = [
-    "",
-    "Yield",
-    "Incident Energy",
-    "Secondary Energy",
-    "Cosine",
-    "Legendre",
-];
+const LAWNAMES: [&str; 6] = ["", "Yield", "Incident Energy", "Secondary Energy", "Cosine", "Legendre"];
 
 /// CHECK1 (arrays 1-based).
 #[allow(clippy::too_many_arguments)]
@@ -3183,12 +2779,7 @@ fn check1(
             let (xj, yj) = (x[ju], y[ju]);
             if itype == 4 {
                 if xj.abs() > 1.0 {
-                    io.lst(bx(&format!(
-                        " E={} EP={} Cos={} (Cos NOT -1 to +1)",
-                        pe(ei),
-                        pe(ep),
-                        pe(xj)
-                    )));
+                    io.lst(bx(&format!(" E={} EP={} Cos={} (Cos NOT -1 to +1)", pe(ei), pe(ep), pe(xj))));
                 }
             } else if !(xj >= 0.0) {
                 let l = match itype {
@@ -3203,13 +2794,7 @@ fn check1(
                     1 => format!(" Yield E={} F={} (Negative F)", pe(xj), pe(yj)),
                     2 => format!(" E={} F={} (Negative F)", pe(xj), pe(yj)),
                     3 => format!(" E={} EP={} F={} (Negative F)", pe(ei), pe(xj), pe(yj)),
-                    _ => format!(
-                        " E={} EP={} Cos={} F={} (Negative F)",
-                        pe(ei),
-                        pe(ep),
-                        pe(xj),
-                        pe(yj)
-                    ),
+                    _ => format!(" E={} EP={} Cos={} F={} (Negative F)", pe(ei), pe(ep), pe(xj), pe(yj)),
                 };
                 io.lst(bx(&l));
             }
@@ -3219,13 +2804,7 @@ fn check1(
                     1 => format!(" YIELD E={}{} (NOT Ascending)", pe(xp), pe(xj)),
                     2 => format!(" E={}{} (NOT Ascending)", pe(xp), pe(xj)),
                     3 => format!(" E={} EP={}{} (NOT Ascending)", pe(ei), pe(xp), pe(xj)),
-                    _ => format!(
-                        " E={} EP={} Cos={}{} (NOT Ascending)",
-                        pe(ei),
-                        pe(ep),
-                        pe(xp),
-                        pe(xj)
-                    ),
+                    _ => format!(" E={} EP={} Cos={}{} (NOT Ascending)", pe(ei), pe(ep), pe(xp), pe(xj)),
                 };
                 io.lst(bx(&l));
             }
@@ -3247,26 +2826,10 @@ fn check1(
         }
         if igoof1 {
             let l = match itype {
-                1 => Some(format!(
-                    " Yield E={} to {}(Illegal Log E Interpolation)",
-                    pe(xa),
-                    pe(xb)
-                )),
-                2 => Some(format!(
-                    " E={} to {}(Illegal Log E Interpolation)",
-                    pe(xa),
-                    pe(xb)
-                )),
-                3 => Some(format!(
-                    " EP={} to {}(Illegal Log EP Interpolation)",
-                    pe(xa),
-                    pe(xb)
-                )),
-                4 => Some(format!(
-                    " Cos={} to {}(Illegal Log COS Interpolation)",
-                    pe(xa),
-                    pe(xb)
-                )),
+                1 => Some(format!(" Yield E={} to {}(Illegal Log E Interpolation)", pe(xa), pe(xb))),
+                2 => Some(format!(" E={} to {}(Illegal Log E Interpolation)", pe(xa), pe(xb))),
+                3 => Some(format!(" EP={} to {}(Illegal Log EP Interpolation)", pe(xa), pe(xb))),
+                4 => Some(format!(" Cos={} to {}(Illegal Log COS Interpolation)", pe(xa), pe(xb))),
                 _ => None,
             };
             if let Some(l) = l {
@@ -3282,12 +2845,7 @@ fn check1(
                 _ => None,
             };
             if let Some(w) = w {
-                io.lst(bx1(&format!(
-                    "{}{} to {} (Illegal Log F Interpolation)",
-                    w,
-                    pe(ya),
-                    pe(yb)
-                )));
+                io.lst(bx1(&format!("{}{} to {} (Illegal Log F Interpolation)", w, pe(ya), pe(yb))));
             }
         }
         ipt1 = ipt2;
@@ -3392,11 +2950,7 @@ fn check2(io: &mut Endf, nbt: &mut [i32; 101], int: &mut [i32; 101], nr: i32, np
                     io.lst(format!("{}\n {} Interpolation Law", dash(), n));
                 }
             }
-            io.lst(format!(
-                " Replaced Interpolation={} by {}",
-                i(int[k], 3),
-                i(intx, 3)
-            ));
+            io.lst(format!(" Replaced Interpolation={} by {}", i(int[k], 3), i(intx, 3)));
         }
         int[k] = intx;
     }
@@ -3412,12 +2966,7 @@ fn check3(io: &mut Endf, x: [f64; 2], y1: &[f64], y2: &[f64], kmax: usize, intx:
         interp -= 10 * (interp / 10);
     }
     let msg_x = |io: &mut Endf| {
-        io.lst(bx(&format!(
-            " X={} to {} INT={} (Illegal Interpolation)",
-            pe(x[0]),
-            pe(x[1]),
-            i(intx, 5)
-        )))
+        io.lst(bx(&format!(" X={} to {} INT={} (Illegal Interpolation)", pe(x[0]), pe(x[1]), i(intx, 5))))
     };
     let msg_y = |io: &mut Endf, a: f64, b: f64| {
         io.lst(bx(&format!(
@@ -3451,15 +3000,7 @@ fn check3(io: &mut Endf, x: [f64; 2], y1: &[f64], y2: &[f64], kmax: usize, intx:
 }
 
 /// SHOLE (arrays 1-based).
-fn shole(
-    io: &mut Endf,
-    ei: f64,
-    es: &[f64],
-    sp: &mut [f64],
-    nbts: &[i32; 101],
-    ints: &[i32; 101],
-    nrs: i32,
-) {
+fn shole(io: &mut Endf, ei: f64, es: &[f64], sp: &mut [f64], nbts: &[i32; 101], ints: &[i32; 101], nrs: i32) {
     let mut emess = 0.0;
     let mut ipt1 = 1i32;
     for ir in 1..=nrs.max(0) as usize {
@@ -3480,12 +3021,7 @@ fn shole(
                     io.lst(dash());
                 }
                 emess = ei;
-                io.lst(format!(
-                    " E={} ES={} Spectrum ={} (Set=0)",
-                    pe(ei),
-                    pe12(es[ku]),
-                    pe12(sp[ku])
-                ));
+                io.lst(format!(" E={} ES={} Spectrum ={} (Set=0)", pe(ei), pe12(es[ku]), pe12(sp[ku])));
                 sp[ku] = 0.0;
             }
             if intx == 4 || intx == 5 {
@@ -3493,11 +3029,7 @@ fn shole(
                     io.lst(dash());
                 }
                 emess = ei;
-                io.lst(format!(
-                    " E={} ES={} Spectrum = 0 Illegal Log Interpolation",
-                    pe(ei),
-                    pe12(es[ku])
-                ));
+                io.lst(format!(" E={} ES={} Spectrum = 0 Illegal Log Interpolation", pe(ei), pe12(es[ku])));
             }
         }
         ipt1 = ipt2;
@@ -3508,15 +3040,7 @@ fn shole(
 }
 
 /// AHOLE (arrays 1-based).
-fn ahole(
-    io: &mut Endf,
-    ei: f64,
-    es: &[f64],
-    sp: &mut [f64],
-    nbts: &[i32; 101],
-    ints: &[i32; 101],
-    nrs: i32,
-) {
+fn ahole(io: &mut Endf, ei: f64, es: &[f64], sp: &mut [f64], nbts: &[i32; 101], ints: &[i32; 101], nrs: i32) {
     let mut ipt1 = 1i32;
     let mut eslast = es[1];
     for ir in 1..=nrs.max(0) as usize {
@@ -3530,12 +3054,7 @@ fn ahole(
             let ku = k as usize;
             k += 1;
             if es[ku] < eslast {
-                io.lst(bx(&format!(
-                    " E={} Cos={} to {} Cos Order ERROR",
-                    pe(ei),
-                    pe12(eslast),
-                    pe12(es[ku])
-                )));
+                io.lst(bx(&format!(" E={} Cos={} to {} Cos Order ERROR", pe(ei), pe12(eslast), pe12(es[ku]))));
             }
             eslast = es[ku];
             if sp[ku] == 0.0 {
@@ -3547,12 +3066,7 @@ fn ahole(
                     )));
                 }
             } else if !(sp[ku] > 0.0) {
-                io.lst(bx(&format!(
-                    " E={} Cos={} Distribution ={} (Set=0)",
-                    pe(ei),
-                    pe12(es[ku]),
-                    pe12(sp[ku])
-                )));
+                io.lst(bx(&format!(" E={} Cos={} Distribution ={} (Set=0)", pe(ei), pe12(es[ku]), pe12(sp[ku]))));
                 sp[ku] = 0.0;
             }
         }

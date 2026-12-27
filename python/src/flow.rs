@@ -10,15 +10,15 @@ use std::sync::Arc;
 
 use pyo3::exceptions::{PyIndexError, PyKeyError, PyTypeError};
 use pyo3::prelude::*;
-use pyo3::BoundObject;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyList, PyString, PyTuple};
+use pyo3::BoundObject;
 
 use njoy::cancel::CancelToken;
 use njoy::deck::Options;
 use njoy::flow::{
     self, AnyData, Data, DtfEdit, DtfLayout, DtfPlot, DtfTables, DtfThermal, DynOperation, FastLibrary, FlowError,
-    FluxCalculator, Groups, Heating, HeatingListing, Inelastic, Kerma, Phase, PhotonWeight, Pipeline, PowrKind,
-    PowrLibrary, ProbabilityTables, Reconstruct, Runner, State, OperationEvent, Thermal, ThermalLayout, ThermalLibrary,
+    FluxCalculator, Groups, Heating, HeatingListing, Inelastic, Kerma, OperationEvent, Phase, PhotonWeight, Pipeline,
+    PowrKind, PowrLibrary, ProbabilityTables, Reconstruct, Runner, State, Thermal, ThermalLayout, ThermalLibrary,
     Unresolved, Weight,
 };
 
@@ -60,28 +60,21 @@ pub(crate) fn flow_error(py: Python<'_>, e: FlowError) -> PyErr {
     let text = e.to_string();
     match e {
         FlowError::Setting { operation, message, .. } => {
-            py_error(
-                py,
-                "SettingError",
-                text,
-                &[("operation", obj(py, operation)), ("detail", obj(py, message))],
-            )
+            py_error(py, "SettingError", text, &[("operation", obj(py, operation)), ("detail", obj(py, message))])
         }
         FlowError::Pipeline { position, operation, message, .. } => py_error(
             py,
             "PipelineError",
             text,
-            &[
-                ("position", obj(py, position)),
-                ("operation", obj(py, operation)),
-                ("detail", obj(py, message)),
-            ],
+            &[("position", obj(py, position)), ("operation", obj(py, operation)), ("detail", obj(py, message))],
         ),
         FlowError::Format(m) => py_error(py, "FormatError", text, &[("detail", obj(py, m))]),
         FlowError::Data(m) => py_error(py, "DataError", text, &[("detail", obj(py, m))]),
         FlowError::Io(e) => PyErr::from(e),
         FlowError::Njoy { position, operation, error, .. } => njoy_error_with(py, *error, Some((position, operation))),
-        FlowError::Prepro { position, operation, error, .. } => prepro_error_with(py, *error, Some((position, operation))),
+        FlowError::Prepro { position, operation, error, .. } => {
+            prepro_error_with(py, *error, Some((position, operation)))
+        }
         FlowError::Hook { position, operation, error, .. } => match error.downcast::<PyErr>() {
             Ok(e) => {
                 // where the run stopped, as in the errors of rustjoy; an
@@ -573,7 +566,9 @@ pub(crate) struct Settings<'py> {
 
 impl<'py> Settings<'py> {
     pub(crate) fn new(operation: &str, d: &Bound<'py, PyAny>) -> PyResult<Settings<'py>> {
-        let d = d.cast::<PyDict>().map_err(|_| PyTypeError::new_err(format!("{}: the settings must be a dict", operation)))?;
+        let d = d
+            .cast::<PyDict>()
+            .map_err(|_| PyTypeError::new_err(format!("{}: the settings must be a dict", operation)))?;
         Ok(Settings { operation: operation.to_string(), d: d.clone(), used: Vec::new() })
     }
 
@@ -590,18 +585,18 @@ impl<'py> Settings<'py> {
         }
     }
 
-    fn opt<T: for<'a> FromPyObjectOwned<'py>>(&mut self, key: &str) -> PyResult<Option<T>> {
+    fn opt<T: FromPyObjectOwned<'py>>(&mut self, key: &str) -> PyResult<Option<T>> {
         match self.any(key)? {
             None => Ok(None),
             Some(v) => v.extract::<T>().map(Some).map_err(|e| self.err(key, e.into())),
         }
     }
 
-    pub(crate) fn get<T: for<'a> FromPyObjectOwned<'py>>(&mut self, key: &str, default: T) -> PyResult<T> {
+    pub(crate) fn get<T: FromPyObjectOwned<'py>>(&mut self, key: &str, default: T) -> PyResult<T> {
         Ok(self.opt(key)?.unwrap_or(default))
     }
 
-    pub(crate) fn req<T: for<'a> FromPyObjectOwned<'py>>(&mut self, key: &str) -> PyResult<T> {
+    pub(crate) fn req<T: FromPyObjectOwned<'py>>(&mut self, key: &str) -> PyResult<T> {
         self.opt(key)?.ok_or_else(|| self.err(key, "a value is needed"))
     }
 
@@ -682,7 +677,10 @@ fn weight(operation: &str, v: Option<Bound<'_, PyAny>>) -> PyResult<Weight> {
         return Ok(w);
     }
     v.extract::<Vec<f64>>().map(Weight::Tabulated).map_err(|_| {
-        PyTypeError::new_err(format!("{}: weight must be a name, a ThermalFissionWeight or a list of numbers", operation))
+        PyTypeError::new_err(format!(
+            "{}: weight must be a name, a ThermalFissionWeight or a list of numbers",
+            operation
+        ))
     })
 }
 
@@ -727,7 +725,8 @@ fn kerma(operation: &str, v: &Bound<'_, PyAny>) -> PyResult<Kerma> {
         let name = njoy::flow::names::name_of(&njoy::flow::names::KERMA, mt);
         return Ok(name.and_then(|n| Kerma::from_name(n).ok()).unwrap_or(Kerma::Mt(mt)));
     }
-    let name: String = v.extract().map_err(|_| PyTypeError::new_err(format!("{}: a kerma is a name or an MT", operation)))?;
+    let name: String =
+        v.extract().map_err(|_| PyTypeError::new_err(format!("{}: a kerma is a name or an MT", operation)))?;
     Kerma::from_name(&name).map_err(|e| setting_error(operation, e.to_string()))
 }
 
@@ -1559,7 +1558,11 @@ fn pipeline(operations: &Bound<'_, PyAny>) -> PyResult<Pipeline> {
 /// Check the operations for `data` (no module runs). Returns the warnings as
 /// (position, text); raises SettingError or PipelineError.
 #[pyfunction]
-pub(crate) fn check_operations(py: Python<'_>, operations: &Bound<'_, PyAny>, data: &Bound<'_, PyAny>) -> PyResult<Vec<(usize, String)>> {
+pub(crate) fn check_operations(
+    py: Python<'_>,
+    operations: &Bound<'_, PyAny>,
+    data: &Bound<'_, PyAny>,
+) -> PyResult<Vec<(usize, String)>> {
     let p = pipeline(operations)?;
     let input = from_py(data)?;
     let s: Vec<&dyn DynOperation> = p.operations().iter().map(|s| s.as_ref()).collect();
@@ -1679,7 +1682,11 @@ fn temperatures(v: Option<Bound<'_, PyAny>>) -> PyResult<Vec<flow::ScatteringTem
 /// A thermal scattering law (LEAPR), as an Evaluation for Thermal.
 #[pyfunction]
 #[pyo3(signature = (settings, *, threads=None))]
-pub(crate) fn scattering_law(py: Python<'_>, settings: &Bound<'_, PyAny>, threads: Option<i64>) -> PyResult<PyEvaluation> {
+pub(crate) fn scattering_law(
+    py: Python<'_>,
+    settings: &Bound<'_, PyAny>,
+    threads: Option<i64>,
+) -> PyResult<PyEvaluation> {
     let mut s = Settings::new("scattering_law", settings)?;
     let d = flow::ScatteringLaw::default();
     let secondary = match sub(&mut s, "secondary")? {
@@ -1793,12 +1800,7 @@ fn prepro_merge(
     requests: Vec<(i32, i32, i32, i32, i32, i32)>,
 ) -> PyResult<PyLibrary> {
     let owned = extract_merge_inputs(&inputs)?;
-    let opts = njoy::prepro::MergerOpts {
-        label: label.to_string(),
-        tape_number,
-        by_za,
-        requests,
-    };
+    let opts = njoy::prepro::MergerOpts { label: label.to_string(), tape_number, by_za, requests };
     py.detach(move || {
         let refs: Vec<flow::prustpro::MergeInput<'_>> = owned.iter().map(OwnedMergeInput::as_ref).collect();
         flow::prustpro::prepro_merge_library(&refs, &opts)
@@ -1818,12 +1820,7 @@ fn prepro_merge_pointwise(
     requests: Vec<(i32, i32, i32, i32, i32, i32)>,
 ) -> PyResult<PyPointwise> {
     let owned = extract_merge_inputs(&inputs)?;
-    let opts = njoy::prepro::MergerOpts {
-        label: label.to_string(),
-        tape_number,
-        by_za,
-        requests,
-    };
+    let opts = njoy::prepro::MergerOpts { label: label.to_string(), tape_number, by_za, requests };
     py.detach(move || {
         let refs: Vec<flow::prustpro::MergeInput<'_>> = owned.iter().map(OwnedMergeInput::as_ref).collect();
         flow::prustpro::prepro_merge_pointwise(&refs, &opts)

@@ -10,9 +10,9 @@ use crate::endf::Ctx;
 use crate::farr::{IV, RM, RV};
 use crate::ffmt;
 use crate::fio::{Kind, Val};
-use crate::simd2::F2;
-use crate::fmath::{log10, nint, sqrt, pow};
+use crate::fmath::{log10, nint, pow, sqrt};
 use crate::samm::Samm;
+use crate::simd2::F2;
 use crate::util::physics::{AMASSN, AMU, EV, HBAR};
 use crate::util::sigfig;
 
@@ -1184,8 +1184,22 @@ impl Reconr {
                     self.rdf2bw(c, nin, &mut jnow, lrf, nro, naps, mode);
                 } else if mode <= 3 && self.nmtres > 0 {
                     self.samm.rdsammy(
-                        c, nin, j, &mut jnow, nro, naps, mode, self.el, self.eh, &mut self.enode,
-                        &mut self.nodes, NODMAX, &mut self.spin, &mut self.ascat, &mut self.res, self.maxres,
+                        c,
+                        nin,
+                        j,
+                        &mut jnow,
+                        nro,
+                        naps,
+                        mode,
+                        self.el,
+                        self.eh,
+                        &mut self.enode,
+                        &mut self.nodes,
+                        NODMAX,
+                        &mut self.spin,
+                        &mut self.ascat,
+                        &mut self.res,
+                        self.maxres,
                     );
                     self.samm.ppsammy(c, j, &mut self.ncoef, &mut self.nresp);
                 } else if mode == 4 {
@@ -1194,8 +1208,22 @@ impl Reconr {
                     self.rdf2hy(c, nin, &mut jnow);
                 } else if mode == 7 && self.nmtres > 0 {
                     self.samm.rdsammy(
-                        c, nin, j, &mut jnow, nro, naps, mode, self.el, self.eh, &mut self.enode,
-                        &mut self.nodes, NODMAX, &mut self.spin, &mut self.ascat, &mut self.res, self.maxres,
+                        c,
+                        nin,
+                        j,
+                        &mut jnow,
+                        nro,
+                        naps,
+                        mode,
+                        self.el,
+                        self.eh,
+                        &mut self.enode,
+                        &mut self.nodes,
+                        NODMAX,
+                        &mut self.spin,
+                        &mut self.ascat,
+                        &mut self.res,
+                        self.maxres,
                     );
                     self.samm.ppsammy(c, j, &mut self.ncoef, &mut self.nresp);
                 } else if mode == 11 && self.lfw == 0 {
@@ -2012,12 +2040,11 @@ impl Reconr {
 
 const NGRIDU: i32 = 78;
 const EGRIDU: [f64; 78] = [
-    1.0e1, 1.25e1, 1.5e1, 1.7e1, 2.0e1, 2.5e1, 3.0e1, 3.5e1, 4.0e1, 5.0e1, 6.0e1, 7.2e1, 8.5e1, 1.0e2,
-    1.25e2, 1.5e2, 1.7e2, 2.0e2, 2.5e2, 3.0e2, 3.5e2, 4.0e2, 5.0e2, 6.0e2, 7.2e2, 8.5e2, 1.0e3,
-    1.25e3, 1.5e3, 1.7e3, 2.0e3, 2.5e3, 3.0e3, 3.5e3, 4.0e3, 5.0e3, 6.0e3, 7.2e3, 8.5e3, 1.0e4,
-    1.25e4, 1.5e4, 1.7e4, 2.0e4, 2.5e4, 3.0e4, 3.5e4, 4.0e4, 5.0e4, 6.0e4, 7.2e4, 8.5e4, 1.0e5,
-    1.25e5, 1.5e5, 1.7e5, 2.0e5, 2.5e5, 3.0e5, 3.5e5, 4.0e5, 5.0e5, 6.0e5, 7.2e5, 8.5e5, 1.0e6,
-    1.25e6, 1.5e6, 1.7e6, 2.0e6, 2.5e6, 3.0e6, 3.5e6, 4.0e6, 5.0e6, 6.0e6, 7.2e6, 8.5e6,
+    1.0e1, 1.25e1, 1.5e1, 1.7e1, 2.0e1, 2.5e1, 3.0e1, 3.5e1, 4.0e1, 5.0e1, 6.0e1, 7.2e1, 8.5e1, 1.0e2, 1.25e2, 1.5e2,
+    1.7e2, 2.0e2, 2.5e2, 3.0e2, 3.5e2, 4.0e2, 5.0e2, 6.0e2, 7.2e2, 8.5e2, 1.0e3, 1.25e3, 1.5e3, 1.7e3, 2.0e3, 2.5e3,
+    3.0e3, 3.5e3, 4.0e3, 5.0e3, 6.0e3, 7.2e3, 8.5e3, 1.0e4, 1.25e4, 1.5e4, 1.7e4, 2.0e4, 2.5e4, 3.0e4, 3.5e4, 4.0e4,
+    5.0e4, 6.0e4, 7.2e4, 8.5e4, 1.0e5, 1.25e5, 1.5e5, 1.7e5, 2.0e5, 2.5e5, 3.0e5, 3.5e5, 4.0e5, 5.0e5, 6.0e5, 7.2e5,
+    8.5e5, 1.0e6, 1.25e6, 1.5e6, 1.7e6, 2.0e6, 2.5e6, 3.0e6, 3.5e6, 4.0e6, 5.0e6, 6.0e6, 7.2e6, 8.5e6,
 ];
 
 /// egridu(ii); index 79 is past the end of the Fortran array (rdf2u0 can
@@ -3266,7 +3293,10 @@ impl Reconr {
         self.pf_sync(c);
         if let Some(pf) = self.pf.0.take() {
             if crate::util::pf_stats() {
-                eprintln!("reconr prefetch: {} hits, {} misses, {} threads, {:.2}s waiting", pf.hits, pf.misses, pf.nthr, pf.wait);
+                eprintln!(
+                    "reconr prefetch: {} hits, {} misses, {} threads, {:.2}s waiting",
+                    pf.hits, pf.misses, pf.nthr, pf.wait
+                );
             }
         }
     }
@@ -3326,7 +3356,19 @@ impl Reconr {
                     } else if mode == 3 && self.nmtres == 0 {
                         self.csrmat(c, e, &mut sigp);
                     } else if mode == 3 && self.nmtres > 0 {
-                        self.samm.cssammy(c, e, &mut sigp, &mut siga, &mut sigx, &self.mmtres, self.nmtres, self.ncoef, self.nresp, i, &self.res);
+                        self.samm.cssammy(
+                            c,
+                            e,
+                            &mut sigp,
+                            &mut siga,
+                            &mut sigx,
+                            &self.mmtres,
+                            self.nmtres,
+                            self.ncoef,
+                            self.nresp,
+                            i,
+                            &self.res,
+                        );
                     } else if mode == 4 {
                         self.csaa(c, e, &mut sigp);
                     } else if mode == 5 {
@@ -3334,7 +3376,19 @@ impl Reconr {
                     } else if mode == 6 {
                         self.cshybr(c, e, &mut sigp);
                     } else if mode == 7 {
-                        self.samm.cssammy(c, e, &mut sigp, &mut siga, &mut sigx, &self.mmtres, self.nmtres, self.ncoef, self.nresp, i, &self.res);
+                        self.samm.cssammy(
+                            c,
+                            e,
+                            &mut sigp,
+                            &mut siga,
+                            &mut sigx,
+                            &self.mmtres,
+                            self.nmtres,
+                            self.ncoef,
+                            self.nresp,
+                            i,
+                            &self.res,
+                        );
                     } else {
                         c.error("sigma", "illegal option.", " ");
                     }
@@ -4372,41 +4426,41 @@ impl Reconr {
                     }
                     for rr in list.iter() {
                         {
-                                let er = rr.er;
-                                let gn = rr.gn;
-                                let gg = rr.gg;
-                                let per = rr.per;
-                                let a1 = sqrt(gn * pe / per);
-                                let a2 = rr.a2;
-                                let a3 = rr.a3;
-                                let diff = er - e;
-                                let den = diff * diff + quar * gg * gg;
-                                if den == 0.0 {
-                                    c.io.se(&format!(
-                                        "er,e,diff,gg={}{}{}{}",
-                                        ffmt::e1p(er, 11, 4),
-                                        ffmt::e1p(e, 11, 4),
-                                        ffmt::e1p(diff, 11, 4),
-                                        ffmt::e1p(gg, 11, 4)
-                                    ));
-                                }
-                                let de2 = haf * diff / den;
-                                let gg4 = quar * gg / den;
-                                r[1][1] = r[1][1] + gg4 * a1 * a1;
-                                s[1][1] = s[1][1] - de2 * a1 * a1;
-                                if rr.fis {
-                                    r[1][2] = r[1][2] + gg4 * a1 * a2;
-                                    s[1][2] = s[1][2] - de2 * a1 * a2;
-                                    r[1][3] = r[1][3] + gg4 * a1 * a3;
-                                    s[1][3] = s[1][3] - de2 * a1 * a3;
-                                    r[2][2] = r[2][2] + gg4 * a2 * a2;
-                                    s[2][2] = s[2][2] - de2 * a2 * a2;
-                                    r[3][3] = r[3][3] + gg4 * a3 * a3;
-                                    s[3][3] = s[3][3] - de2 * a3 * a3;
-                                    r[2][3] = r[2][3] + gg4 * a2 * a3;
-                                    s[2][3] = s[2][3] - de2 * a2 * a3;
-                                    gf = 1.0;
-                                }
+                            let er = rr.er;
+                            let gn = rr.gn;
+                            let gg = rr.gg;
+                            let per = rr.per;
+                            let a1 = sqrt(gn * pe / per);
+                            let a2 = rr.a2;
+                            let a3 = rr.a3;
+                            let diff = er - e;
+                            let den = diff * diff + quar * gg * gg;
+                            if den == 0.0 {
+                                c.io.se(&format!(
+                                    "er,e,diff,gg={}{}{}{}",
+                                    ffmt::e1p(er, 11, 4),
+                                    ffmt::e1p(e, 11, 4),
+                                    ffmt::e1p(diff, 11, 4),
+                                    ffmt::e1p(gg, 11, 4)
+                                ));
+                            }
+                            let de2 = haf * diff / den;
+                            let gg4 = quar * gg / den;
+                            r[1][1] = r[1][1] + gg4 * a1 * a1;
+                            s[1][1] = s[1][1] - de2 * a1 * a1;
+                            if rr.fis {
+                                r[1][2] = r[1][2] + gg4 * a1 * a2;
+                                s[1][2] = s[1][2] - de2 * a1 * a2;
+                                r[1][3] = r[1][3] + gg4 * a1 * a3;
+                                s[1][3] = s[1][3] - de2 * a1 * a3;
+                                r[2][2] = r[2][2] + gg4 * a2 * a2;
+                                s[2][2] = s[2][2] - de2 * a2 * a2;
+                                r[3][3] = r[3][3] + gg4 * a3 * a3;
+                                s[3][3] = s[3][3] - de2 * a3 * a3;
+                                r[2][3] = r[2][3] + gg4 * a2 * a3;
+                                s[2][3] = s[2][3] - de2 * a2 * a3;
+                                gf = 1.0;
+                            }
                         }
                     }
 
@@ -4900,7 +4954,15 @@ impl Reconr {
                                 if ie > 1 {
                                     i2 = ifst + ie - 2;
                                 }
-                                c.terp1(self.res[i1], self.res[i2], self.res[i1 + 1], self.res[i2 + 1], *e, &mut gfx, 2);
+                                c.terp1(
+                                    self.res[i1],
+                                    self.res[i2],
+                                    self.res[i1 + 1],
+                                    self.res[i2 + 1],
+                                    *e,
+                                    &mut gfx,
+                                    2,
+                                );
                             }
                             let e2 = sqrt(*e);
                             let k = rat * e2 * cwaven;
@@ -5301,7 +5363,15 @@ impl Reconr {
                                 let ax = theta * x / 2.0;
                                 let y = theta / 2.0;
                                 let (mut rew, mut aimw) = (0.0, 0.0);
-                                quickw(ax, y, &mut rew, &mut aimw, &mut ki, self.tr.as_ref().unwrap(), self.ti.as_ref().unwrap());
+                                quickw(
+                                    ax,
+                                    y,
+                                    &mut rew,
+                                    &mut aimw,
+                                    &mut ki,
+                                    self.tr.as_ref().unwrap(),
+                                    self.ti.as_ref().unwrap(),
+                                );
                                 psi = rpi * theta * rew / 2.0;
                                 chi = rpi * theta * aimw / 2.0;
                             }
@@ -5378,21 +5448,88 @@ pub fn unfac(l: i32, rho: f64, rhoc: f64, amun: f64, vl: &mut f64, ps: &mut f64)
 }
 
 const QW: [f64; 40] = [
-    1.1120413e-1, 2.3546798e-1, 2.8440987e-1, 2.2419127e-1, 0.10967668e0, 0.030493789e0,
-    0.0042930874e0, 2.5827047e-4, 4.9031965e-6, 1.4079206e-8, 0.033773418e0, 0.079932171e0,
-    0.12835937e0, 0.17652616e0, 0.21347043e0, 0.21154965e0, 0.13365186e0, 0.022630659e0,
-    1.6313638e-5, 2.745383e-31, 3.3376214e-4, 0.018506108e0, 0.12309946e0, 0.29918923e0,
-    0.33431475e0, 0.17766657e0, 0.042695894e0, 4.0760575e-3, 1.1766115e-4, 5.0989546e-7,
-    1.7623788e-3, 0.021517749e0, 0.080979849e0, 0.18797998e0, 0.30156335e0, 0.29616091e0,
-    0.10775649e0, 2.5171914e-3, 8.9630388e-10, 0.0e0,
+    1.1120413e-1,
+    2.3546798e-1,
+    2.8440987e-1,
+    2.2419127e-1,
+    0.10967668e0,
+    0.030493789e0,
+    0.0042930874e0,
+    2.5827047e-4,
+    4.9031965e-6,
+    1.4079206e-8,
+    0.033773418e0,
+    0.079932171e0,
+    0.12835937e0,
+    0.17652616e0,
+    0.21347043e0,
+    0.21154965e0,
+    0.13365186e0,
+    0.022630659e0,
+    1.6313638e-5,
+    2.745383e-31,
+    3.3376214e-4,
+    0.018506108e0,
+    0.12309946e0,
+    0.29918923e0,
+    0.33431475e0,
+    0.17766657e0,
+    0.042695894e0,
+    4.0760575e-3,
+    1.1766115e-4,
+    5.0989546e-7,
+    1.7623788e-3,
+    0.021517749e0,
+    0.080979849e0,
+    0.18797998e0,
+    0.30156335e0,
+    0.29616091e0,
+    0.10775649e0,
+    2.5171914e-3,
+    8.9630388e-10,
+    0.0e0,
 ];
 const QP: [f64; 40] = [
-    3.0013465e-3, 7.8592886e-2, 4.3282415e-1, 1.3345267e0, 3.0481846e0, 5.8263198e0, 9.9452656e0,
-    1.5782128e1, 23.996824e0, 36.216208e0, 1.3219203e-2, 7.2349624e-2, 0.19089473e0, 0.39528842e0,
-    0.74083443e0, 1.3498293e0, 2.5297983e0, 5.2384894e0, 13.821772e0, 75.647525e0, 1.0004488e-3,
-    0.026197629e0, 0.14427472e0, 0.44484223e0, 1.0160615e0, 1.9421066e0, 3.3150885e0, 5.2607092e0,
-    7.9989414e0, 12.072069e0, 0.013219203e0, 0.072349624e0, 0.19089473e0, 0.39528842e0,
-    0.74083443e0, 1.3498293e0, 2.5297983e0, 5.2384894e0, 13.821772e0, 75.647525e0,
+    3.0013465e-3,
+    7.8592886e-2,
+    4.3282415e-1,
+    1.3345267e0,
+    3.0481846e0,
+    5.8263198e0,
+    9.9452656e0,
+    1.5782128e1,
+    23.996824e0,
+    36.216208e0,
+    1.3219203e-2,
+    7.2349624e-2,
+    0.19089473e0,
+    0.39528842e0,
+    0.74083443e0,
+    1.3498293e0,
+    2.5297983e0,
+    5.2384894e0,
+    13.821772e0,
+    75.647525e0,
+    1.0004488e-3,
+    0.026197629e0,
+    0.14427472e0,
+    0.44484223e0,
+    1.0160615e0,
+    1.9421066e0,
+    3.3150885e0,
+    5.2607092e0,
+    7.9989414e0,
+    12.072069e0,
+    0.013219203e0,
+    0.072349624e0,
+    0.19089473e0,
+    0.39528842e0,
+    0.74083443e0,
+    1.3498293e0,
+    2.5297983e0,
+    5.2384894e0,
+    13.821772e0,
+    75.647525e0,
 ];
 
 #[inline]
@@ -5462,7 +5599,8 @@ pub fn gnrl(galpha: f64, gbeta: f64, gamma: f64, mu: i32, nu: i32, lamda: i32, d
         } else if id == 3 {
             for j in 1..=10 {
                 for k in 1..=10 {
-                    s = s + qw(j, mu) * qw(k, nu) * qp(j, mu) * qp(k, nu) / (galpha * qp(j, mu) + gbeta * qp(k, nu) + gamma);
+                    s = s + qw(j, mu) * qw(k, nu) * qp(j, mu) * qp(k, nu)
+                        / (galpha * qp(j, mu) + gbeta * qp(k, nu) + gamma);
                 }
             }
         }
@@ -5816,7 +5954,11 @@ impl Reconr {
                                     if sn <= 0.0 {
                                         c.mess("emerge", "nonpositive elastic cross sections found.", " ");
                                     } else {
-                                        c.mess("emerge", "tiny elastic cross sections replaced by the lower limit.", " ");
+                                        c.mess(
+                                            "emerge",
+                                            "tiny elastic cross sections replaced by the lower limit.",
+                                            " ",
+                                        );
                                     }
                                 }
                                 sn = small;
@@ -6516,11 +6658,17 @@ pub fn quickw(ax: f64, y: f64, rew: &mut f64, aimw: &mut f64, ki: &mut i32, tr: 
         let a3 = 1.0 + pq - p2 - q2;
         let a4 = hp2 - pq + hp;
         let a5 = hq2 - pq + hq;
-        *rew = a1 * tr[(i, n)] + a2 * tr[(i - 1, j)] + a3 * tr[(i, j)] + a4 * tr[(i + 1, j)]
+        *rew = a1 * tr[(i, n)]
+            + a2 * tr[(i - 1, j)]
+            + a3 * tr[(i, j)]
+            + a4 * tr[(i + 1, j)]
             + a5 * tr[(i, j + 1)]
             + pq * tr[(i + 1, j + 1)];
         if *ki > 0 {
-            *aimw = a1 * ti[(i, n)] + a2 * ti[(i - 1, j)] + a3 * ti[(i, j)] + a4 * ti[(i + 1, j)]
+            *aimw = a1 * ti[(i, n)]
+                + a2 * ti[(i - 1, j)]
+                + a3 * ti[(i, j)]
+                + a4 * ti[(i + 1, j)]
                 + a5 * ti[(i, j + 1)]
                 + pq * ti[(i + 1, j + 1)];
             *aimw = *aimw * aki;

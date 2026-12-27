@@ -88,7 +88,12 @@ fn not_twice(state: &State, op: &str) -> Valid {
 fn on_data(state: &State, ts: &[f64], op: &str) -> Valid {
     for &t in ts {
         if !state.temperatures.iter().any(|&s| same_temperature(s, t)) {
-            return Err(format!("{}: the data has no temperature {} K (it has {})", op, t, kelvin(&state.temperatures)));
+            return Err(format!(
+                "{}: the data has no temperature {} K (it has {})",
+                op,
+                t,
+                kelvin(&state.temperatures)
+            ));
         }
     }
     Ok(())
@@ -139,9 +144,8 @@ fn max_chars(s: &str, n: usize, what: &str) -> Valid {
 
 /// The ENDF tape of the evaluation of `p`, in binary mode.
 fn endf_of(p: &Pointwise, op: &str) -> Applied<Tape> {
-    let e = p
-        .evaluation()
-        .ok_or_else(|| Failure::Data(format!("{} needs the evaluation of the pointwise data", op)))?;
+    let e =
+        p.evaluation().ok_or_else(|| Failure::Data(format!("{} needs the evaluation of the pointwise data", op)))?;
     Ok(e.binary_tape()?.clone())
 }
 
@@ -251,7 +255,8 @@ impl Process for Reconstruct {
     fn check_state(&self, state: &mut State) -> Check {
         if state.material == MaterialKind::ThermalScattering {
             return Err(
-                "Reconstruct needs evaluated cross sections; a thermal scattering law is used by Thermal(law=...)".into()
+                "Reconstruct needs evaluated cross sections; a thermal scattering law is used by Thermal(law=...)"
+                    .into(),
             );
         }
         if !state.sections.iter().any(|&(mf, _)| matches!(mf, 3 | 10 | 13 | 23)) {
@@ -1039,13 +1044,14 @@ pub fn photon_group_names() -> Vec<&'static str> {
 }
 
 /// The weight function (flux spectrum) of [`GroupAverage`] (NJOY `iwt`).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub enum Weight {
     /// A tabulated function: the values of an ENDF TAB1 record.
     Tabulated(Vec<f64>),
     /// Constant.
     Constant,
     /// 1/E.
+    #[default]
     InverseE,
     /// A thermal Maxwellian, 1/E and a fission spectrum.
     ThermalFission {
@@ -1074,12 +1080,6 @@ pub enum Weight {
     VitaminE,
     /// The VITAMIN-E weight function with a fine thermal part.
     VitaminEThermal,
-}
-
-impl Default for Weight {
-    fn default() -> Weight {
-        Weight::InverseE
-    }
 }
 
 impl Weight {
@@ -1269,7 +1269,8 @@ impl Process for GroupAverage {
         Ok(w)
     }
     fn apply(&self, input: &Pointwise, options: &Options) -> Applied<Groupwise> {
-        let (ign, neutron_groups) = self.groups.resolve(&names::NEUTRON_GROUPS, "neutron group").map_err(Failure::Data)?;
+        let (ign, neutron_groups) =
+            self.groups.resolve(&names::NEUTRON_GROUPS, "neutron group").map_err(Failure::Data)?;
         let (igg, gamma_groups) = match &self.photon_groups {
             Some(g) => g.resolve(&names::PHOTON_GROUPS, "photon group").map_err(Failure::Data)?,
             None => (0, Vec::new()),
@@ -1597,7 +1598,16 @@ impl Process for DtfTables {
                     return Err("tables and groups must be 1 or more".into());
                 }
             }
-            DtfLayout::Table { tables, groups, total_position, in_group_position, length, thermal, edit_names, edits } => {
+            DtfLayout::Table {
+                tables,
+                groups,
+                total_position,
+                in_group_position,
+                length,
+                thermal,
+                edit_names,
+                edits,
+            } => {
                 if *tables < 1 || *groups < 1 {
                     return Err("tables and groups must be 1 or more".into());
                 }
@@ -1668,7 +1678,16 @@ impl Process for DtfTables {
                 o.nlmax = *tables;
                 o.ng = *groups;
             }
-            DtfLayout::Table { tables, groups, total_position, in_group_position, length, thermal, edit_names, edits } => {
+            DtfLayout::Table {
+                tables,
+                groups,
+                total_position,
+                in_group_position,
+                length,
+                thermal,
+                edit_names,
+                edits,
+            } => {
                 o.nlmax = *tables;
                 o.ng = *groups;
                 o.iptotl = *total_position;
@@ -1852,9 +1871,9 @@ impl Process for PowrLibrary {
         let lib = match &self.library {
             PowrKind::Fast(f) => api::PowrLib::Fast(vec![api::PowrFast {
                 mat,
-                rtemp: f.reference_temperature.unwrap_or_else(|| {
-                    input.temperatures().into_iter().fold(f64::INFINITY, f64::min).min(1e30)
-                }),
+                rtemp: f
+                    .reference_temperature
+                    .unwrap_or_else(|| input.temperatures().into_iter().fold(f64::INFINITY, f64::min).min(1e30)),
                 iff: f.self_shielding as i32,
                 nsgz: f.max_sigma_zeros,
                 izref: f.reference_sigma_zero,

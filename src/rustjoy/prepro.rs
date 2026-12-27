@@ -82,10 +82,7 @@ fn tape_text_bytes(tape: &Tape, program: &str) -> Result<Vec<u8>, PreproError> {
 /// line breaks (`\r`, `\n`) with spaces and truncate safely on UTF-8 character
 /// boundaries to at most `max_chars` characters.
 fn sanitize_card_line(s: &str, max_chars: usize) -> String {
-    s.chars()
-        .map(|c| if c == '\n' || c == '\r' { ' ' } else { c })
-        .take(max_chars)
-        .collect()
+    s.chars().map(|c| if c == '\n' || c == '\r' { ' ' } else { c }).take(max_chars).collect()
 }
 
 /// Format an integer into an 11-column right-aligned field (`I11`).
@@ -128,18 +125,11 @@ fn take_tape_out(mut out: PreproOutput, program: &str, filename: &str) -> Result
             files: out.files,
         });
     }
-    Ok(PreproTapeOutput {
-        tape: Tape::from_bytes(Mode::Text, &bytes),
-        listing: out.listing,
-        terminal: out.terminal,
-    })
+    Ok(PreproTapeOutput { tape: Tape::from_bytes(Mode::Text, &bytes), listing: out.listing, terminal: out.terminal })
 }
 
 fn opt_nonempty_tape(out: &PreproOutput, filename: &str) -> Option<Tape> {
-    out.files
-        .get(filename)
-        .filter(|b| !b.is_empty())
-        .map(|b| Tape::from_bytes(Mode::Text, b))
+    out.files.get(filename).filter(|b| !b.is_empty()).map(|b| Tape::from_bytes(Mode::Text, b))
 }
 
 // ---------------------------------------------------------------------------
@@ -232,10 +222,7 @@ pub fn linear(endf: &Tape, opts: &LinearOpts) -> Result<PreproTapeOutput, Prepro
     }
     push_tolerance_table(&mut inp, opts.tolerance, &opts.tolerance_table);
 
-    let out = run_program_owned(
-        "linear",
-        vec![("LINEAR.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
-    )?;
+    let out = run_program_owned("linear", vec![("LINEAR.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)])?;
     take_tape_out(out, "linear", "ENDFB.OUT")
 }
 
@@ -307,10 +294,7 @@ pub fn recent(endf: &Tape, opts: &RecentOpts) -> Result<PreproTapeOutput, Prepro
     }
     push_tolerance_table(&mut inp, opts.tolerance, &opts.tolerance_table);
 
-    let out = run_program_owned(
-        "recent",
-        vec![("RECENT.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
-    )?;
+    let out = run_program_owned("recent", vec![("RECENT.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)])?;
     take_tape_out(out, "recent", "ENDFB.OUT")
 }
 
@@ -380,10 +364,7 @@ pub fn sigma1(endf: &Tape, opts: &Sigma1Opts) -> Result<PreproTapeOutput, Prepro
     }
     push_tolerance_table(&mut inp, opts.tolerance, &opts.tolerance_table);
 
-    let out = run_program_owned(
-        "sigma1",
-        vec![("SIGMA1.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
-    )?;
+    let out = run_program_owned("sigma1", vec![("SIGMA1.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)])?;
     take_tape_out(out, "sigma1", "ENDFB.OUT")
 }
 
@@ -435,10 +416,7 @@ pub fn legend(endf: &Tape, opts: &LegendOpts) -> Result<PreproTapeOutput, Prepro
     ));
     inp.push_str("ENDFB.IN\nENDFB.OUT\n\n");
 
-    let out = run_program_owned(
-        "legend",
-        vec![("LEGEND.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
-    )?;
+    let out = run_program_owned("legend", vec![("LEGEND.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)])?;
     take_tape_out(out, "legend", "ENDFB.OUT")
 }
 
@@ -545,10 +523,7 @@ pub fn fixup(endf: &Tape, opts: &FixupOpts) -> Result<PreproTapeOutput, PreproEr
         }
     };
     let data = tape_text_bytes(endf, "fixup")?;
-    let out = run_program_owned(
-        "fixup",
-        vec![("FIXUP.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
-    )?;
+    let out = run_program_owned("fixup", vec![("FIXUP.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)])?;
     take_tape_out(out, "fixup", "ENDFB.OUT")
 }
 
@@ -611,10 +586,7 @@ pub fn spectra(endf: &Tape, opts: &SpectraOpts) -> Result<PreproTapeOutput, Prep
     }
     push_tolerance_table(&mut inp, opts.tolerance, &opts.tolerance_table);
 
-    let out = run_program_owned(
-        "spectra",
-        vec![("SPECTRA.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
-    )?;
+    let out = run_program_owned("spectra", vec![("SPECTRA.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)])?;
     take_tape_out(out, "spectra", "ENDFB.OUT")
 }
 
@@ -637,10 +609,7 @@ pub fn sixpak(endf: &Tape, opts: &SixpakOpts) -> Result<SixpakOutput, PreproErro
     }
     inp.push('\n');
 
-    let out = run_program_owned(
-        "sixpak",
-        vec![("SIXPAK.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
-    )?;
+    let out = run_program_owned("sixpak", vec![("SIXPAK.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)])?;
     Ok(SixpakOutput {
         mf3: opt_nonempty_tape(&out, "ENDFB.MF3"),
         mf4: opt_nonempty_tape(&out, "ENDFB.MF4"),
@@ -736,22 +705,15 @@ pub fn groupie(endf: &Tape, opts: &GroupieOpts) -> Result<GroupieOutput, PreproE
                         format!("groupie supports at most 20000 groups, got {}", opts.group_bounds.len() - 1),
                     ));
                 }
-                if opts
-                    .group_bounds
-                    .windows(2)
-                    .any(|w| !(w[0].is_finite() && w[1].is_finite() && w[0] < w[1]))
-                {
+                if opts.group_bounds.windows(2).any(|w| !(w[0].is_finite() && w[1].is_finite() && w[0] < w[1])) {
                     return Err(PreproError::invalid_input(
                         "groupie",
                         "groupie group_bounds must be finite and strictly increasing",
                     ));
                 }
             }
-            let mgroup = if opts.group_bounds.is_empty() {
-                opts.group_structure
-            } else {
-                (opts.group_bounds.len() - 1) as i32
-            };
+            let mgroup =
+                if opts.group_bounds.is_empty() { opts.group_structure } else { (opts.group_bounds.len() - 1) as i32 };
             let mut s = format!(
                 "{}{}{}{}{}{}{:>4}\nENDFB.IN\nENDFB.OUT\n",
                 i11(i32::from(opts.by_za)),
@@ -799,10 +761,7 @@ pub fn groupie(endf: &Tape, opts: &GroupieOpts) -> Result<GroupieOutput, PreproE
         }
     };
     let data = tape_text_bytes(endf, "groupie")?;
-    let out = run_program_owned(
-        "groupie",
-        vec![("GROUPIE.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
-    )?;
+    let out = run_program_owned("groupie", vec![("GROUPIE.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)])?;
     let tape_bytes = out.files.get("ENDFB.OUT").cloned().unwrap_or_default();
     let plottab = out.files.get("PLOTTAB.CUR").filter(|b| !b.is_empty()).cloned();
     Ok(GroupieOutput {
@@ -916,10 +875,7 @@ pub fn virgin(endf: &Tape, opts: &VirginOpts) -> Result<VirginOutput, PreproErro
             s
         }
     };
-    let out = run_program_owned(
-        "virgin",
-        vec![("VIRGIN.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
-    )?;
+    let out = run_program_owned("virgin", vec![("VIRGIN.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)])?;
     let plottab = out.files.get("PLOTTAB.CUR").filter(|b| !b.is_empty()).cloned();
     Ok(VirginOutput { plottab, listing: out.listing, terminal: out.terminal })
 }
@@ -945,12 +901,7 @@ pub struct MergerOpts {
 
 impl Default for MergerOpts {
     fn default() -> Self {
-        MergerOpts {
-            label: "MERGED ENDF TAPE".into(),
-            tape_number: 1,
-            by_za: false,
-            requests: Vec::new(),
-        }
+        MergerOpts { label: "MERGED ENDF TAPE".into(), tape_number: 1, by_za: false, requests: Vec::new() }
     }
 }
 
@@ -1036,10 +987,7 @@ impl Default for MixerOpts {
 /// Mix cross sections of up to 10 materials from a tape into one composite material (`MIXER`).
 pub fn mixer(endf: &Tape, opts: &MixerOpts) -> Result<PreproTapeOutput, PreproError> {
     if opts.components.is_empty() || opts.components.len() > 10 {
-        return Err(PreproError::invalid_input(
-            "mixer",
-            "mixer requires between 1 and 10 components",
-        ));
+        return Err(PreproError::invalid_input("mixer", "mixer requires between 1 and 10 components"));
     }
     let data = tape_text_bytes(endf, "mixer")?;
     let mut inp = String::new();
@@ -1059,9 +1007,6 @@ pub fn mixer(endf: &Tape, opts: &MixerOpts) -> Result<PreproTapeOutput, PreproEr
     }
     inp.push('\n');
 
-    let out = run_program_owned(
-        "mixer",
-        vec![("MIXER.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)],
-    )?;
+    let out = run_program_owned("mixer", vec![("MIXER.INP".into(), inp.into_bytes()), ("ENDFB.IN".into(), data)])?;
     take_tape_out(out, "mixer", "ENDFB.OUT")
 }

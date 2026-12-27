@@ -215,6 +215,10 @@ The operations are the same as in Python. An operation that cannot take the data
 the operation before it (for example a `DtfTables` operation just after
 `Reconstruct`) does not compile. The NJOY functions of 0.3 are in `rustjoy::api`.
 
+The crate needs `panic = "unwind"`, the default of Cargo: an NJOY or PREPRO
+error unwinds from the module to the library call, which returns it as an
+`Err`. With `panic = "abort"` in your profile, the crate does not compile.
+
 ### Build from source
 
 ```bash

@@ -6,8 +6,8 @@
 //! CARD1 is 1-based; bytes after column 80 stand for the memory after the
 //! COMMON block (the Fortran can look a few columns past 80).
 
-use crate::prustpro::endfio::Endf;
 use crate::ffmt::i;
+use crate::prustpro::endfio::Endf;
 use crate::prustpro::fio::{self, Rd, L};
 use crate::prustpro::linear::blank;
 
@@ -522,7 +522,12 @@ impl Rl {
         if self.imsame(2) {
             if self.ltop >= 72 {
                 let ic = self.ic12a;
-                let s = L::new().s("  WARNING - Cannot Convert GOTO to GO TO\n ").b(self.c80()).s(" (").s(&i(ic, 5)).s(" )");
+                let s = L::new()
+                    .s("  WARNING - Cannot Convert GOTO to GO TO\n ")
+                    .b(self.c80())
+                    .s(" (")
+                    .s(&i(ic, 5))
+                    .s(" )");
                 self.lst(&s);
             } else {
                 let mut ll = self.ltop;
@@ -974,13 +979,23 @@ impl Rl {
                         2 => {
                             if self.ltop >= 72 {
                                 let ic = self.ic12a;
-                                let s = L::new().s("  WARNING - Cannot Convert GOTO to GO TO\n ").b(self.c80()).s("(").s(&i(ic, 5)).s(" )");
+                                let s = L::new()
+                                    .s("  WARNING - Cannot Convert GOTO to GO TO\n ")
+                                    .b(self.c80())
+                                    .s("(")
+                                    .s(&i(ic, 5))
+                                    .s(" )");
                                 self.lst(&s);
                             } else {
                                 let mut ll = self.ltop;
                                 let lb1m1 = self.lb1 - 1;
                                 let ic = self.ic12a;
-                                let s = L::new().s("  WARNING - Converted GOTO to GO TO\n ").b(self.c80()).s(" (").s(&i(ic, 5)).s(" )");
+                                let s = L::new()
+                                    .s("  WARNING - Converted GOTO to GO TO\n ")
+                                    .b(self.c80())
+                                    .s(" (")
+                                    .s(&i(ic, 5))
+                                    .s(" )");
                                 self.lst(&s);
                                 for _ in lb1m1..=self.ltop {
                                     let v = self.c(ll);
