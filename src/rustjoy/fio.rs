@@ -9,7 +9,7 @@
 
 #![allow(dead_code)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, Write};
 use std::sync::Arc;
 
@@ -288,6 +288,18 @@ impl Io {
         let _ = std::io::stdout().flush();
     }
 
+    /// The records of a tape that a unit opens, or None if there is no such
+    /// tape.
+    fn open_tape(&self, path: &str, mode: Mode) -> Option<(Records, Option<FileRest>)> {
+        if self.tapes.is_freed(path) {
+            // NJOY2016 would read the tape here: do not go on without it
+            fatal_runtime(&format!(
+                "{path} is needed again, but it was freed: no card after its last use names it. Add {path} to the tapes to keep"
+            ));
+        }
+        self.tapes.open(path, mode)
+    }
+
     pub fn open(&mut self, nun: i32, formatted: bool, status: Status, path: Option<&str>) {
         if self.units.contains_key(&nun) {
             // Re-opening a connected unit without FILE= refers to the same
@@ -303,7 +315,7 @@ impl Io {
         match status {
             Status::Old => {
                 let p = path.unwrap();
-                match self.tapes.open(p, Mode::from_formatted(formatted)) {
+                match self.open_tape(p, Mode::from_formatted(formatted)) {
                     Some(r) => (recs, rest) = r,
                     None => fatal_runtime(&format!(
                         "Fortran runtime error: Cannot open file '{}': No such file or directory",
@@ -326,7 +338,7 @@ impl Io {
             // implicit open, as gfortran does with fort.N
             // (gfortran creates the file when it does not exist)
             let path = format!("fort.{}", nun);
-            let old = self.tapes.open(&path, Mode::from_formatted(formatted));
+            let old = self.open_tape(&path, Mode::from_formatted(formatted));
             let dirty = old.is_none();
             let new = || Records::new(RecordBuf::for_mode(Mode::from_formatted(formatted)));
             let (recs, rest) = old.unwrap_or_else(|| (new(), None));
@@ -630,6 +642,18 @@ impl ListInput {
             }
         }
         true
+    }
+
+    /// All the whole numbers in the records that are not read yet: each group
+    /// of digits, also in a text or in a real number. So a unit whose number
+    /// is not here is not on a later card. Only for input that is in memory.
+    pub(crate) fn numbers_left(&self) -> BTreeSet<u32> {
+        debug_assert!(self.source.is_none());
+        self.lines[self.rec.min(self.lines.len())..]
+            .iter()
+            .flat_map(|l| l.split(|b| !b.is_ascii_digit()))
+            .filter_map(|d| std::str::from_utf8(d).ok()?.parse().ok())
+            .collect()
     }
 
     /// Perform one list-directed READ for the given item kinds. Items that

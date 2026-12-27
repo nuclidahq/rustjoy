@@ -385,6 +385,25 @@ to operations that must stay as they are:
   rest is one division for each point. A faster `exp` would change bits.
 
 
+## Peak memory of a large deck
+
+Ta-181 of ENDF/B-VIII.1 on one thread: RECONR, BROADR (six temperatures), HEATR,
+GASPR, PURR (20 bins, 4 ladders) and six ACER runs. The deck writes 1.24 GB of
+tapes. One run each; the peak RSS is from `/usr/bin/time`.
+
+| | Tapes in memory to the end | Now |
+| --- | ---: | ---: |
+| `rustjoy` command | 1444 MB, 110 s | 634 MB, 108 s |
+| `deck::run_deck`, and `run_deck_keep` for the ACER tapes | 1479 MB, 104 s | 671 MB, 106 s |
+
+The tapes are byte for byte the same.
+
+* The command writes the tapes to their files after a module when they have more
+  than 64 MB, and a later module reads the file, as in NJOY2016. A smaller deck
+  runs as before.
+* `deck::run_deck_keep` writes no files. It frees a tape when its unit number is
+  on no later card and the caller did not ask for it.
+
 ## Recipes against the NIS pipeline of 0.6.0
 
 The NIS processing of one evaluation, as one recipe

@@ -15,6 +15,11 @@ const VDAY: &str = "08Oct26 ";
 const LAB: &str = "lanl t2 ";
 const MX: &str = "        ";
 
+/// When the tapes that the deck wrote have more bytes than this, they go to
+/// their files after each module, not at the end, and are not held in memory.
+/// Below it, a tape that a later module reads needs no file.
+const HOLD_BYTES: usize = 64 << 20;
+
 /// Run the `rustjoy` command with the arguments `args` (without the program
 /// name): the deck from standard input, the listing to `output` and the tapes
 /// to `tapeNN` files in the current directory. `--version` (or `-V`) prints
@@ -72,7 +77,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
     // An error stops the deck with its exit status. A panic is a bug: the
     // files of the units that were closed are written, as they were written
     // at the close.
-    let r = match catch_unwind(AssertUnwindSafe(|| deck.run_deck())) {
+    let r = match catch_unwind(AssertUnwindSafe(|| deck.run_deck_with(|io| io.tapes.spill(HOLD_BYTES)))) {
         Ok(r) => r.map_err(|(_, e)| e),
         Err(p) => {
             deck.ctx.io.tapes.write_changes_to(Path::new("."));

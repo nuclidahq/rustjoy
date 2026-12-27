@@ -35,9 +35,15 @@ The output of all the modules is the same as before, but for the two cases under
 * The note with the operation on such an exception is now also there in a plain
   pipeline, and in `__notes__` on Python 3.10.
 * Rust: `log()` of `OperationEvent` and `RecipeEvent`.
+* Rust: `deck::run_deck_keep` runs a deck and gives back only the tapes that
+  the caller names. It frees each other tape when no later card names its unit.
 
 ### Changed
 
+* The `rustjoy` command uses less memory on large decks: when the tapes that
+  the deck wrote have more than 64 MB, it writes them to their files after each
+  module, as NJOY2016 does, and does not hold them until the end. See
+  `docs/PERFORMANCE.md`.
 * Faster: SIGMA1, RECENT, RECONR and BROADR, and the PREPRO operations that
   get binary NJOY data (for example `Select`). See `docs/PERFORMANCE.md`.
 * Faster, for the cases where an optimised NJOY2016 was faster than rustjoy:
