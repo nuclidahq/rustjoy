@@ -1910,7 +1910,7 @@ impl Leapr {
             if let Some(Val::Char(s)) = &v[0] {
                 text = s.clone();
             }
-            if text.trim_end() == "$" {
+            if ffmt::trim(&text) == "$" {
                 idone = 1;
             } else {
                 nc = nc + 1;

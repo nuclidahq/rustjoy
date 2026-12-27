@@ -28,6 +28,7 @@ use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use crate::cancel;
 
 use crate::endf::Ctx;
+use crate::ffmt;
 use crate::fio::{Exit, Io, Kind};
 use crate::samm::Samm;
 use crate::tape::{Tape, TapeStore};
@@ -252,7 +253,7 @@ impl DeckState {
     /// `--` (a comment card) does nothing. Another name is an error, as in
     /// NJOY. An error gives the [`Exit`] value: the program stops there.
     pub fn run_module(&mut self, name: &str) -> Result<(), Exit> {
-        catch_exit(|| self.run(name))
+        self.run_name(&ffmt::text(name.as_bytes()))
     }
 
     /// Run the modules that the input names, up to `stop`. The first error
@@ -265,12 +266,17 @@ impl DeckState {
                 Some(x) => x.chars(),
                 None => "      ".to_string(),
             };
-            let m = module.trim_end();
+            let m = ffmt::trim(&module);
             if m == "stop" {
                 return Ok(());
             }
-            self.run_module(m).map_err(|e| (m.to_string(), e))?;
+            self.run_name(m).map_err(|e| (ffmt::utf8(m), e))?;
         }
+    }
+
+    /// Run the module `name` (one `char` for each byte, see [`ffmt::text`]).
+    fn run_name(&mut self, name: &str) -> Result<(), Exit> {
+        catch_exit(|| self.run(name))
     }
 
     fn run(&mut self, name: &str) {

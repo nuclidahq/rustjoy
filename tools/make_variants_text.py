@@ -5,10 +5,12 @@ A Fortran character is a byte. NJOY2016 copies text without a look at its
 encoding, and cuts it at a fixed number of bytes, also in the middle of a
 UTF-8 letter. These variants check that rustjoy writes the same bytes.
 
-From each corpus, the script takes up to 3 cases for each of 5 kinds:
+From each corpus, the script takes up to 3 cases for each of 6 kinds:
 
   utf8    UTF-8 letters in the quoted text of the deck
-  latin1  Latin-1 letters there (these bytes are not UTF-8)
+  latin1  bytes from 80 to FF there (Latin-1 letters; they are not UTF-8)
+  edge    the bytes A0 and 85 at the two ends of a text, after a "$" and in the
+          last module name: Unicode has them as white space, Fortran does not
   cut0    a long text of two-byte letters, which starts at an even place
   cut1    the same at an odd place: one of the two is cut in a letter
   tape    letters of both kinds in the label and the descriptive text (MF1
@@ -31,18 +33,17 @@ MAX_BYTES = 1500000
 # the synthetic RECONR data where NJOY2016 reads an unset value, and the LEAPR
 # run of test 80, which takes minutes
 SKIP = ("syn_", "80_")
-KINDS = ("utf8", "latin1", "cut0", "cut1", "tape")
+KINDS = ("utf8", "latin1", "edge", "cut0", "cut1", "tape")
 QUOTED = re.compile(rb"'([^'\n]*)'|\"([^\"\n]*)\"")
+EDGES = (b"\xa0", b"\x85")
 LETTERS = [c.encode() for c in "\u00e9\u00fc\u00df\u00f8\u00c5\u00b5\u00b0\u00b2"]
 
 
-def latin1(rng):
-    """A Latin-1 letter. The bytes from E0 are not used: in the symbol font
-    of VIEWR, NJOY2016 takes their width from outside its table."""
-    return rng.randint(0xA0, 0xDF)
+def latin1(rng, last=0xFF):
+    return rng.randint(0x80, last)
 
 
-def change_text(data, kind, rng):
+def change_text(data, kind, rng, last=0xFF):
     """Change the quoted texts of a deck or of a VIEWR input tape."""
 
     def change(m):
@@ -51,8 +52,11 @@ def change_text(data, kind, rng):
         if kind == "latin1":
             b = bytearray(s or b"abc")
             for _ in range(rng.randint(1, 3)):
-                b[rng.randrange(len(b))] = latin1(rng)
+                b[rng.randrange(len(b))] = latin1(rng, last)
             s = bytes(b)
+        elif kind == "edge":
+            a, b = rng.choice(EDGES), rng.choice(EDGES)
+            s = a + s + b if s.strip() else b"$" + b
         elif kind == "utf8":
             for _ in range(rng.randint(1, 3)):
                 i = rng.randint(0, len(s))
@@ -64,6 +68,12 @@ def change_text(data, kind, rng):
         return quote + s + quote
 
     return QUOTED.sub(change, data)
+
+
+def change_stop(deck, rng):
+    """Make the last `stop` a name that is not a module."""
+    i = deck.rfind(b"stop")
+    return deck[:i] + rng.choice((b"stop\xa0", b"stop\x85", b"abc\xc3\xa0")) + deck[i + 4 :]
 
 
 def change_tape(data, rng):
@@ -122,9 +132,13 @@ def variant(case, kind, rng):
     elif deck.split()[0] == b"viewr":
         # the input tape, if pre.input does not make it
         f = "tape" + deck.split()[1].decode()
-        new = {os.path.join("tapes", f): change_text(read(files[f]), kind, rng)} if f in files else {}
+        # (in the symbol font, NJOY2016 takes the width of the bytes from E0
+        # from outside its table)
+        new = {os.path.join("tapes", f): change_text(read(files[f]), kind, rng, 0xDF)} if f in files else {}
     else:
         new = {"run.input": change_text(deck, kind, rng)} if QUOTED.search(deck) else {}
+    if new and kind == "edge":
+        new["run.input"] = change_stop(new.get("run.input", deck), rng)
     return new or None
 
 

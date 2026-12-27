@@ -3305,7 +3305,7 @@ impl Acer {
                         34 => Some(" alpha"),
                         _ => None,
                     };
-                    let title = sfx.map(|t| format!("angular distribution for {}{}", name.trim_end(), t));
+                    let title = sfx.map(|t| format!("angular distribution for {}{}", ffmt::trim(&name), t));
                     ang3d(c, xss, o, iwcol, &ht, title.as_deref(), na, ne, andh);
                 }
             }

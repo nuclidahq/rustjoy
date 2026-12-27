@@ -417,10 +417,11 @@ Found during the comparison:
 
 | Check | Cases | Identical |
 | --- | --- | --- |
-| Up to 15 cases of each corpus of the other sections, with changed text (`tools/make_variants_text.py`): UTF-8 and Latin-1 letters in the text of the deck, long texts that a field cuts in the middle of a UTF-8 letter, and letters of both kinds in the label and the descriptive text of the ENDF tapes | 355 | **355** |
+| Up to 18 cases of each corpus of the other sections, with changed text (`tools/make_variants_text.py`): UTF-8 and Latin-1 letters in the text of the deck, long texts that a field cuts in the middle of a UTF-8 letter, the bytes A0 and 85 (white space in Unicode, not in Fortran) at the ends of a text and in a module name, and letters of both kinds in the label and the descriptive text of the ENDF tapes | 417 | **417** |
 
 NJOY2016 does not look at the encoding: a character is a byte. The port keeps
-text as one `char` for each byte (`ffmt::text` and `ffmt::bytes`).
+text as one `char` for each byte (`ffmt::text` and `ffmt::bytes`), and
+removes only blanks at the end of a text (`ffmt::trim`).
 
 ## Results: BROADR
 

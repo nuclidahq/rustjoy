@@ -1905,7 +1905,7 @@ fn namer(c: &Ctx, izad: i32, izar: i32, lfs: i32, mfd: i32, mtd: i32) -> String 
         }
     }
     let mut reac = pad(&reac, 7);
-    if reac.trim_end() == "?" {
+    if ffmt::trim(&reac) == "?" {
         for i in 0..113 {
             if mtd == IR[i] {
                 reac = NR[i].to_string();
@@ -1925,7 +1925,7 @@ fn namer(c: &Ctx, izad: i32, izar: i32, lfs: i32, mfd: i32, mtd: i32) -> String 
             format!("{}e{}", izar, lfs)
         };
         let azam = pad(&azam, 10);
-        format!("({},{})-{}-production.", proj, reac, azam.trim_end())
+        format!("({},{})-{}-production.", proj, reac, ffmt::trim(&azam))
     } else {
         let mut part = "?       ";
         for i in 0..17 {

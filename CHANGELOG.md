@@ -64,7 +64,7 @@ under "Fixed".
   tapes) is now byte for byte the same as in NJOY2016, in all the modules.
   Before, Latin-1 letters, and UTF-8 letters that the end of a field cuts, had
   wrong bytes in the tapes and the listing. Such letters in a plot title
-  stopped VIEWR with a panic. 355 new cases check this.
+  stopped VIEWR with a panic. 417 new cases check this.
 * GROUPR stopped with a panic for some File 6 data (law 1 in the
   centre-of-mass system, 5 or more coefficients, first energy above zero).
 * ERRORR: the listing for a missing standards tape is now the same as that of

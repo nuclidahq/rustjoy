@@ -249,8 +249,8 @@ options, data formats and error exits that the test suite does not use.
 | PLOTR  | 2   | 44  | ✅ 46 / 46   | 92.4% |
 | VIEWR  | 113 | 83  | ✅ 196 / 196 | 99.4% |
 | ACER   | 182 | 384 | ✅ 566 / 566 | 87.4% |
-| Text that is not ASCII, all modules | – | 355 | ✅ 355 / 355 | |
-| **Total** | **1,066** | **4,504** | **✅ 5,570 / 5,570** | |
+| Text that is not ASCII, all modules | – | 417 | ✅ 417 / 417 | |
+| **Total** | **1,066** | **4,566** | **✅ 5,632 / 5,632** | |
 
 "–": no NJOY2016 test calls this module. Not in the totals: 6 RECONR cases
 with made-up Adler-Adler and hybrid data, where NJOY2016 reads an unset
@@ -549,10 +549,10 @@ runs thousands of cases made from the NJOY2016 test suite.
    data forms that no evaluation here has. A case is left out if the
    result of NJOY2016 itself changes with the contents of unset memory
    (`MALLOC_PERTURB_` 0, 90, 165 and 255).
-   **Text corpus**: `tools/make_variants_text.py` copies up to 15 cases of
+   **Text corpus**: `tools/make_variants_text.py` copies up to 18 cases of
    each corpus above and puts letters that are not ASCII in the text of the
    deck or of the ENDF tapes: UTF-8, UTF-8 that a field cuts in the middle of
-   a letter, and Latin-1 (355 cases).
+   a letter, Latin-1, and bytes that Unicode has as white space (417 cases).
 5. **Comparison** (`tools/compare.py`): each case is run with the Fortran
    `njoy` and with `rustjoy` in separate directories. Every tape written,
    the listing `output`, standard output and the exit status are compared

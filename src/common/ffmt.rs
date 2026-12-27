@@ -275,6 +275,18 @@ pub fn bytes(s: &str) -> std::borrow::Cow<'_, [u8]> {
     }
 }
 
+/// Such a text for the caller: UTF-8, with U+FFFD for bytes that are not.
+pub fn utf8(s: &str) -> String {
+    String::from_utf8_lossy(&bytes(s)).into_owned()
+}
+
+/// Fortran `trim`: `s` without the blanks at its end, and only the blanks
+/// (`str::trim_end` also removes U+00A0 and U+0085, which are bytes of text
+/// here).
+pub fn trim(s: &str) -> &str {
+    s.trim_end_matches(' ')
+}
+
 /// The first `n` characters of `s`.
 pub fn cut(s: &str, n: usize) -> &str {
     s.char_indices().nth(n).map_or(s, |(i, _)| &s[..i])
