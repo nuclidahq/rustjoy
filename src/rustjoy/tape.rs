@@ -264,8 +264,9 @@ impl TapeStore {
     ///
     /// A tape that is not a new file (`replaced` is not set) stays for
     /// [`TapeStore::write_changes_to`]: to write it can change a file that
-    /// other records are mapped from. A tape whose file cannot be written
-    /// also stays, and the end of the run reports the error.
+    /// other records are mapped from. So a tape also stays if its old file
+    /// cannot be deleted. A tape whose file cannot be written stays too, and
+    /// the end of the run reports the error.
     pub(crate) fn spill(&mut self, limit: usize) {
         debug_assert!(self.from_files);
         let held: usize = self.changes().filter_map(|(_, t)| t).map(|t| t.records.file_size(t.mode)).sum();
@@ -274,8 +275,10 @@ impl TapeStore {
         }
         self.entries.retain(|name, e| match e {
             Entry::Tape { tape, written: true, replaced: true, .. } => {
-                let _ = std::fs::remove_file(name);
-                tape.to_file(name).is_err()
+                match std::fs::remove_file(name) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => true,
+                    _ => tape.to_file(name).is_err(),
+                }
             }
             _ => true,
         });
@@ -442,6 +445,38 @@ mod tests {
         assert!(s.read(&path("a"), Mode::Binary).unwrap() == new.records);
         assert!(records == old.records);
         drop(s);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The old file of a tape can be one that may be written but not deleted.
+    /// Other records can be mapped from it, so it is not written mid-deck.
+    #[test]
+    #[cfg(unix)]
+    fn a_file_that_cannot_be_deleted_is_written_at_the_end() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("rustjoy-no-delete-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let mode = |m| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(m)).unwrap();
+        let a = dir.join("a").to_str().unwrap().to_string();
+        let old = Tape::from_records(Mode::Binary, vec![vec![5; 100_000]]);
+        let new = Tape::from_records(Mode::Binary, vec![vec![6; 90_000]]);
+        old.to_file(&a).unwrap();
+        let mut s = TapeStore::with_files();
+        let (records, _rest) = s.open(&a, Mode::Binary).unwrap();
+        s.remove(&a);
+        s.write(&a, Mode::Binary, new.records.clone());
+        mode(0o555);
+        // (root can delete the file all the same)
+        let root = std::fs::File::create(dir.join("probe")).is_ok();
+        if !root {
+            s.spill(1000);
+            assert!(s.get(&a).is_some(), "the tape is not held any more");
+            assert!(records == old.records);
+            drop((records, _rest));
+            s.write_changes_to(Path::new(""));
+            assert!(Tape::from_file(&a, Mode::Binary).unwrap() == new);
+        }
+        mode(0o755);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
