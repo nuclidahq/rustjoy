@@ -12,6 +12,15 @@ pub(crate) fn trim() {
     linux::trim();
 }
 
+/// Give back the pages that the start of the program used, if it has shared
+/// libraries: the loader reads their tables. For the start.
+pub(crate) fn trim_loader() {
+    #[cfg(all(target_os = "linux", target_env = "gnu", target_pointer_width = "64"))]
+    if linux::has_loader() {
+        linux::trim();
+    }
+}
+
 /// Join small free pieces of the heap at once. For the start.
 ///
 /// glibc keeps small pieces apart after a `free`. Then a long loop with many
@@ -27,8 +36,8 @@ pub(crate) fn join_free_pieces() {
 /// Linux gives a process all of the 64 kB block of a file in which an address
 /// is that it uses, but not past the end of an area of memory. A run uses a
 /// few small functions of many modules, so this divides each block in three,
-/// and in five in the C library, which is small. Smaller areas need less
-/// memory, but the start is slower: each area takes about 1 microsecond.
+/// and in five in the shared libraries, which are small. Smaller areas need
+/// less memory, but the start is slower: each area takes about 1 microsecond.
 pub(crate) fn small_parts() {
     #[cfg(all(target_os = "linux", target_env = "gnu", target_pointer_width = "64"))]
     linux::small_parts();
@@ -65,6 +74,7 @@ mod linux {
         fn madvise(addr: *mut c_void, length: usize, advice: c_int) -> c_int;
         fn mallopt(param: c_int, value: c_int) -> c_int;
         fn malloc_trim(pad: usize) -> c_int;
+        fn getauxval(kind: u64) -> u64;
         fn sysconf(name: c_int) -> i64;
     }
 
@@ -106,17 +116,16 @@ mod linux {
     /// The kernel joins areas that are the same, so each second area is
     /// marked: not for a core dump (which has no program code by default).
     extern "C" fn mark_parts(object: *const Object, _: usize, _: *mut c_void) -> c_int {
-        const BLOCK: u64 = 64;
-        // the marked areas of a block, in kB
-        const PROGRAM: &[(u64, u64)] = &[(20, 44)];
-        const LIBRARY: &[(u64, u64)] = &[(12, 24), (40, 52)];
         const MADV_DONTDUMP: c_int = 16;
+        const BLOCK: u64 = 64;
         // SAFETY: the C library gives a valid object; the name of the program
         // is empty.
         let program = unsafe { (*object).name.is_null() || *(*object).name == 0 };
+        // the marked areas of each block, in kB
+        let areas: &[(u64, u64)] = if program { &[(20, 44)] } else { &[(12, 24), (40, 52)] };
         each_part(object, 4096, |from, to| {
             for block in (from >> 10) / BLOCK..=(to >> 10) / BLOCK {
-                for (a, b) in if program { PROGRAM } else { LIBRARY } {
+                for (a, b) in areas {
                     let a = ((block * BLOCK + a) << 10).max(from);
                     let b = ((block * BLOCK + b) << 10).min(to);
                     if a < b {
@@ -143,6 +152,13 @@ mod linux {
                 dl_iterate_phdr(mark_parts, std::ptr::null_mut());
             }
         }
+    }
+
+    /// The kernel gives the address of the loader, or 0 if there is none.
+    pub(super) fn has_loader() -> bool {
+        const AT_BASE: u64 = 7;
+        // SAFETY: a call of the C library that only reads.
+        unsafe { getauxval(AT_BASE) != 0 }
     }
 
     pub(super) fn trim() {

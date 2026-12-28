@@ -44,8 +44,11 @@ The output of all the modules is the same as before, but for the two cases under
   their files with a small buffer, as NJOY2016 does, and does not hold them in
   memory. Its peak memory is lower than that of NJOY2016 in all
   its 87 test decks. See `docs/PERFORMANCE.md`.
-* The Linux programs of the release (also for `cargo binstall`) contain the C
-  library. They run on each Linux distribution, use less memory and start faster.
+* The Linux programs contain the C library, also with `cargo install` if the
+  computer has it as an archive (`libc.a`). They use less memory and start
+  faster, and those of the release run on each Linux distribution.
+* Faster: runs that stop with an error, HEATR with File 6 data, and the R-matrix
+  limited resonances of RECONR with a background.
 * The `rustjoy` command of the Linux wheels (`pip install rustjoy`) is this same
   program. It does not start Python.
 * The `rustjoy` command uses one thread if `NJOY_THREADS` is not set. Before, it

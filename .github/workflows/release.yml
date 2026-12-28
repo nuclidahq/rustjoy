@@ -66,10 +66,8 @@ jobs:
         include:
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-24.04
-            rustflags: -C target-feature=+crt-static -C relocation-model=static
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-24.04-arm
-            rustflags: -C target-feature=+crt-static -C relocation-model=static
           - target: aarch64-apple-darwin
             os: macos-15
           - target: x86_64-apple-darwin
@@ -93,8 +91,6 @@ jobs:
           rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
           rustup default stable
       - name: Build
-        env:
-          RUSTFLAGS: ${{ matrix.rustflags }}
         run: cargo build --release --locked --target ${{ matrix.target }} --bin rustjoy --bin prustpro
       - name: Smoke test (example h2-reconr)
         run: |
@@ -105,6 +101,7 @@ jobs:
           "../$BIN/rustjoy$EXE" < input
           test -s output && test -s tape100
           tail -5 output
+      # (build.rs puts the C library in them, but not if a trial fails)
       - name: The Linux programs need no library
         if: contains(matrix.target, 'linux')
         run: |

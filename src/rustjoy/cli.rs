@@ -2,7 +2,7 @@
 //! the `rustjoy` command of the Python package both call [`run`], so they do
 //! the same.
 
-use crate::trim::{join_free_pieces, small_parts, trim};
+use crate::trim::{join_free_pieces, small_parts, trim, trim_loader};
 use crate::deck::{DeckState, Options};
 use crate::{ffmt, fio, tape, util};
 
@@ -25,13 +25,25 @@ const MX: &str = "        ";
 /// error of the Fortran library. The caller must then end the process: the
 /// data of the run is not freed.
 pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
+    run_deck(args, false)
+}
+
+/// As [`run`], and ends the process with the exit status. An NJOY error does
+/// not go back through the callers first: that takes 0.1 ms, which is much
+/// for a short run.
+#[doc(hidden)]
+pub fn run_program(args: impl IntoIterator<Item = OsString>) -> ! {
+    std::process::exit(run_deck(args, true))
+}
+
+fn run_deck(args: impl IntoIterator<Item = OsString>, ends_process: bool) -> i32 {
     if args.into_iter().any(|a| a == "--version" || a == "-V") {
         println!("rustjoy {} (NJOY2016 {}, {})", crate::VERSION, crate::NJOY_VERSION, crate::NJOY_COMMIT);
         return 0;
     }
     join_free_pieces();
     small_parts();
-    trim();
+    trim_loader();
     // The deck is read one record at a time, when a card needs it, as
     // NJOY2016 reads it: a program that writes the deck to a pipe and keeps
     // the pipe open does not wait for ever.
@@ -40,6 +52,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
     let tapes = tape::TapeStore::with_files();
     let mut io = fio::Io::from_reader(input, tapes);
     io.list_to("output");
+    io.ends_process = ends_process;
     // The process ends after the run: do not free its data, piece by piece.
     let mut deck = ManuallyDrop::new(DeckState::new(io, &Options { threads: util::threads_from_env() }));
 
@@ -94,6 +107,14 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
             e.code
         }
     }
+}
+
+/// The end of the process after an error of the deck (see [`run_program`]).
+#[cold]
+pub(crate) fn end_with_error(io: &mut fio::Io, code: i32, message: &str) -> ! {
+    finish(io);
+    eprintln!("{message}");
+    std::process::exit(code)
 }
 
 /// The end of the program: write the rest of the listing and of the tapes

@@ -240,6 +240,9 @@ pub struct Io {
     pub quiet: bool,
     /// set in worker mode when anything tried to write
     pub touched: bool,
+    /// the process is only for this run (the `rustjoy` program): an error of
+    /// NJOY ends it at once, see `cli::run_program`
+    pub(crate) ends_process: bool,
     /// the terminal output (nsyse), when it is kept here; None: it goes to
     /// standard output
     pub term: Option<Vec<u8>>,
@@ -267,6 +270,7 @@ impl Io {
             listing: None,
             input,
             quiet: false,
+            ends_process: false,
             touched: false,
             term: None,
         })
@@ -285,6 +289,7 @@ impl Io {
             listing: None,
             input: ListInput::new(Vec::new()),
             quiet: true,
+            ends_process: false,
             touched: false,
             term: None,
         })

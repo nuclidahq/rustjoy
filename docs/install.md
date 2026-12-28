@@ -44,12 +44,10 @@ installs the release binaries and does not compile:
 cargo binstall rustjoy
 ```
 
-To compile the static program on Linux, as in the releases (it starts faster
-and needs less memory; Fedora and RHEL need the package `glibc-static`):
-
-```bash
-RUSTFLAGS="-C target-feature=+crt-static -C relocation-model=static" cargo install rustjoy
-```
+On Linux, the program has the C library in it, which makes a short run faster
+and smaller. This needs the archive `libc.a` when Cargo compiles it: on Debian
+and Ubuntu it comes with the compiler, on Fedora and RHEL it is the package
+`glibc-static`. Without it, the program uses the shared C library.
 
 To build it from the source:
 

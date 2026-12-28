@@ -2052,8 +2052,18 @@ impl Samm {
         for n in 1..=ngroup {
             let at = end;
             end = self.nresg[(n, ier)];
-            if self.nchan[(n, ier)] == 1 && self.backgr[(1, n, ier)] <= 0 && self.su > self.echan[(1, n, ier)] && end > at {
-                chains.push(Chain { group: n as usize, at: at as usize, end: end as usize, sum: F2::splat(0.0) });
+            if self.nchan[(n, ier)] == 1 && self.su > self.echan[(1, n, ier)] && end > at {
+                // (the terms are added to the background; one that needs a
+                // table, or that is -0, is for `setr`)
+                let start = match self.backgr[(1, n, ier)] {
+                    ..=0 => [0.0; 2],
+                    2 | 3 => self.background(1, n, ier),
+                    _ => continue,
+                };
+                if start.iter().all(|x| !(*x == 0.0 && x.is_sign_negative())) {
+                    let sum = F2::new(start[0], start[1]);
+                    chains.push(Chain { group: n as usize, at: at as usize, end: end as usize, sum });
+                }
             }
         }
         if chains.len() > 1 {
@@ -2511,6 +2521,29 @@ impl Samm {
         }
     }
 
+    /// The background of the diagonal R-matrix element of channel k, for the
+    /// kinds that are a function of the energy (zero for the others).
+    fn background(&self, k: i32, n: i32, ier: i32) -> [f64; 2] {
+        let su = self.su;
+        let bd = |m: i32| self.backgrdata[(k, n, ier, m)];
+        match self.backgr[(k, n, ier)] {
+            2 => {
+                let v = bd(3) - bd(7) * (bd(2) - bd(1)) + (bd(4) + bd(5) * su) * su
+                    - (bd(6) + bd(7) * su) * log((bd(2) - su) / (su - bd(1)));
+                [v, 0.0]
+            }
+            3 => {
+                let esum = bd(1) + bd(2);
+                let ediff = bd(2) - bd(1);
+                [
+                    bd(3) + 2.0 * bd(4) * atanh((2.0 * su - esum) / ediff),
+                    bd(5) / ediff / (1.0 - sq((2.0 * su - esum) / ediff)),
+                ]
+            }
+            _ => [0.0; 2],
+        }
+    }
+
     fn setr(&mut self, c: &mut Ctx, n: i32, lrmat: &mut i32, min: i32, max: i32, _nent: i32, nchan: &mut i32, ier: i32) {
         let zero = 0.0f64;
         let one = 1.0f64;
@@ -2526,6 +2559,7 @@ impl Samm {
             }
         }
         let nchan = *nchan;
+        let one_sum = if nchan == 1 { self.one[n as usize] } else { None };
         let mut kl = 0;
         for k in 1..=nchan {
             for l in 1..=k {
@@ -2554,20 +2588,13 @@ impl Samm {
                             c.terpa(&mut v, su, &mut enext, &mut idis, &a, &mut ip, &mut ir);
                         }
                         self.rmat[(2, kl, ier)] = v;
-                    } else if bg == 2 {
-                        self.rmat[(1, kl, ier)] = bd(self, 3) - bd(self, 7) * (bd(self, 2) - bd(self, 1))
-                            + (bd(self, 4) + bd(self, 5) * su) * su
-                            - (bd(self, 6) + bd(self, 7) * su) * log((bd(self, 2) - su) / (su - bd(self, 1)));
-                    } else if bg == 3 {
-                        let esum = bd(self, 1) + bd(self, 2);
-                        let ediff = bd(self, 2) - bd(self, 1);
-                        self.rmat[(1, kl, ier)] = bd(self, 3) + 2.0 * bd(self, 4) * atanh((2.0 * su - esum) / ediff);
-                        self.rmat[(2, kl, ier)] = bd(self, 5) / ediff / (1.0 - sq((2.0 * su - esum) / ediff));
+                    } else if one_sum.is_none() {
+                        let v = self.background(k, n, ier);
+                        (self.rmat[(1, kl, ier)], self.rmat[(2, kl, ier)]) = (v[0], v[1]);
                     }
                 }
             }
         }
-        let one_sum = if nchan == 1 { self.one[n as usize] } else { None };
         if let Some(v) = one_sum {
             self.rmat.run_mut(1, ier, 2).copy_from_slice(&v);
         } else if max >= min && min > 0 {

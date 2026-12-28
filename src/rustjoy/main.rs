@@ -13,7 +13,7 @@
 #![cfg_attr(all(target_os = "linux", target_env = "gnu", not(test)), no_main)]
 
 fn run() -> ! {
-    std::process::exit(rustjoy::cli::run(std::env::args_os().skip(1)));
+    rustjoy::cli::run_program(std::env::args_os().skip(1))
 }
 
 #[cfg(not(all(target_os = "linux", target_env = "gnu", not(test))))]

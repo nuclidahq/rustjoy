@@ -342,6 +342,9 @@ impl Ctx {
             self.io.se(&format!("{}{}", " ".repeat(22), m2));
         }
         self.io.se(" ");
+        if self.io.ends_process {
+            crate::cli::end_with_error(&mut self.io, 77, "STOP 77");
+        }
         // the program that runs the deck saves the units and the listing,
         // then writes the message and exits with the code
         let reason = if m2.is_empty() {

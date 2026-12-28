@@ -4940,7 +4940,6 @@ impl Heatr {
         let emax = 1.0e10f64;
         let small = 1.0e-10f64;
         let zero = 0.0f64;
-        let mut p = [0.0f64; 66];
 
         //--initialize
         if ep == zero {
@@ -5017,6 +5016,7 @@ impl Heatr {
         } else if lang == 1 {
             //--legendre coefficients
             let (nl, na, ncnow, lnow, inow, mnow) = (s.nl, s.na, s.ncnow, s.lnow, s.inow, s.mnow);
+            let mut p = [0.0f64; 66];
             legndr(w, &mut p[1..], na);
             t = 0.0;
             for l in 1..=nl {
@@ -5131,7 +5131,6 @@ impl Heatr {
     /// cosine w from a File 6 subsection (i=0 to initialize).
     fn h6dis(&mut self, c: &mut Ctx, i: i32, epnext: &mut f64, epmax: &mut f64, w: f64, cnow: &mut F, lang: i32) -> f64 {
         let zero = 0.0f64;
-        let mut p = [0.0f64; 66];
 
         //--initialize
         if i == 0 {
@@ -5159,6 +5158,7 @@ impl Heatr {
 
         if lang == 1 {
             //--legendre coefficients
+            let mut p = [0.0f64; 66];
             legndr(w, &mut p[1..], na);
             t = 0.0;
             for l in 1..=nl {
