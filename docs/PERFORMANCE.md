@@ -403,13 +403,19 @@ thread) also need less memory than NJOY2016, each by 0.2 MB or more.
   64 kB for each unit, and a short list of where the records are. The
   listing also goes to its file a part at a time.
 * An array with room that a run does not use takes no memory for that room.
-* Between two modules, the command gives back the memory that is free, and the
-  pages of the program. These pages stay in the file cache of the system: the
-  RSS is lower, but the memory of the computer that is in use is not. The work
-  arrays and the tapes are a real gain.
+* Between two modules, and between the steps of a long one, the command gives
+  back the memory that is free, and the pages of the program. These pages stay
+  in the file cache of the system: the RSS is lower, but the memory of the
+  computer that is in use is not. The work arrays and the tapes are a real gain.
 * Linux loads 64 kB of a program for each small function that a run uses. The
   command divides its code into areas of 16 kB, which limits this. It takes
-  0.4 ms at the start.
+  0.3 to 0.5 ms at the start.
+* Only the `rustjoy` program does the last two steps, because they change the
+  whole process. The library, the Python package and its command do not.
+
+In the shortest runs, the start is most of the time, and NJOY2016 can be faster:
+in a sample of 750 cases below 20 ms, 160 were slower than NJOY2016, by up to 0.5 ms. In 144
+of these, NJOY2016 needs less than 2 ms.
 
 `tools/limits.py` compares each module call of the example decks with NJOY2016:
 rustjoy must be faster and use less memory. The CI runs it on each pull request.

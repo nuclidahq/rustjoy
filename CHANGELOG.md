@@ -38,19 +38,25 @@ The output of all the modules is the same as before, but for the two cases under
 * Rust: `deck::run_deck_keep` runs a deck and gives back only the tapes that
   the caller names. It frees each other tape when no later card names its unit.
 
+### Breaking changes (Rust)
+
+The next version is thus 0.8.0.
+
+* `ffmt::i`, `f`, `fp`, `e`, `ep`, `e1p` and `util::a10` give an `ffmt::Text`,
+  a short text without a heap allocation, and not a `String`. It is a `str`
+  for a reader (`Deref`); `to_string()` gives the `String`.
+* `fio::Io::read_line` gives a `fio::Line` and not a `Vec<u8>`.
+* `ffmt::Fixed` is an enum that can borrow the record.
+* `util::threads_from_env` gives a `usize`: 1 if `NJOY_THREADS` is not set.
+
 ### Changed
 
 * The `rustjoy` command uses less memory: it reads and writes the tapes in
   their files with a small buffer, as NJOY2016 does, and does not hold them in
   memory. Its peak memory is lower than that of NJOY2016 in all
   its 87 test decks. See `docs/PERFORMANCE.md`.
-* The Linux programs contain the C library, also with `cargo install` if the
-  computer has it as an archive (`libc.a`). They use less memory and start
-  faster, and those of the release run on each Linux distribution.
 * Faster: runs that stop with an error, HEATR with File 6 data, and the R-matrix
   limited resonances of RECONR with a background.
-* The `rustjoy` command of the Linux wheels (`pip install rustjoy`) is this same
-  program. It does not start Python.
 * The `rustjoy` command uses one thread if `NJOY_THREADS` is not set. Before, it
   used all the CPUs. Each thread needs memory: with `NJOY_THREADS=4`, some small
   decks need more than NJOY2016.
