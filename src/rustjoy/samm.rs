@@ -5041,6 +5041,7 @@ fn xspsl(ap: &[f64], n: i32, kpvt: &[i32], b: &mut [f64]) {
 
 #[cfg(test)]
 mod tests {
+    use crate::kernels::check;
     use super::*;
 
     /// Values between -1 and 1 (always the same ones).
@@ -5105,5 +5106,19 @@ mod tests {
         for c in &chains {
             assert_eq!((c.at, c.sum.get().map(f64::to_bits)), (c.end, plain(c.end - 9, c.end, 0)));
         }
+    }
+
+    #[test]
+    fn penetrability_as_the_fortran() {
+        check("samm.sinsix", |i, r| {
+            let l = i.pick(0, 4);
+            let (mut s2, mut sin2, mut d, mut s, mut c) = (0.0, 0.0, 0.0, 0.0, 0.0);
+            sinsix(i.mag(-12, 4), l, &mut s2, &mut sin2, &mut d, &mut s, &mut c);
+            r.puts(&[s2, sin2, s, c]);
+        });
+        check("samm.pf", |i, r| {
+            let l = i.pick(0, 4);
+            r.put(pf(i.mag(-8, 4), l));
+        });
     }
 }

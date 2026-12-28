@@ -112,6 +112,7 @@ impl Mem {
     }
     /// Set the words `from` to the end of the Fortran array to zero.
     pub fn clear(&mut self, from: i32) {
+        debug_assert!(self.w[self.used.min(self.w.len())..].iter().all(|w| *w == 0));
         if from <= self.isiza {
             // (the Fortran clears all of them; most were never used)
             let (k, end) = (self.k(from), (self.k(self.isiza) + 1).min(self.used));

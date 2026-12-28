@@ -2714,6 +2714,7 @@ pub fn hnabb(n: i32, aa: f64, bb: f64) -> f64 {
     let zero = 0.0f64;
     let resqpi = 1.0 / sqrt(PI);
     // (n is at most 4, so kd is at most 26)
+    debug_assert!(n <= 4);
     let mut cm = [0.0f64; 28];
     let mut cmstar = [0.0f64; 28];
 
@@ -2805,3 +2806,17 @@ pub fn hnabb(n: i32, aa: f64, bb: f64) -> f64 {
     con * s * sign
 }
 
+#[cfg(test)]
+mod tests {
+    use crate::kernels::check;
+    use super::*;
+
+    #[test]
+    fn hnabb_as_the_fortran() {
+        check("broadr.hnabb", |i, r| {
+            let k = i.pick(0, 4);
+            let a = i.flat(-5.0, 5.0);
+            r.put(hnabb(k, a, a + i.mag(-30, -4)));
+        });
+    }
+}

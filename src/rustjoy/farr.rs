@@ -27,7 +27,9 @@ unsafe impl Zero for u32 {}
 /// use of a page. (The work arrays are as large as in the Fortran, and a run
 /// uses only the first part of most.)
 pub(crate) fn zeros<T: Zero>(n: usize) -> Vec<T> {
-    if n * std::mem::size_of::<T>() < LARGE {
+    // (valgrind does not know that the advice clears memory: `checked` builds
+    // clear it here)
+    if n * std::mem::size_of::<T>() < LARGE || cfg!(debug_assertions) {
         return vec![T::default(); n];
     }
     #[cfg(target_os = "linux")]
@@ -60,6 +62,17 @@ pub(crate) fn zeros<T: Zero>(n: usize) -> Vec<T> {
     }
     #[cfg(not(target_os = "linux"))]
     vec![T::default(); n]
+}
+
+/// Say that the values of a work array are not set: the code sets each one
+/// before it reads it, so there is no need to clear them. This does nothing,
+/// but a build with debug assertions (`--profile checked`) sets them to NaN,
+/// so that a read of an old value changes the results of the tests.
+#[inline]
+pub(crate) fn unset(v: &mut [f64]) {
+    if cfg!(debug_assertions) {
+        v.fill(f64::NAN);
+    }
 }
 
 /// Owning 1-based real array (`real(kr),dimension(:),allocatable`).

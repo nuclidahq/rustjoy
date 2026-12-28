@@ -4829,6 +4829,9 @@ impl Heatr {
         // (not cleared for each call: a value is set before it is read)
         let mut work = self.h6work.take().unwrap_or_default();
         let H6work { p, y, yt } = &mut *work;
+        crate::farr::unset(p);
+        crate::farr::unset(y.as_flattened_mut());
+        crate::farr::unset(yt);
         x[2] = un;
         // 220
         while !(x[2] <= umin) {
@@ -7456,4 +7459,37 @@ fn minmax_lines(label: &str, vals: &[f64]) -> String {
         s.push_str(label);
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::kernels::{PARTICLES, TARGETS};
+    use crate::kernels::check;
+    use super::*;
+
+    #[test]
+    fn damage_and_emission_as_the_fortran() {
+        let mut h = Heatr::new();
+        h.brk = 25.0;
+        check("heatr.df", |i, r| {
+            let z = i.pick(1, 95) as f64;
+            let a = z * i.flat(2.0, 2.6);
+            let e = i.mag(0, 24);
+            r.put(h.df(0.0, z, a, z, a));
+            r.put(h.df(e, z, a, z, a));
+        });
+        check("heatr.sed", |i, r| {
+            let e = i.mag(10, 24);
+            let ep = i.flat(0.0, 1.0) * e;
+            let theta = i.mag(12, 20);
+            r.put(sed(e, ep, theta, i.flat(0.0, 1.0) * e));
+        });
+        let mut c = Ctx::new(crate::fio::Io::detached());
+        let mut known = BachaCache::new();
+        check("heatr.bacha", |i, r| {
+            let (j, k, l) = (i.one_of(PARTICLES), i.one_of(PARTICLES), i.one_of(TARGETS));
+            let e = i.mag(16, 23);
+            r.put(bacha(&mut c, &mut known, j, k, l, e, i.mag(12, 22)));
+        });
+    }
 }

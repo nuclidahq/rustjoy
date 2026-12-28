@@ -3460,3 +3460,47 @@ fn uw2(rez: f64, aim1: f64) -> (f64, f64) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::kernels::check;
+    use super::*;
+
+    #[test]
+    fn resonance_routines_as_the_fortran() {
+        check("purr.unfac2", |i, r| {
+            let l = i.pick(0, 2);
+            let rho = i.mag(-12, 3);
+            let rhoc = rho * i.flat(0.5, 2.0);
+            let (mut v, mut p) = (0.0, 0.0);
+            unfac2(l, rho, rhoc, i.pick(1, 2) as f64, &mut v, &mut p);
+            r.puts(&[v, p]);
+        });
+        check("purr.uw2", |i, r| {
+            let a = i.flat(-12.0, 12.0);
+            let (re, im) = uw2(a, i.mag(-20, 3));
+            r.puts(&[re, im]);
+        });
+    }
+
+    #[test]
+    fn sort_and_search_as_the_fortran() {
+        check("purr.fsort", |i, r| {
+            let l = i.pick(1, 300);
+            let mut x = [0.0; 301];
+            x[1..=l as usize].fill_with(|| i.mag(-3, 3));
+            fsort(&mut x, l);
+            r.puts(&x[1..=l as usize]);
+        });
+        check("purr.fsrch", |i, r| {
+            let l = i.pick(2, 300) as usize;
+            let mut x = [0.0; 300];
+            x[0] = i.mag(-3, 3);
+            for j in 1..l {
+                x[j] = x[j - 1] + i.mag(-6, 2);
+            }
+            let (j, k) = fsrch(i.flat(x[0], x[l - 1]), &x, l as i32);
+            r.puts(&[j as f64, k as f64]);
+        });
+    }
+}

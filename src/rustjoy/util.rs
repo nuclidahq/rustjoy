@@ -612,3 +612,19 @@ mod pow10_test {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::kernels::check;
+    use super::*;
+
+    #[test]
+    fn sigfig_as_the_fortran() {
+        check("util.sigfig", |i, r| {
+            let x = i.mag(-60, 60);
+            let j = i.pick(1, 9);
+            let k = i.pick(-1, 1);
+            r.put(sigfig(x, j, k));
+        });
+    }
+}

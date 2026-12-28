@@ -952,3 +952,24 @@ pub fn ptitle(iverf: i32, mt: i32, izai: i32) -> String {
     }
     String::from_utf8_lossy(&b).into_owned()
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::kernels::{PARTICLES, TARGETS};
+    use crate::kernels::check;
+    use super::*;
+
+    #[test]
+    fn kalbach_as_the_fortran() {
+        let mut c = Ctx::new(crate::fio::Io::detached());
+        check("acecm.bachaa", |i, r| {
+            let (j, k, l) = (i.one_of(PARTICLES), i.one_of(PARTICLES), i.one_of(TARGETS));
+            let e = i.mag(16, 23);
+            r.put(bachaa(&mut c, j, k, l, e, i.mag(12, 22)));
+        });
+        check("acecm.eavl", |i, r| {
+            let (a, b, c, d) = (i.mag(-12, 3), i.mag(-3, 3), i.mag(-3, 3), i.flat(-1.0, 1.0));
+            r.put(eavl(a, 1.0, b, c, d, (1 - 2 * i.pick(0, 1)) as f64));
+        });
+    }
+}

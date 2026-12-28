@@ -3637,3 +3637,43 @@ fn formf(lat: i32, l1: i32, l2: i32, l3: i32) -> f64 {
         0.0
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::kernels::check;
+    use super::*;
+
+    #[test]
+    fn bessel_and_statistics_as_the_fortran() {
+        let mut c = Ctx::new(crate::fio::Io::detached());
+        check("leapr.besk1", |i, r| r.put(besk1(i.mag(-12, 6))));
+        check("leapr.bfact", |i, r| {
+            let (x, dwc, betai) = (i.mag(-12, 5), i.mag(-6, 2), i.mag(-4, 3));
+            let (mut zero, mut plus, mut minus) = (0.0, [0.0; 51], [0.0; 51]);
+            bfact(x, &mut zero, &mut plus, &mut minus, dwc, betai);
+            r.put(zero);
+            r.puts(&plus[1..]);
+            r.puts(&minus[1..]);
+        });
+        check("leapr.terps", |i, r| {
+            let l = i.pick(2, 100);
+            let mut sd = RV::new(100);
+            sd.0[..l as usize].fill_with(|| i.mag(-40, 2));
+            let a = i.mag(-8, -2);
+            let b = i.flat(0.0, 1.1) * (a * l as f64);
+            r.put(terps(&sd, l, a, b));
+        });
+        check("leapr.bt", |i, r| {
+            let j = i.pick(0, 6);
+            r.put(bt(j, i.mag(-6, 3)));
+        });
+        check("leapr.sumh", |i, r| {
+            let (j, k) = (i.pick(0, 6), i.pick(0, 6));
+            r.put(sumh(&mut c, j, k, i.mag(-10, 3)));
+        });
+        check("leapr.formf", |i, r| {
+            let (j, k, l) = (i.pick(1, 5), i.pick(0, 9), i.pick(0, 9));
+            r.put(formf(j, k, l, i.pick(0, 20)));
+        });
+    }
+}

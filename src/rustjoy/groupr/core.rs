@@ -2371,3 +2371,26 @@ fn terpu_weights(sigz: f64, sigs: &[f64], ns: i32) -> Vec<Option<f64>> {
     }
     weights
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::kernels::check;
+    use super::*;
+
+    #[test]
+    fn terpu_as_the_fortran() {
+        check("groupr.terpu", |i, r| {
+            let l = i.pick(2, 10) as usize;
+            let (mut sz, mut xs) = ([1.0e10; 10], [0.0; 10]);
+            for j in 0..l {
+                if j > 0 {
+                    sz[j] = sz[j - 1] / 10.0;
+                }
+                xs[j] = i.mag(-3, 8);
+            }
+            let mut sig = 0.0;
+            terpu(&mut sig, i.mag(-1, 36), &xs, &sz, l as i32);
+            r.put(sig);
+        });
+    }
+}

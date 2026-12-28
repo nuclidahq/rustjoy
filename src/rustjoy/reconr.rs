@@ -6786,3 +6786,48 @@ pub fn w(rez: f64, aim1: f64, rew: &mut f64, aimw: &mut f64) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::kernels::check;
+    use super::*;
+
+    #[test]
+    fn resonance_routines_as_the_fortran() {
+        check("reconr.facts", |i, r| {
+            let l = i.pick(0, 4);
+            let (mut s, mut p) = (0.0, 0.0);
+            facts(l, i.mag(-20, 3), &mut s, &mut p);
+            r.puts(&[s, p]);
+        });
+        check("reconr.facphi", |i, r| {
+            let l = i.pick(0, 4);
+            r.put(facphi(l, i.mag(-20, 3)));
+        });
+        check("reconr.unfac", |i, r| {
+            let l = i.pick(0, 2);
+            let rho = i.mag(-12, 3);
+            let rhoc = rho * i.flat(0.5, 2.0);
+            let (mut v, mut p) = (0.0, 0.0);
+            unfac(l, rho, rhoc, i.pick(1, 2) as f64, &mut v, &mut p);
+            r.puts(&[v, p]);
+        });
+        check("reconr.gnrl", |i, r| {
+            let (a, mut b, c, mut d) = (i.mag(-20, 2), i.mag(-20, 2), i.mag(-10, 2), i.mag(-10, 2));
+            let (mu, nu, la, id) = (i.pick(1, 4), i.pick(1, 4), i.pick(1, 4), i.pick(1, 3));
+            if i.pick(0, 1) == 0 {
+                b = 0.0;
+            }
+            if i.pick(0, 1) == 0 {
+                d = 0.0;
+            }
+            r.put(gnrl(a, b, c, mu, nu, la, d, id));
+        });
+        check("reconr.w", |i, r| {
+            let a = i.flat(-12.0, 12.0);
+            let (mut re, mut im) = (0.0, 0.0);
+            w(a, i.mag(-20, 3), &mut re, &mut im);
+            r.puts(&[re, im]);
+        });
+    }
+}

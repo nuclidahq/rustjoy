@@ -1579,6 +1579,7 @@ impl SiglWork {
         let (mut rec, mut p) = WORK.take();
         rec.clear();
         p.resize(70, 0.0);
+        crate::farr::unset(&mut p);
         SiglWork { rec, p }
     }
 }
@@ -2220,9 +2221,8 @@ impl Sab {
         let az = self.az;
         let tevz = self.tevz;
         let tol = tolin;
-        for i in 1..=(2 * nemax) as usize {
-            s[i] = 0.0;
-        }
+        // (the Fortran clears all of s; only the points that are set are read)
+        crate::farr::unset(s);
         let mut sc = SigCache::new();
         let root1 = (u * sqrt(e) + sqrt(u * u * e + (az - 1.0) * (az + 1.0) * e)) / (az + 1.0);
         let mut sum = 0.0f64;
@@ -2723,12 +2723,14 @@ struct EpmOut {
     /// uj(1..nmu), sj(1..nmu) (index 0 unused)
     uj: Vec<f64>,
     sj: Vec<f64>,
-    /// for each cosine uj(il): yu(0..2*nep+2) from sigu, nep=nint(yu(2))
+    /// for each cosine uj(il): yu(0..2*nep+2) from sigu, nep=nint(yu(2)).
+    /// Only from a worker: these can be many MB, so one thread computes each
+    /// when it writes it, as the Fortran does.
     yus: Vec<Vec<f64>>,
 }
 
 /// One incident energy ie of the e-ep-mu loop of `calcem` (labels 530 to
-/// 580), and the sigu result for each cosine that the loop writes later.
+/// 580).
 fn epm_energy(inp: &CeIn, c: &mut Ctx, ie: i32) -> EpmOut {
     const NEMAX: i32 = 5000;
     const MUMAX: i32 = 300;
@@ -2827,16 +2829,23 @@ fn epm_energy(inp: &CeIn, c: &mut Ctx, ie: i32) -> EpmOut {
         ubar_e += HALF * (uj[i] - uj[i - 1]) * (sj[i] + sj[i - 1]) * (uj[i] + uj[i - 1]);
     }
     ubar_e = HALF * ubar_e / sum;
-    let mut yus = Vec::with_capacity(nmu.max(0) as usize);
-    for il in 1..=nmu {
-        let u = uj[il as usize];
-        sp.sigu(enow, u, tev, &mut yu, NEMAX, tol);
-        let nep = nint(yu[2]).max(0) as usize;
-        yus.push(yu[..(2 * nep + 3).min(yu.len())].to_vec());
-    }
     uj.truncate(nmu.max(0) as usize + 1);
     sj.truncate(nmu.max(0) as usize + 1);
-    EpmOut { ok: true, enow, xsi: xsi_e, ubar: ubar_e, sum, nmu, uj, sj, yus }
+    EpmOut { ok: true, enow, xsi: xsi_e, ubar: ubar_e, sum, nmu, uj, sj, yus: Vec::new() }
+}
+
+/// `epm_energy` in a worker: also the sigu result for each cosine, which the
+/// main program writes later.
+fn epm_energy_all(inp: &CeIn, c: &mut Ctx, ie: i32) -> EpmOut {
+    const NEMAX: i32 = 5000;
+    let mut o = epm_energy(inp, c, ie);
+    let mut yu = vec![0.0f64; 2 * NEMAX as usize + 8];
+    for il in 1..=o.nmu.max(0) as usize {
+        inp.sp.sigu(o.enow, o.uj[il], inp.tev, &mut yu, NEMAX, inp.tol);
+        let nep = nint(yu[2]).max(0) as usize;
+        o.yus.push(yu[..(2 * nep + 3).min(yu.len())].to_vec());
+    }
+    o
 }
 
 /// Start workers that compute the energies 1..nne of a `calcem` loop ahead
@@ -3405,7 +3414,7 @@ impl Thermr {
                 c.error("sig", "illegal option.", " ");
             }
             let inp = std::sync::Arc::new(CeIn { sp: sp.clone(), nl, nnl, nbeta, jmax, tev, tol, temp });
-            let mut ra = ce_workers(&inp, nne, epm_energy, c.threads);
+            let mut ra = ce_workers(&inp, nne, epm_energy_all, c.threads);
             for ie in 1..=nne {
                 let iu = ie as usize;
                 let o = match ra.as_mut().and_then(|r| r.take(ie as usize)) {
@@ -3455,8 +3464,10 @@ impl Thermr {
                 self.ncds += 1;
                 for il in 1..=nmu {
                     let u = uj[il as usize];
-                    let yv = &o.yus[(il - 1) as usize];
-                    yu[..yv.len()].copy_from_slice(yv);
+                    match o.yus.get((il - 1) as usize) {
+                        Some(yv) => yu[..yv.len()].copy_from_slice(yv),
+                        None => inp.sp.sigu(enow, u, tev, &mut yu, NEMAX, tol),
+                    }
                     let mut nep = nint(yu[2]);
                     let mut j = 0i32;
                     for i in 1..=nep {
@@ -4034,5 +4045,30 @@ impl Thermr {
         let m = format!("\n wrote thermal data for temp ={}{}{}s", ffmt::e1p(temp, 11, 4), " ".repeat(28), ffmt::f(sec, 8, 1));
         c.io.so(&m);
         c.io.se(&m);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::kernels::check;
+    use super::*;
+
+    #[test]
+    fn interpolation_and_form_as_the_fortran() {
+        check("thermr.terp", |i, r| {
+            let m = i.pick(5, 12) as usize;
+            let (mut x, mut y) = ([0.0; 12], [0.0; 12]);
+            (x[0], y[0]) = (i.mag(-10, 0), i.mag(-10, 4));
+            for j in 1..m {
+                x[j] = x[j - 1] * i.flat(1.01, 2.0);
+                y[j] = i.mag(-10, 4);
+            }
+            let a = i.flat(x[0], x[m - 1]);
+            r.put(terp(&x, &y, m as i32, a, i.pick(2, 5)));
+        });
+        check("thermr.form", |i, r| {
+            let (m, j, k, l) = (i.pick(1, 3), i.pick(0, 9), i.pick(0, 9), i.pick(0, 20));
+            r.put(form(m, j, k, l));
+        });
     }
 }

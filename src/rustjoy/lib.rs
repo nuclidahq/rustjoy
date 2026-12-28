@@ -53,6 +53,8 @@ pub mod reconr;
 mod records;
 mod disk;
 mod trim;
+#[cfg(test)]
+mod kernels;
 pub mod resxsr;
 pub mod samm;
 pub mod tape;

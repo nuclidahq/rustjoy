@@ -2237,3 +2237,31 @@ pub fn terp1(x1: f64, y1: f64, x2: f64, y2: f64, x: f64, y: &mut f64, i: i32, th
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::kernels::check;
+    use super::*;
+
+    #[test]
+    fn interpolation_as_the_fortran() {
+        check("endf.terp1", |i, r| {
+            let x1 = i.mag(-10, 20);
+            let x2 = x1 * i.flat(1.0, 3.0);
+            let (y1, y2) = (i.mag(-20, 10), i.mag(-20, 10));
+            let x = i.flat(x1, x2);
+            let mut y = 0.0;
+            terp1(x1, y1, x2, y2, x, &mut y, i.pick(1, 5), 0.0);
+            r.put(y);
+        });
+        let mut c = Ctx::new(Io::detached());
+        check("endf.gral", |i, r| {
+            let x1 = i.mag(-10, 20);
+            let x2 = x1 * i.flat(1.0, 3.0);
+            let (y1, y2) = (i.mag(-20, 10), i.mag(-20, 10));
+            let a = i.flat(x1, x2);
+            let b = i.flat(a, x2);
+            r.put(c.gral(x1, y1, x2, y2, a, b, i.pick(1, 5)));
+        });
+    }
+}

@@ -38,6 +38,18 @@ impl Grid {
     /// The first interval l (from 1) with energy(l) <= e < energy(l+1).
     #[inline]
     fn find(&mut self, scr: &RV, e: f64) -> Option<i32> {
+        let l = self.find_from_last(scr, e);
+        debug_assert_eq!(l, self.find_from_first(scr, e));
+        l
+    }
+
+    /// The search of the Fortran.
+    fn find_from_first(&self, scr: &RV, e: f64) -> Option<i32> {
+        (1..=self.last).find(|l| e >= scr[self.at + self.step * (l - 1)] && e < scr[self.at + self.step * l])
+    }
+
+    #[inline]
+    fn find_from_last(&mut self, scr: &RV, e: f64) -> Option<i32> {
         let mut l = 1;
         if self.up {
             if e >= scr[self.at + self.step * (self.now - 1)] {
