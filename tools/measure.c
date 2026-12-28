@@ -37,6 +37,10 @@ int main(int argc, char **argv)
         dup2(in, 0);
         dup2(out, 1);
         dup2(out, 2);
+        if (in > 2)
+            close(in);
+        if (out > 2)
+            close(out);
         execl(argv[2], argv[2], (char *)0);
         _exit(127);
     }

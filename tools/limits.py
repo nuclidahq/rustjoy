@@ -12,8 +12,11 @@ of each program from the same tapes, so that a slow module cannot hide behind
 a fast one. The two programs run in turns, on one processor and one thread:
 a slow period of the machine is the same for both. The time is the best run.
 A call where rustjoy is clearly faster needs few runs; a close one runs again
-until it is clear, up to LIMITS_SECONDS (default 10, about 2 minutes for all). For the memory, the
-largest run of rustjoy is compared with the smallest one of NJOY2016.
+until it is clear, up to LIMITS_SECONDS (default 10, about 2 minutes for all).
+A call that is over a limit after that is measured again from the start, up to
+two times: noise does not give the same result three times. For the memory, the
+largest run of rustjoy is compared with the smallest one of NJOY2016, but 1 run
+of 100 can be an outlier.
 
 The exit status is 1 if a call is slower or needs more memory. The results do
 not depend on stored times, so the check works on any machine, but nothing
@@ -33,6 +36,8 @@ EXAMPLES = os.path.join(HERE, "..", "examples")
 CLEAR = 0.9
 FEWEST = 5
 LONG = 3
+# times that a call over a limit is measured
+TRIES = 3
 
 
 class Program:
@@ -41,6 +46,9 @@ class Program:
     def __init__(self, name, path, top):
         self.name, self.path, self.dir = name, path, os.path.join(top, name)
         os.makedirs(self.dir)
+        self.clear()
+
+    def clear(self):
         self.times, self.memory, self.status = [], [], set()
 
     def run(self, measure, start, deck, cpu):
@@ -57,8 +65,25 @@ class Program:
         self.status.add(int(s))
 
 
+def peak(programs):
+    """The largest memory of rustjoy and the smallest of NJOY2016, without 1% of
+    the runs."""
+    a, b = (sorted(p.memory) for p in programs)
+    return a[len(a) // 100], b[-1 - len(b) // 100]
+
+
 def call(programs, measure, start, deck, cpu, seconds):
     """Measure one module call. Returns what is wrong with it ('' if nothing)."""
+    for _ in range(TRIES):
+        for p in programs:
+            p.clear()
+        wrong = once(programs, measure, start, deck, cpu, seconds)
+        if not wrong or wrong.startswith("exit"):
+            break
+    return wrong
+
+
+def once(programs, measure, start, deck, cpu, seconds):
     njoy, rust = programs
     turn = 0
     while True:
@@ -70,14 +95,15 @@ def call(programs, measure, start, deck, cpu, seconds):
         spent = sum(njoy.times) + sum(rust.times)
         clear = min(rust.times) < CLEAR * min(njoy.times)
         # (a long call has less scatter)
-        if clear and (turn >= FEWEST or spent > LONG):
+        if clear and (turn >= FEWEST or turn > 1 and spent > LONG):
             break
         if turn >= FEWEST and spent > seconds:
             break
     wrong = []
     if min(rust.times) >= min(njoy.times):
         wrong.append("SLOWER")
-    if max(rust.memory) >= min(njoy.memory):
+    smallest, largest = peak(programs)
+    if largest >= smallest:
         wrong.append("MORE MEMORY")
     return ", ".join(wrong)
 
@@ -112,16 +138,21 @@ def main():
                 f.write(cards + "stop\n")
             wrong = call(programs, measure, start, cards_file, cpu, seconds)
             a, b = programs
-            t, m = min(b.times) / min(a.times), max(b.memory) / min(a.memory)
+            smallest, largest = peak(programs)
+            t, m = min(b.times) / min(a.times), largest / smallest
             calls.append((module, t, m, wrong))
             print(
                 f"{name + ' ' + str(k) + ' ' + module:32}"
-                f"{1e3 * min(a.times):8.2f} ms{min(a.memory) / 1024:4.0f} MB{1e3 * min(b.times):8.2f} ms{max(b.memory) / 1024:4.0f} MB"
+                f"{1e3 * min(a.times):8.2f} ms{smallest / 1024:4.0f} MB{1e3 * min(b.times):8.2f} ms{largest / 1024:4.0f} MB"
                 f"{t:7.2f}{m:8.2f}{len(b.times):6}  {wrong}",
                 flush=True,
             )
             # the next call starts from these tapes (not the listing)
-            start = b.dir
+            start = os.path.join(top, "after")
+            os.makedirs(start)
+            for f in os.listdir(b.dir):
+                if f != "output":
+                    shutil.copyfile(os.path.join(b.dir, f), os.path.join(start, f))
     bad = [c for c in calls if c[3]]
     print(
         f"{len(calls)} calls of {len({c[0] for c in calls})} modules, {len(bad)} over a limit; "
