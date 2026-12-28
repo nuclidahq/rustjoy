@@ -411,6 +411,9 @@ thread) also need less memory than NJOY2016, each by 0.2 MB or more.
   command divides its code into areas of 16 kB, which limits this. It takes
   0.4 ms at the start.
 
+`tools/limits.py` compares each module call of the example decks with NJOY2016:
+rustjoy must be faster and use less memory. The CI runs it on each pull request.
+
 The command uses one thread if `NJOY_THREADS` is not set. Each further thread
 needs 0.4 to 2.5 MB more: with 4 threads, 18 of the 87 decks need more memory
 than NJOY2016, by up to 6.6 MB.
