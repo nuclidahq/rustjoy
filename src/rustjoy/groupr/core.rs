@@ -521,11 +521,11 @@ impl Groupr {
         *igzero = 0;
         let nlnz10 = nl.max(nz).max(10);
         let mut result = RV::new(nlnz10 as usize + 1);
-        let mut field: Vec<String> = vec![" ".repeat(10); nlnz10 as usize + 1];
+        let mut field: Vec<ffmt::Text> = vec!["          ".into(); nlnz10 as usize + 1];
         let mfd = self.mfd;
         let mtd = self.mtd;
         let iprint = self.iprint;
-        let fl = |field: &Vec<String>, a: i32, b: i32| -> Vec<String> {
+        let fl = |field: &Vec<ffmt::Text>, a: i32, b: i32| -> Vec<ffmt::Text> {
             let mut v = Vec::new();
             let mut i = a;
             while i <= b {
@@ -535,7 +535,7 @@ impl Groupr {
             v
         };
         // total format reversion of `(head, 1p, 9a11)`
-        let revall = |head: &str, f: &[String], n: usize| -> String {
+        let revall = |head: &str, f: &[ffmt::Text], n: usize| -> String {
             if f.is_empty() {
                 return head.to_string();
             }
@@ -908,7 +908,7 @@ impl Groupr {
                         if irat != 1 || ig2 != 3 {
                             let l = il - 1;
                             if itr == 1 {
-                                let f: Vec<String> = (1..=nz).map(|i| a10(result[i])).collect();
+                                let f: Vec<ffmt::Text> = (1..=nz).map(|i| a10(result[i])).collect();
                                 let head = format!(
                                     " {}  {}      {}  ",
                                     ffmt::i(ig, 5),
@@ -917,20 +917,20 @@ impl Groupr {
                                 );
                                 c.io.so(&rev_lines(&head, &f, 10, &" ".repeat(22), 10));
                             } else if nl > 1 {
-                                let f: Vec<String> = (1..=nz).map(|i| a10(result[i])).collect();
+                                let f: Vec<ffmt::Text> = (1..=nz).map(|i| a10(result[i])).collect();
                                 let head = format!(" {}      {}  ", ffmt::i(ig, 5), ffmt::i(l, 1));
                                 c.io.so(&rev_lines(&head, &f, 10, &" ".repeat(15), 10));
                                 if mfd == 3 && mtd == 1 {
-                                    let f: Vec<String> = (1..=nz).map(|i| a10(ans[(il, i, 1)])).collect();
+                                    let f: Vec<ffmt::Text> = (1..=nz).map(|i| a10(ans[(il, i, 1)])).collect();
                                     let head = format!("     flux {}  ", ffmt::i(l, 1));
                                     c.io.so(&rev_lines(&head, &f, 10, &" ".repeat(13), 10));
                                 }
                             } else {
-                                let f: Vec<String> = (1..=nz).map(|i| a10(ans[(il, i, 2)])).collect();
+                                let f: Vec<ffmt::Text> = (1..=nz).map(|i| a10(ans[(il, i, 2)])).collect();
                                 let head = format!(" {}  ", ffmt::i(ig, 5));
                                 c.io.so(&rev_lines(&head, &f, 10, &" ".repeat(8), 10));
                                 if mfd == 3 && mtd == 1 {
-                                    let f: Vec<String> = (1..=nz).map(|i| a10(ans[(1, i, 1)])).collect();
+                                    let f: Vec<ffmt::Text> = (1..=nz).map(|i| a10(ans[(1, i, 1)])).collect();
                                     c.io.so(&rev_lines("  flx ", &f, 10, &" ".repeat(6), 10));
                                 }
                             }

@@ -284,6 +284,8 @@ pub struct Io {
     /// the process is only for this run (the `rustjoy` program): an error of
     /// NJOY ends it at once, see `cli::run_program`
     pub(crate) ends_process: bool,
+    /// the buffer of `with_text`
+    text: String,
     /// the terminal output (nsyse), when it is kept here; None: it goes to
     /// standard output
     pub term: Option<Vec<u8>>,
@@ -312,6 +314,7 @@ impl Io {
             input,
             quiet: false,
             ends_process: false,
+            text: String::new(),
             touched: false,
             term: None,
         })
@@ -331,6 +334,7 @@ impl Io {
             input: ListInput::new(Vec::new()),
             quiet: true,
             ends_process: false,
+            text: String::new(),
             touched: false,
             term: None,
         })
@@ -572,6 +576,25 @@ impl Io {
 
     pub fn write_line(&mut self, nun: i32, s: &str) {
         self.write_line_bytes(nun, s.as_bytes());
+    }
+
+    /// `write_line` of `format_args!`: the text is made in a buffer that
+    /// stays, for the lines that a module writes many of.
+    pub fn write_line_args(&mut self, nun: i32, args: std::fmt::Arguments) {
+        self.with_text(args, |io, s| io.write_line(nun, s));
+    }
+
+    /// `so` of `format_args!`.
+    pub fn so_args(&mut self, args: std::fmt::Arguments) {
+        self.with_text(args, |io, s| io.so(s));
+    }
+
+    fn with_text(&mut self, args: std::fmt::Arguments, put: impl FnOnce(&mut Io, &str)) {
+        let mut text = std::mem::take(&mut self.text);
+        text.clear();
+        std::fmt::Write::write_fmt(&mut text, args).unwrap();
+        put(self, &text);
+        self.text = text;
     }
 
     /// The records of unit nun from its start, for list-directed reads. The
@@ -816,7 +839,7 @@ impl Lines for TapeLines {
 }
 
 enum Tok {
-    Value(Vec<u8>, bool), // text, quoted
+    Value(Line, bool), // text, quoted
     Null,
     Slash,
 }
@@ -965,17 +988,17 @@ impl ListInput {
     }
 
     fn convert(t: &[u8], quoted: bool, k: Kind) -> Val {
-        let s = String::from_utf8_lossy(t).to_string();
+        let s = || String::from_utf8_lossy(t);
         match k {
             Kind::Int => {
                 if quoted {
                     fatal_runtime("Fortran runtime error: Bad integer for item in list input");
                 }
                 match ffmt::read_i(t) {
-                    Ok(v) if !s.contains('.') => Val::Int(v),
+                    Ok(v) if !t.contains(&b'.') => Val::Int(v),
                     _ => fatal_runtime(&format!(
                         "Fortran runtime error: Bad integer for item in list input: '{}'",
-                        s
+                        s()
                     )),
                 }
             }
@@ -984,11 +1007,11 @@ impl ListInput {
                     fatal_runtime("Fortran runtime error: Bad real number in item of list input");
                 }
                 match ffmt::read_f(t, 0) {
-                    Ok(v) if k == Kind::Real4 => Val::Real(f64::from(real4(&s, v))),
+                    Ok(v) if k == Kind::Real4 => Val::Real(f64::from(real4(&s(), v))),
                     Ok(v) => Val::Real(v),
                     Err(_) => fatal_runtime(&format!(
                         "Fortran runtime error: Bad real number in item of list input: '{}'",
-                        s
+                        s()
                     )),
                 }
             }
@@ -1073,7 +1096,7 @@ impl ListInput {
                     *p += 1;
                 }
                 self.after_value(line, p, after_comma);
-                return Tok::Value(s, true);
+                return Tok::Value(Line::new(&s), true);
             }
             // unquoted value: up to blank, comma, slash or end of record
             let l = self.line(*line);
@@ -1097,7 +1120,7 @@ impl ListInput {
                 }
                 *p += 1;
             }
-            let t = l[start..*p].to_vec();
+            let t = Line::new(&l[start..*p]);
             self.after_value(line, p, after_comma);
             return Tok::Value(t, false);
         }

@@ -172,7 +172,7 @@ pub fn sigfig_ref(x: f64, ndig: i32, idig: i32) -> f64 {
 }
 
 /// `a10`: 10-character representation of a real.
-pub fn a10(x: f64) -> String {
+pub fn a10(x: f64) -> ffmt::Text {
     let zero = 0.0f64;
     let one = 1.0f64;
     let ten = 10.0f64;
@@ -222,14 +222,19 @@ pub fn a10(x: f64) -> String {
         }
         f = ff;
     }
-    let r = if n.abs() < 10 {
-        format!("{}{}{}", ffmt::f(f, 8, 5), s, ffmt::i(n, 1))
+    // write(hx,'(fw.d,a1,in)') f,s,n
+    let w = if n.abs() < 10 {
+        8
     } else if n.abs() < 100 {
-        format!("{}{}{}", ffmt::f(f, 7, 4), s, ffmt::i(n, 2))
+        7
     } else {
-        format!("{}{}{}", ffmt::f(f, 6, 3), s, ffmt::i(n, 3))
+        6
     };
-    format!("{:<10}", r)
+    ffmt::Text::of(10, |hx| {
+        ffmt::fp_into(f, w - 3, 0, &mut hx[..w]);
+        hx[w] = s as u8;
+        ffmt::i_into(n, &mut hx[w + 1..]);
+    })
 }
 
 #[repr(C)]

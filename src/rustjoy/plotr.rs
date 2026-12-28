@@ -45,7 +45,7 @@ fn get60(v: &Option<Val>) -> String {
 
 /// The label of a listing line: `' name ..... '`, 40 characters.
 fn lab(name: &str) -> String {
-    format!(" {} {} ", name, ".".repeat(37 - name.len()))
+    format!(" {} {:.<w$} ", name, "", w = 37 - name.len())
 }
 
 /// `i10` line of the listing.
@@ -227,7 +227,7 @@ impl Plotr {
         let _nplt0 = geti(&v[1], 0);
         c.openz(nplt, 1);
         let time = c.timer();
-        c.io.so(&format!(
+        c.io.so_args(format_args!(
             "\n plotr...plot endf, pendf, gendf, or input data{}{}s",
             " ".repeat(22),
             ffmt::f(time, 8, 1)
@@ -239,16 +239,16 @@ impl Plotr {
         let istyle = geti(&v[1], 2);
         let size = getr(&v[2], dsize);
         let ipcol = geti(&v[3], 0);
-        c.io.so(&format!(
+        c.io.so_args(format_args!(
             "\n{}\n{}\n{}\n{}",
             li("lori", lori),
             li("istyle", istyle),
             lfx("size", size),
             li("ipcol", ipcol)
         ));
-        c.io.write_line(
+        c.io.write_line_args(
             nplt,
-            &format!("{}{}{}{} /", ffmt::i(lori, 2), ffmt::i(istyle, 2), ffmt::f(size, 8, 3), ffmt::i(ipcol, 8)),
+            format_args!("{}{}{}{} /", ffmt::i(lori, 2), ffmt::i(istyle, 2), ffmt::f(size, 8, 3), ffmt::i(ipcol, 8)),
         );
         //  default page size is paper size with 0.5in margins all around
         let (xpage, ypage) = if lori == 0 { (xpaper - xmarg, ypaper - ymarg) } else { (ypaper - xmarg, xpaper - ymarg) };
@@ -431,7 +431,7 @@ impl Plotr {
                         lab = 700;
                         continue;
                     }
-                    c.io.so(&format!(
+                    c.io.so_args(format_args!(
                         "\n {}\n\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
                         "-".repeat(49),
                         li("iplot", iplot),
@@ -493,7 +493,7 @@ impl Plotr {
                         let v = c.io.input.read(&[Kind::Char(60)]);
                         yl = get60(&v[0]);
                         ny = last_nonblank(&yl);
-                        c.io.so(&format!(
+                        c.io.so_args(format_args!(
                             "\n{}\n{}\n{}\n ylabel ... {}",
                             le("ylo", ybot),
                             le("yhi", ytop),
@@ -524,7 +524,7 @@ impl Plotr {
                             let v = c.io.input.read(&[Kind::Char(60)]);
                             rl = get60(&v[0]);
                             nr = last_nonblank(&rl);
-                            c.io.so(&format!(
+                            c.io.so_args(format_args!(
                                 "\n{}\n{}\n{}\n rlabel ... {}",
                                 le("rlo", rbot),
                                 le("rhi", rtop),
@@ -564,7 +564,7 @@ impl Plotr {
                             c.openz(nin, 0);
                         }
                         ninl = nin;
-                        c.io.so(&format!(
+                        c.io.so_args(format_args!(
                             "\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
                             li("iverf", c.iverf),
                             li("nin", nin),
@@ -607,7 +607,7 @@ impl Plotr {
                             if ntp == 3 && mtd == 0 {
                                 mtd2 = mtd;
                             }
-                            c.io.so(&format!(
+                            c.io.so_args(format_args!(
                                 "\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
                                 li("iverf2", iverf2),
                                 li("nin2", nin2),
@@ -632,7 +632,7 @@ impl Plotr {
                         iccol = geti(&v[3], 0);
                         ithick = geti(&v[4], 1);
                         ishade = geti(&v[5], 0);
-                        c.io.so(&format!(
+                        c.io.so_args(format_args!(
                             "\n{}\n{}\n{}\n{}\n{}\n{}",
                             li("icon", icon),
                             li("isym", isym),
@@ -647,14 +647,14 @@ impl Plotr {
                             let v = c.io.input.read(&[Kind::Char(60)]);
                             aleg = get60(&v[0]);
                             if ileg == 1 {
-                                c.io.so(&format!("\n legend ... {}", aleg));
+                                c.io.so_args(format_args!("\n legend ... {}", aleg));
                             }
                             if ileg == 2 {
                                 let v = c.io.input.read(&[Kind::Real, Kind::Real, Kind::Real]);
                                 xtag = getr(&v[0], 0.0);
                                 ytag = getr(&v[1], 0.0);
                                 xpoint = getr(&v[2], 0.0);
-                                c.io.so(&format!(
+                                c.io.so_args(format_args!(
                                     "\n tag ...... {}\n{}\n{}\n{}",
                                     aleg,
                                     le("xtag", xtag),
@@ -681,7 +681,7 @@ impl Plotr {
                         y3 = getr(&v[4], dy3);
                         z3 = getr(&v[5], dz3);
                         let b = " ".repeat(40);
-                        c.io.so(&format!(
+                        c.io.so_args(format_args!(
                             "\n{}\n{}{}\n{}{}\n{}\n{}{}\n{}{}",
                             lfx("3d viewpoint", xv),
                             b,
@@ -1924,7 +1924,7 @@ impl Plotr {
                 500 => {
                     let v = c.io.input.read(&[Kind::Int]);
                     let nform = geti(&v[0], 0);
-                    c.io.so(&format!("\n{}", li("data nform", nform)));
+                    c.io.so_args(format_args!("\n{}", li("data nform", nform)));
 
                     //--for format zero
                     //--loop thru input lines until an empty card is found
@@ -1968,9 +1968,9 @@ impl Plotr {
                 610 => {
                     let factx1 = 1.0f64;
                     let facty1 = 1.0f64;
-                    c.io.write_line(
+                    c.io.write_line_args(
                         nplt,
-                        &format!(
+                        format_args!(
                             "{}{}{}{}{}{}{}{}{}/ 2d plot",
                             ffmt::i(iplot, 4),
                             ffmt::i(iwcol, 8),
@@ -1990,15 +1990,15 @@ impl Plotr {
                         if ny == 0 {
                             yl = pad60(ylabld);
                         }
-                        c.io.write_line(nplt, &format!(" {}{}{}/", qu, t1, qu));
+                        c.io.write_line_args(nplt, format_args!(" {}{}{}/", qu, t1, qu));
                         if iauto > 0 {
                             let name = rname(c.iverf, mtd);
                             t2 = pad60(&format!("mf={}  mt={}  {}", ffmt::i(mfd, 2), ffmt::i(mtd, 3), name));
                         }
-                        c.io.write_line(nplt, &format!(" {}{}{}/", qu, t2, qu));
-                        c.io.write_line(
+                        c.io.write_line_args(nplt, format_args!(" {}{}{}/", qu, t2, qu));
+                        c.io.write_line_args(
                             nplt,
-                            &format!(
+                            format_args!(
                                 "{}{}{}{}{}{}/",
                                 ffmt::i(itype, 6),
                                 ffmt::i(jtype, 6),
@@ -2013,26 +2013,26 @@ impl Plotr {
                         } else {
                             c.io.write_line(nplt, &e3(xleft, xright, xstep));
                         }
-                        c.io.write_line(nplt, &format!(" {}{}{}/", qu, xl, qu));
+                        c.io.write_line_args(nplt, format_args!(" {}{}{}/", qu, xl, qu));
                         if ystep == ZERO {
                             c.io.write_line(nplt, "/");
                         } else {
                             c.io.write_line(nplt, &e3(ybot, ytop, ystep));
                         }
-                        c.io.write_line(nplt, &format!(" {}{}{}/", qu, yl, qu));
+                        c.io.write_line_args(nplt, format_args!(" {}{}{}/", qu, yl, qu));
                         if jtype > 0 {
                             if rstep == ZERO {
                                 c.io.write_line(nplt, "/");
                             } else {
                                 c.io.write_line(nplt, &e3(rbot, rtop, rstep));
                             }
-                            c.io.write_line(nplt, &format!(" {}{}{}/", qu, rl, qu));
+                            c.io.write_line_args(nplt, format_args!(" {}{}{}/", qu, rl, qu));
                         }
                     }
                     c.io.write_line(nplt, "/");
-                    c.io.write_line(
+                    c.io.write_line_args(
                         nplt,
-                        &format!(
+                        format_args!(
                             "{}{}{}{}{}{}/",
                             ffmt::i(icon, 6),
                             ffmt::i(isym, 6),
@@ -2043,7 +2043,7 @@ impl Plotr {
                         ),
                     );
                     if ileg != 0 {
-                        c.io.write_line(nplt, &format!(" {}{}{}/", qu, aleg, qu));
+                        c.io.write_line_args(nplt, format_args!(" {}{}{}/", qu, aleg, qu));
                     }
                     if ileg == 2 {
                         c.io.write_line(nplt, &e3(xtag, ytag, xpoint));
@@ -2051,14 +2051,14 @@ impl Plotr {
                     c.io.write_line(nplt, " 0/");
                     for i in 1..=n {
                         if ierrb == 0 {
-                            c.io.write_line(
+                            c.io.write_line_args(
                                 nplt,
-                                &format!("{}{}/", ffmt::e1p(aa[ox + i], 16, 8), ffmt::e1p(aa[oy + i], 16, 8)),
+                                format_args!("{}{}/", ffmt::e1p(aa[ox + i], 16, 8), ffmt::e1p(aa[oy + i], 16, 8)),
                             );
                         } else {
-                            c.io.write_line(
+                            c.io.write_line_args(
                                 nplt,
-                                &format!(
+                                format_args!(
                                     "{}{}{}{}{}{}/",
                                     ffmt::e1p(aa[ox + i], 16, 8),
                                     ffmt::e1p(aa[oy + i], 16, 8),
@@ -2093,7 +2093,7 @@ impl Plotr {
                     c.closz(nplt);
                     c.closz(nin);
                     let time = c.timer();
-                    c.io.so(&format!("\n{}{}s\n {}*******", " ".repeat(69), ffmt::f(time, 8, 1), "*".repeat(70)));
+                    c.io.so_args(format_args!("\n{}{}s\n {}*******", " ".repeat(69), ffmt::f(time, 8, 1), "*".repeat(70)));
                     return;
                 }
             }
@@ -2107,9 +2107,9 @@ impl Plotr {
         let qu = "'";
         let factx1 = 1.0f64;
         let facty1 = 1.0f64;
-        c.io.write_line(
+        c.io.write_line_args(
             nplt,
-            &format!(
+            format_args!(
                 "{}{}{}{}{}{}{}{}{}/ 3d plot",
                 ffmt::i(f.iplot, 4),
                 ffmt::i(f.iwcol, 8),
@@ -2122,31 +2122,31 @@ impl Plotr {
                 ffmt::f(f.wr, 7, 2)
             ),
         );
-        c.io.write_line(nplt, &format!(" {}{}{}/", qu, f.t1, qu));
+        c.io.write_line_args(nplt, format_args!(" {}{}{}/", qu, f.t1, qu));
         if iauto > 0 {
             let name = rname(c.iverf, mtd);
             f.t2 = pad60(&format!("mf={}  mt={}  {}", ffmt::i(mfd, 2), ffmt::i(mtd, 3), name));
         }
-        c.io.write_line(nplt, &format!(" {}{}{}/", qu, f.t2, qu));
-        c.io.write_line(nplt, &format!("{}{}{}/", ffmt::i(-f.itype, 6), ffmt::i(f.jtype, 6), ffmt::i(f.igrid, 6)));
+        c.io.write_line_args(nplt, format_args!(" {}{}{}/", qu, f.t2, qu));
+        c.io.write_line_args(nplt, format_args!("{}{}{}/", ffmt::i(-f.itype, 6), ffmt::i(f.jtype, 6), ffmt::i(f.igrid, 6)));
         if f.xstep == ZERO {
             c.io.write_line(nplt, "/");
         } else {
             c.io.write_line(nplt, &e3(f.xleft, f.xright, f.xstep));
         }
-        c.io.write_line(nplt, &format!(" {}{}{}/", qu, f.xl, qu));
+        c.io.write_line_args(nplt, format_args!(" {}{}{}/", qu, f.xl, qu));
         if f.ystep == ZERO {
             c.io.write_line(nplt, "/");
         } else {
             c.io.write_line(nplt, &e3(f.ybot, f.ytop, f.ystep));
         }
-        c.io.write_line(nplt, &format!(" {}{}{}/", qu, f.yl, qu));
+        c.io.write_line_args(nplt, format_args!(" {}{}{}/", qu, f.yl, qu));
         if f.rstep == ZERO {
             c.io.write_line(nplt, "/");
         } else {
             c.io.write_line(nplt, &e3(f.rbot, f.rtop, f.rstep));
         }
-        c.io.write_line(nplt, &format!(" {}{}{}/", qu, f.rl, qu));
+        c.io.write_line_args(nplt, format_args!(" {}{}{}/", qu, f.rl, qu));
         c.io.write_line(nplt, "/");
         let mut line = String::new();
         for v in [f.xv, f.yv, f.zv, x3sign * f.x3, f.y3, f.z3] {
@@ -2302,15 +2302,15 @@ impl Plotr {
         Self::head3d(c, nplt, iauto, mfd, mtd, f, -1.0, true);
         locn = 0;
         for i in 1..=nmax {
-            c.io.write_line(nplt, &format!("{}/", ffmt::e1p(ey3[i as usize], 13, 4)));
-            c.io.write_line(nplt, &format!("{}{}/", ffmt::e1p(1.0, 13, 4), ffmt::e1p(aa[locn + 1], 13, 4)));
+            c.io.write_line_args(nplt, format_args!("{}/", ffmt::e1p(ey3[i as usize], 13, 4)));
+            c.io.write_line_args(nplt, format_args!("{}{}/", ffmt::e1p(1.0, 13, 4), ffmt::e1p(aa[locn + 1], 13, 4)));
             locn += 1;
             for imu in 1..=nmu {
                 let amu = 1.0 - dmu * (imu - 1) as f64;
-                c.io.write_line(nplt, &format!("{}{}/", ffmt::e1p(amu, 13, 4), ffmt::e1p(aa[locn + imu], 13, 4)));
+                c.io.write_line_args(nplt, format_args!("{}{}/", ffmt::e1p(amu, 13, 4), ffmt::e1p(aa[locn + imu], 13, 4)));
             }
             locn += nmu;
-            c.io.write_line(nplt, &format!("{}{}/", ffmt::e1p(-1.0, 13, 4), ffmt::e1p(aa[locn + 1], 13, 4)));
+            c.io.write_line_args(nplt, format_args!("{}{}/", ffmt::e1p(-1.0, 13, 4), ffmt::e1p(aa[locn + 1], 13, 4)));
             locn += 1;
             c.io.write_line(nplt, " /");
         }
@@ -2486,7 +2486,7 @@ impl Plotr {
             locn += nw7max;
         }
         for i1 in 1..=nmax {
-            c.io.write_line(nplt, &format!("{}/", ffmt::e1p(ex3[i1 as usize], 13, 4)));
+            c.io.write_line_args(nplt, format_args!("{}/", ffmt::e1p(ex3[i1 as usize], 13, 4)));
             let mut ii1 = 0;
             let mut ii2 = 0;
             for i2 in 1..=ne2m {
@@ -2526,7 +2526,7 @@ impl Plotr {
                 if e2 == ZERO {
                     e2 = elow;
                 }
-                c.io.write_line(nplt, &format!("{}{}/", ffmt::e1p(e2, 13, 4), ffmt::e1p(aa[locn + i2], 13, 4)));
+                c.io.write_line_args(nplt, format_args!("{}{}/", ffmt::e1p(e2, 13, 4), ffmt::e1p(aa[locn + i2], 13, 4)));
             }
             locn += ne2m;
             c.io.write_line(nplt, " /");
@@ -2788,7 +2788,7 @@ impl Plotr {
         *t1 = get60(&v[0]);
         let v = c.io.input.read(&[Kind::Char(60)]);
         *t2 = get60(&v[0]);
-        c.io.so(&format!("\n{}{}\n{}{}", " ".repeat(12), t1, " ".repeat(12), t2));
+        c.io.so_args(format_args!("\n{}{}\n{}{}", " ".repeat(12), t1, " ".repeat(12), t2));
 
         //--set up plot type and grids
         let v = c.io.input.read(&[Kind::Int, Kind::Int, Kind::Int, Kind::Int, Kind::Real, Kind::Real]);
@@ -2798,7 +2798,7 @@ impl Plotr {
         *ileg = geti(&v[3], 0);
         *xtag = getr(&v[4], 0.0);
         *ytag = getr(&v[5], 0.0);
-        c.io.so(&format!(
+        c.io.so_args(format_args!(
             "\n{}\n{}\n{}\n{}",
             li("itype", *itype),
             li("jtype", *jtype),
@@ -2806,7 +2806,7 @@ impl Plotr {
             li("ileg", *ileg)
         ));
         if *ileg == 1 {
-            c.io.so(&format!("\n{}\n{}", le("xtag", *xtag), le("ytag", *ytag)));
+            c.io.so_args(format_args!("\n{}\n{}", le("xtag", *xtag), le("ytag", *ytag)));
         }
         *i3d = 0;
         if *itype <= 0 {
@@ -2841,7 +2841,7 @@ impl Plotr {
         let v = c.io.input.read(&[Kind::Char(60)]);
         *xl = get60(&v[0]);
         *nx = last_nonblank(xl);
-        c.io.so(&format!(
+        c.io.so_args(format_args!(
             "\n{}\n{}\n{}\n xlabel ... {}",
             le("xlo", *xleft),
             le("xhi", *xright),

@@ -197,6 +197,10 @@ impl Graph {
         c.io.write_line(self.nps, s);
     }
 
+    fn wf(&self, c: &mut Ctx, args: std::fmt::Arguments) {
+        c.io.write_line_args(self.nps, args);
+    }
+
     /// Initialize plotting (US letter paper).
     pub fn gplot(&mut self, c: &mut Ctx, lori: i32, xpage: f64, ypage: f64, nnps: i32) {
         self.xpaper = 8.5;
@@ -826,9 +830,9 @@ impl Graph {
         let r = frgb(1, self.ifg) as f64 / rgb;
         let g = frgb(2, self.ifg) as f64 / rgb;
         let b = frgb(3, self.ifg) as f64 / rgb;
-        self.w(c, &format!("{} setrgbcolor", rgb3(r, g, b)));
+        self.wf(c, format_args!("{} setrgbcolor", rgb3(r, g, b)));
         let (u1, v1) = clamp(u1, v1);
-        self.w(c, &format!("{}{} moveto", ffmt::f(u1, 9, 2), ffmt::f(v1, 9, 2)));
+        self.wf(c, format_args!("{}{} moveto", ffmt::f(u1, 9, 2), ffmt::f(v1, 9, 2)));
     }
 
     /// Low-level draw with line-type control; w < 0 draws nothing.
@@ -839,7 +843,7 @@ impl Graph {
             return;
         }
         if w != self.wlast {
-            self.w(c, &format!("{} setlinewidth", ffmt::f(72.0 * w, 8, 3)));
+            self.wf(c, format_args!("{} setlinewidth", ffmt::f(72.0 * w, 8, 3)));
             self.wlast = w;
         }
         if idash != self.ldash {
@@ -848,13 +852,13 @@ impl Graph {
             if idash == 0 {
                 self.w(c, "[] 0 setdash");
             } else if idash == 1 {
-                self.w(c, &format!("[{}] 0 setdash", f(&[a * 5.0, a * 3.0])));
+                self.wf(c, format_args!("[{}] 0 setdash", f(&[a * 5.0, a * 3.0])));
             } else if idash == 2 {
-                self.w(c, &format!("[{}] 0 setdash", f(&[a * 6.0, a * 3.0, a * 3.0, a * 3.0])));
+                self.wf(c, format_args!("[{}] 0 setdash", f(&[a * 6.0, a * 3.0, a * 3.0, a * 3.0])));
             } else if idash == 3 {
-                self.w(c, &format!("[{}] 0 setdash", f(&[a * 6.0, a * 3.0, a * 1.0, a * 3.0])));
+                self.wf(c, format_args!("[{}] 0 setdash", f(&[a * 6.0, a * 3.0, a * 1.0, a * 3.0])));
             } else if idash == 4 {
-                self.w(c, &format!("[{}] 0 setdash", f(&[a * 1.0, a * 3.0])));
+                self.wf(c, format_args!("[{}] 0 setdash", f(&[a * 1.0, a * 3.0])));
             }
             self.ldash = idash;
         }
@@ -864,7 +868,7 @@ impl Graph {
             (72.0 * x + self.ushift, 72.0 * y + self.vshift)
         };
         let (u, v) = clamp(u, v);
-        self.w(c, &format!("{}{} lineto", ffmt::f(u, 9, 2), ffmt::f(v, 9, 2)));
+        self.wf(c, format_args!("{}{} lineto", ffmt::f(u, 9, 2), ffmt::f(v, 9, 2)));
     }
 
     /// Fill the current path with the background (1) or foreground (0)
@@ -925,7 +929,7 @@ impl Graph {
             (72.0 * x + self.ushift, 72.0 * y + self.vshift, 72.0 * xx, 72.0 * yx, 72.0 * xy, 72.0 * yy)
         };
         let (u, v) = clamp(u, v);
-        self.w(c, &format!("{}{} moveto", ffmt::f(u, 9, 2), ffmt::f(v, 9, 2)));
+        self.wf(c, format_args!("{}{} moveto", ffmt::f(u, 9, 2), ffmt::f(v, 9, 2)));
         let name = stripv(FONT[(ifont - 1) as usize]);
         let s = format!(
             "/{} findfont [{}{}{}{} 0. 0.] makefont setfont",
@@ -1719,7 +1723,7 @@ impl Graph {
         self.w(c, "stroke");
         self.w(c, "newpath");
         let (u1, v1) = clamp(u1, v1);
-        self.w(c, &format!(" {}{}{} 0 360 arc", ffmt::f(u1, 9, 2), ffmt::f(v1, 9, 2), ffmt::f(rr, 9, 2)));
+        self.wf(c, format_args!(" {}{}{} 0 360 arc", ffmt::f(u1, 9, 2), ffmt::f(v1, 9, 2), ffmt::f(rr, 9, 2)));
     }
 
     fn sym_square(&mut self, c: &mut Ctx, x: f64, y: f64, sz: f64, w: f64, fill: f64) {

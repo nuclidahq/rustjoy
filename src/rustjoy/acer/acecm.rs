@@ -276,7 +276,7 @@ fn zero_pad(v: i32, w: usize) -> String {
 /// The saved variables of `typen` (`save hl,i`).
 #[derive(Default)]
 pub struct Typen {
-    hl: [String; 4],
+    hl: [ffmt::Text; 4],
     i: i32,
 }
 
@@ -287,7 +287,7 @@ impl Acer {
     pub fn typen(&mut self, c: &mut Ctx, xss: &RV, l: i32, nout: i32, iflag: i32) {
         let t = &mut self.typen;
         if iflag == 3 && nout > 1 && t.i < 4 {
-            c.io.write_line(nout, &t.hl[..t.i.max(0) as usize].concat());
+            c.io.write_line(nout, &t.hl[..t.i.max(0) as usize].iter().cloned().collect::<String>());
         } else {
             // mod(l-1,4): the sign of l-1, as Rust %
             t.i = (l - 1) % 4 + 1;
@@ -299,13 +299,13 @@ impl Acer {
             }
             let k = (t.i - 1) as usize;
             if iflag == 1 {
-                t.hl[k] = ffmt::i(nint(xss[l]), 20).into();
+                t.hl[k] = ffmt::i(nint(xss[l]), 20);
             }
             if iflag == 2 {
-                t.hl[k] = ffmt::e1p(xss[l], 20, 11).into();
+                t.hl[k] = ffmt::e1p(xss[l], 20, 11);
             }
             if t.i == 4 {
-                c.io.write_line(nout, &t.hl.concat());
+                c.io.write_line_args(nout, format_args!("{}{}{}{}", t.hl[0], t.hl[1], t.hl[2], t.hl[3]));
             }
         }
     }

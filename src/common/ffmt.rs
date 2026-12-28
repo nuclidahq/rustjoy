@@ -12,10 +12,12 @@
 /// module can write millions of fields, and a heap string for each takes
 /// longer than some of the conversions.
 #[derive(Clone)]
-pub enum Text {
-    #[doc(hidden)]
+pub struct Text(Kept);
+
+#[derive(Clone)]
+enum Kept {
+    /// ASCII characters, and how many
     Short([u8; SHORT], u8),
-    #[doc(hidden)]
     Long(String),
 }
 
@@ -24,16 +26,16 @@ const SHORT: usize = 30;
 impl Text {
     /// A field of `w` characters, which `put` writes.
     #[inline]
-    fn of(w: usize, put: impl FnOnce(&mut [u8])) -> Text {
+    pub(crate) fn of(w: usize, put: impl FnOnce(&mut [u8])) -> Text {
         if w <= SHORT {
             let mut b = [b' '; SHORT];
             put(&mut b[..w]);
-            debug_assert!(b[..w].is_ascii());
-            Text::Short(b, w as u8)
+            assert!(b.is_ascii());
+            Text(Kept::Short(b, w as u8))
         } else {
             let mut b = vec![b' '; w];
             put(&mut b);
-            Text::Long(String::from_utf8(b).unwrap())
+            Text(Kept::Long(String::from_utf8(b).unwrap()))
         }
     }
 }
@@ -42,10 +44,10 @@ impl std::ops::Deref for Text {
     type Target = str;
     #[inline]
     fn deref(&self) -> &str {
-        match self {
-            // (always ASCII)
-            Text::Short(b, n) => std::str::from_utf8(&b[..*n as usize]).unwrap(),
-            Text::Long(s) => s,
+        match &self.0 {
+            // SAFETY: `of` checked that the characters are ASCII.
+            Kept::Short(b, n) => unsafe { std::str::from_utf8_unchecked(&b[..*n as usize]) },
+            Kept::Long(s) => s,
         }
     }
 }
@@ -63,17 +65,32 @@ impl std::fmt::Debug for Text {
     }
 }
 
+impl Default for Text {
+    fn default() -> Text {
+        Text(Kept::Short([b' '; SHORT], 0))
+    }
+}
+
+impl From<&str> for Text {
+    fn from(s: &str) -> Text {
+        match s.len() <= SHORT && s.is_ascii() {
+            true => Text::of(s.len(), |b| b.copy_from_slice(s.as_bytes())),
+            false => Text(Kept::Long(s.to_string())),
+        }
+    }
+}
+
 impl From<String> for Text {
     fn from(s: String) -> Text {
-        Text::Long(s)
+        Text(Kept::Long(s))
     }
 }
 
 impl From<Text> for String {
     fn from(t: Text) -> String {
-        match t {
-            Text::Long(s) => s,
-            t => (*t).to_string(),
+        match t.0 {
+            Kept::Long(s) => s,
+            _ => (*t).to_string(),
         }
     }
 }
@@ -81,7 +98,7 @@ impl From<Text> for String {
 /// A line of several fields.
 impl FromIterator<Text> for String {
     fn from_iter<I: IntoIterator<Item = Text>>(fields: I) -> String {
-        let mut s = String::new();
+        let mut s = String::with_capacity(88);
         s.extend(fields);
         s
     }

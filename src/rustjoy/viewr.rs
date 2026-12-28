@@ -27,7 +27,7 @@ const MXC: usize = 80;
 
 /// A listing label of 40 characters: " name ....... ".
 fn lab(name: &str) -> String {
-    format!(" {} {} ", name, ".".repeat(40 - name.len() - 3))
+    format!(" {} {:.<w$} ", name, "", w = 40 - name.len() - 3)
 }
 
 /// `text=' '; read(infile,*) text`, then the last non-blank position.
@@ -217,7 +217,7 @@ impl Viewr {
 
         //--start up the module
         let time = c.timer();
-        c.io.so(&format!("\n viewr...display plots{}{}s", " ".repeat(47), ffmt::f(time, 8, 1)));
+        c.io.so_args(format_args!("\n viewr...display plots{}{}s", " ".repeat(47), ffmt::f(time, 8, 1)));
         c.io.se(&format!("\n viewr...{}{}s", " ".repeat(60), ffmt::f(time, 8, 1)));
         let v = c.io.input.read(&[Kind::Int, Kind::Int]);
         let infile = geti(&v[0], 0);
@@ -244,12 +244,12 @@ impl Viewr {
         }
         self.wline = dline;
         c.io.so("");
-        c.io.so(&format!("{}{}", lab("lori"), ffmt::i(self.lori, 10)));
-        c.io.so(&format!("{}{}", lab("xpage"), ffmt::f(self.xpage, 10, 3)));
-        c.io.so(&format!("{}{}", lab("ypage"), ffmt::f(self.ypage, 10, 3)));
-        c.io.so(&format!("{}{}", lab("istyle"), ffmt::i(self.istyle, 10)));
-        c.io.so(&format!("{}{}", lab("size"), ffmt::f(self.csize, 10, 3)));
-        c.io.so(&format!("{}{}", lab("ipcol"), ffmt::i(self.ipcol, 10)));
+        c.io.so_args(format_args!("{}{}", lab("lori"), ffmt::i(self.lori, 10)));
+        c.io.so_args(format_args!("{}{}", lab("xpage"), ffmt::f(self.xpage, 10, 3)));
+        c.io.so_args(format_args!("{}{}", lab("ypage"), ffmt::f(self.ypage, 10, 3)));
+        c.io.so_args(format_args!("{}{}", lab("istyle"), ffmt::i(self.istyle, 10)));
+        c.io.so_args(format_args!("{}{}", lab("size"), ffmt::f(self.csize, 10, 3)));
+        c.io.so_args(format_args!("{}{}", lab("ipcol"), ffmt::i(self.ipcol, 10)));
 
         //--initialize plotting
         self.g.gplot(c, self.lori, self.xpage, self.ypage, nps);
@@ -297,15 +297,15 @@ impl Viewr {
             c.io.so("");
             c.io.so(" -------------------------------------------------");
             c.io.so("");
-            c.io.so(&format!("{}{}", lab("iplot"), ffmt::i(iplot, 10)));
-            c.io.so(&format!("{}{}", lab("iwcol"), ffmt::i(self.iwcol, 10)));
-            c.io.so(&format!("{}{}", lab("factx"), ffmt::e1p(factx, 10, 2)));
-            c.io.so(&format!("{}{}", lab("facty"), ffmt::e1p(facty, 10, 2)));
-            c.io.so(&format!("{}{}", lab("xll"), ffmt::f(self.xll, 10, 3)));
-            c.io.so(&format!("{}{}", lab("yll"), ffmt::f(self.yll, 10, 3)));
-            c.io.so(&format!("{}{}", lab("ww"), ffmt::f(self.ww, 10, 3)));
-            c.io.so(&format!("{}{}", lab("wh"), ffmt::f(self.wh, 10, 3)));
-            c.io.so(&format!("{}{}", lab("wa"), ffmt::f(self.wr, 10, 3)));
+            c.io.so_args(format_args!("{}{}", lab("iplot"), ffmt::i(iplot, 10)));
+            c.io.so_args(format_args!("{}{}", lab("iwcol"), ffmt::i(self.iwcol, 10)));
+            c.io.so_args(format_args!("{}{}", lab("factx"), ffmt::e1p(factx, 10, 2)));
+            c.io.so_args(format_args!("{}{}", lab("facty"), ffmt::e1p(facty, 10, 2)));
+            c.io.so_args(format_args!("{}{}", lab("xll"), ffmt::f(self.xll, 10, 3)));
+            c.io.so_args(format_args!("{}{}", lab("yll"), ffmt::f(self.yll, 10, 3)));
+            c.io.so_args(format_args!("{}{}", lab("ww"), ffmt::f(self.ww, 10, 3)));
+            c.io.so_args(format_args!("{}{}", lab("wh"), ffmt::f(self.wh, 10, 3)));
+            c.io.so_args(format_args!("{}{}", lab("wa"), ffmt::f(self.wr, 10, 3)));
             let mut ierrb = 0;
             if iplot.abs() == 1 {
                 let (t, k) = read_text(&mut inp);
@@ -315,8 +315,8 @@ impl Viewr {
                 self.t2 = t;
                 self.n2 = k;
                 c.io.so("");
-                c.io.so(&format!("{}{}", " ".repeat(12), self.t1));
-                c.io.so(&format!("{}{}", " ".repeat(12), self.t2));
+                c.io.so_args(format_args!("{}{}", " ".repeat(12), self.t1));
+                c.io.so_args(format_args!("{}{}", " ".repeat(12), self.t2));
                 self.itype = 4;
                 self.jtype = 0;
                 self.igrid = 2;
@@ -331,14 +331,14 @@ impl Viewr {
                 self.xtag = getr(&v[4], self.xtag);
                 self.ytag = getr(&v[5], self.ytag);
                 c.io.so("");
-                c.io.so(&format!("{}{}", lab("itype"), ffmt::i(self.itype, 10)));
-                c.io.so(&format!("{}{}", lab("jtype"), ffmt::i(self.jtype, 10)));
-                c.io.so(&format!("{}{}", lab("igrid"), ffmt::i(self.igrid, 10)));
-                c.io.so(&format!("{}{}", lab("ileg"), ffmt::i(self.ileg, 10)));
+                c.io.so_args(format_args!("{}{}", lab("itype"), ffmt::i(self.itype, 10)));
+                c.io.so_args(format_args!("{}{}", lab("jtype"), ffmt::i(self.jtype, 10)));
+                c.io.so_args(format_args!("{}{}", lab("igrid"), ffmt::i(self.igrid, 10)));
+                c.io.so_args(format_args!("{}{}", lab("ileg"), ffmt::i(self.ileg, 10)));
                 if self.ileg == 1 {
                     c.io.so("");
-                    c.io.so(&format!("{}{}", lab("xtag"), ffmt::e1p(self.xtag, 10, 2)));
-                    c.io.so(&format!("{}{}", lab("ytag"), ffmt::e1p(self.ytag, 10, 2)));
+                    c.io.so_args(format_args!("{}{}", lab("xtag"), ffmt::e1p(self.xtag, 10, 2)));
+                    c.io.so_args(format_args!("{}{}", lab("ytag"), ffmt::e1p(self.ytag, 10, 2)));
                 }
                 if self.itype != 0 {
                     i3d = 0;
@@ -397,19 +397,19 @@ impl Viewr {
                     self.ithick = geti(&v[4], self.ithick);
                     self.ishade = geti(&v[5], self.ishade);
                     c.io.so("");
-                    c.io.so(&format!("{}{}", lab("icon"), ffmt::i(self.icon, 10)));
-                    c.io.so(&format!("{}{}", lab("isym"), ffmt::i(self.isym, 10)));
-                    c.io.so(&format!("{}{}", lab("idash"), ffmt::i(self.idash, 10)));
-                    c.io.so(&format!("{}{}", lab("iccol"), ffmt::i(self.iccol, 10)));
-                    c.io.so(&format!("{}{}", lab("ithick"), ffmt::i(self.ithick, 10)));
-                    c.io.so(&format!("{}{}", lab("ishade"), ffmt::i(self.ishade, 10)));
+                    c.io.so_args(format_args!("{}{}", lab("icon"), ffmt::i(self.icon, 10)));
+                    c.io.so_args(format_args!("{}{}", lab("isym"), ffmt::i(self.isym, 10)));
+                    c.io.so_args(format_args!("{}{}", lab("idash"), ffmt::i(self.idash, 10)));
+                    c.io.so_args(format_args!("{}{}", lab("iccol"), ffmt::i(self.iccol, 10)));
+                    c.io.so_args(format_args!("{}{}", lab("ithick"), ffmt::i(self.ithick, 10)));
+                    c.io.so_args(format_args!("{}{}", lab("ishade"), ffmt::i(self.ishade, 10)));
                     if self.ileg != 0 {
                         let (t, k) = read_text(&mut inp);
                         self.aleg = t;
                         self.nleg = k;
                         if self.ileg == 1 {
                             c.io.so("");
-                            c.io.so(&format!(" legend ... {}", self.aleg));
+                            c.io.so_args(format_args!(" legend ... {}", self.aleg));
                         }
                         if self.ileg == 2 {
                             self.xtag = 0.0;
@@ -420,10 +420,10 @@ impl Viewr {
                             self.ytag = getr(&v[1], self.ytag);
                             self.xpoint = getr(&v[2], self.xpoint);
                             c.io.so("");
-                            c.io.so(&format!(" tag ...... {}", self.aleg));
-                            c.io.so(&format!("{}{}", lab("xtag"), ffmt::e1p(self.xtag, 10, 2)));
-                            c.io.so(&format!("{}{}", lab("ytag"), ffmt::e1p(self.ytag, 10, 2)));
-                            c.io.so(&format!("{}{}", lab("xpoint"), ffmt::e1p(self.xpoint, 10, 2)));
+                            c.io.so_args(format_args!(" tag ...... {}", self.aleg));
+                            c.io.so_args(format_args!("{}{}", lab("xtag"), ffmt::e1p(self.xtag, 10, 2)));
+                            c.io.so_args(format_args!("{}{}", lab("ytag"), ffmt::e1p(self.ytag, 10, 2)));
+                            c.io.so_args(format_args!("{}{}", lab("xpoint"), ffmt::e1p(self.xpoint, 10, 2)));
                         }
                     }
                 } else {
@@ -442,19 +442,19 @@ impl Viewr {
                     self.z3 = getr(&v[5], self.z3);
                     let blank = " ".repeat(40);
                     c.io.so("");
-                    c.io.so(&format!("{}{}", lab("3d viewpoint"), ffmt::f(self.xv, 10, 3)));
-                    c.io.so(&format!("{}{}", blank, ffmt::f(self.yv, 10, 3)));
-                    c.io.so(&format!("{}{}", blank, ffmt::f(self.zv, 10, 3)));
-                    c.io.so(&format!("{}{}", lab("3d workbox"), ffmt::f(self.x3, 10, 3)));
-                    c.io.so(&format!("{}{}", blank, ffmt::f(self.y3, 10, 3)));
-                    c.io.so(&format!("{}{}", blank, ffmt::f(self.z3, 10, 3)));
+                    c.io.so_args(format_args!("{}{}", lab("3d viewpoint"), ffmt::f(self.xv, 10, 3)));
+                    c.io.so_args(format_args!("{}{}", blank, ffmt::f(self.yv, 10, 3)));
+                    c.io.so_args(format_args!("{}{}", blank, ffmt::f(self.zv, 10, 3)));
+                    c.io.so_args(format_args!("{}{}", lab("3d workbox"), ffmt::f(self.x3, 10, 3)));
+                    c.io.so_args(format_args!("{}{}", blank, ffmt::f(self.y3, 10, 3)));
+                    c.io.so_args(format_args!("{}{}", blank, ffmt::f(self.z3, 10, 3)));
                 }
 
                 nform = 0;
                 let v = inp.read(&[Kind::Int]);
                 nform = geti(&v[0], nform);
                 c.io.so("");
-                c.io.so(&format!("{}{}", lab("data nform"), ffmt::i(nform, 10)));
+                c.io.so_args(format_args!("{}{}", lab("data nform"), ffmt::i(nform, 10)));
 
                 if nform == 0 {
                     let mut i = 0usize;
@@ -568,8 +568,8 @@ impl Viewr {
         c.closz(infile);
         let time = c.timer();
         c.io.so("");
-        c.io.so(&format!("{}{}s", " ".repeat(69), ffmt::f(time, 8, 1)));
-        c.io.so(&format!(" {}", "*".repeat(77)));
+        c.io.so_args(format_args!("{}{}s", " ".repeat(69), ffmt::f(time, 8, 1)));
+        c.io.so_args(format_args!(" {}", "*".repeat(77)));
     }
 
     /// Set up 2D multi-curve plots (`set2d`). The data are in `aa`.
@@ -1247,10 +1247,10 @@ fn read_axis(inp: &mut ListInput) -> (f64, f64, f64, String, usize) {
 /// The listing of one axis.
 fn axis_listing(c: &mut Ctx, lo: &str, hi: &str, st: &str, ln: &str, a: f64, b: f64, s: f64, t: &str) {
     c.io.so("");
-    c.io.so(&format!("{}{}", lab(lo), ffmt::e1p(a, 10, 2)));
-    c.io.so(&format!("{}{}", lab(hi), ffmt::e1p(b, 10, 2)));
-    c.io.so(&format!("{}{}", lab(st), ffmt::e1p(s, 10, 2)));
-    c.io.so(&format!(" {} ... {}", ln, t));
+    c.io.so_args(format_args!("{}{}", lab(lo), ffmt::e1p(a, 10, 2)));
+    c.io.so_args(format_args!("{}{}", lab(hi), ffmt::e1p(b, 10, 2)));
+    c.io.so_args(format_args!("{}{}", lab(st), ffmt::e1p(s, 10, 2)));
+    c.io.so_args(format_args!(" {} ... {}", ln, t));
 }
 
 #[cfg(test)]
