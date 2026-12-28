@@ -323,8 +323,8 @@ What changed (no floating-point operation or its order changes):
 The check in `run_all.sh` compares 1 thread with 4 threads, byte for byte,
 for every THERMR, PURR and LEAPR case, and for their variants.
 
-The number of threads is the number of CPUs; set `NJOY_THREADS=1` to turn
-the prefetch off, or another number to choose it. The machine used for the
+The `rustjoy` command uses one thread (no prefetch); set `NJOY_THREADS=n` for
+more. The functions of the library use the number of CPUs. The machine used for the
 times above has 4 virtual CPUs that give about 2.7 CPUs of real throughput,
 so a machine with more cores gains more.
 
@@ -400,8 +400,8 @@ The tapes are byte for byte the same. The 87 test decks of NJOY2016 (one
 thread) also need less memory than NJOY2016, each by 0.2 MB or more.
 
 * The `rustjoy` command reads and writes a tape in its file, with a buffer of
-  64 kB for each unit and the place of each 64th record. The listing also goes to
-  its file a part at a time.
+  64 kB for each unit and the place of each 64th line or 4th binary record. The
+  listing also goes to its file a part at a time.
 * An array with room that a run does not use takes no memory for that room.
 * Between two modules, the command gives back the memory that is free, and the
   pages of the program. These pages stay in the file cache of the system: the
@@ -411,8 +411,9 @@ thread) also need less memory than NJOY2016, each by 0.2 MB or more.
   command divides its code into areas of 16 kB, which limits this. It takes
   0.4 ms at the start.
 
-With more than one thread (the default), each thread needs 0.4 to 2.5 MB more.
-Set `NJOY_THREADS=1` for the lowest memory.
+The command uses one thread if `NJOY_THREADS` is not set. Each further thread
+needs 0.4 to 2.5 MB more: with 4 threads, 18 of the 87 decks need more memory
+than NJOY2016, by up to 6.6 MB.
 
 The functions of the library (`deck::run_deck`, `rustjoy::api` and the Python
 package) keep the tapes in memory. `deck::run_deck_keep` frees a tape when its

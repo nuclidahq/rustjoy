@@ -44,8 +44,8 @@ pub struct Ctx {
     g1: GetySave,
     g2: GetySave,
     pub t0: std::time::Instant,
-    /// number of threads for the work that runs ahead in parallel (1: none,
-    /// 0: one for each CPU); the results do not depend on it
+    /// number of threads for the work that runs ahead in parallel (1:
+    /// none); the results do not depend on it
     pub threads: usize,
 }
 
@@ -368,15 +368,6 @@ pub fn a11s(x: f64) -> String {
 }
 
 impl Ctx {
-    /// [`Ctx::threads`] as a number of threads. (To count the CPUs, Linux
-    /// reads some files, so only a module that needs the number does it.)
-    pub fn threads(&self) -> usize {
-        match self.threads {
-            0 => crate::util::default_threads(),
-            n => n,
-        }
-    }
-
     pub fn new(io: Box<Io>) -> Self {
         Ctx {
             io,

@@ -40,11 +40,8 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
     let tapes = tape::TapeStore::with_files();
     let mut io = fio::Io::from_reader(input, tapes);
     io.list_to("output");
-    let threads = util::threads_from_env();
     // The process ends after the run: do not free its data, piece by piece.
-    let mut deck = ManuallyDrop::new(DeckState::new(io, &Options { threads: threads.unwrap_or(1) }));
-    // (0: the number of CPUs, when a module needs it)
-    deck.ctx.threads = threads.unwrap_or(0);
+    let mut deck = ManuallyDrop::new(DeckState::new(io, &Options { threads: util::threads_from_env() }));
 
     let date = util::dater();
     let time = util::wclock();

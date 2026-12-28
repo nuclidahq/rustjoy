@@ -833,7 +833,7 @@ impl Leapr {
                 // parallel (see `trans_pre`); sb is then set at the end of
                 // the alpha to what the serial loop leaves in it.
                 let nbt = nsd;
-                let (pre, info) = trans_pre(&sd, nbt, delta, &lap, &betan, nbeta, ndmax, al, f0, &sb, c.threads());
+                let (pre, info) = trans_pre(&sd, nbt, delta, &lap, &betan, nbeta, ndmax, al, f0, &sb, c.threads);
                 let mut sbw: Option<RV> = None;
                 for ibeta in 1..=nbeta {
                     crate::cancel::check();

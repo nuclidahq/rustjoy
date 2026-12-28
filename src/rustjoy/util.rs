@@ -561,11 +561,15 @@ pub fn fv(v: &mut [f64]) -> F<'_> {
 
 /// The number of threads that the `rustjoy` command uses for the work that
 /// runs ahead in parallel (`Ctx::threads`): the environment variable
-/// `NJOY_THREADS` (1 turns it off), or None for the number of CPUs. The
-/// output does not depend on it.
-pub fn threads_from_env() -> Option<usize> {
-    let n = std::env::var("NJOY_THREADS").ok()?.trim().parse::<usize>().ok()?;
-    Some(n.max(1))
+/// `NJOY_THREADS`, or 1 (none) if it is not set or not a number: each thread
+/// needs memory, and the command must not need more than NJOY2016. The output
+/// does not depend on it.
+pub fn threads_from_env() -> usize {
+    threads_from(std::env::var("NJOY_THREADS").ok().as_deref())
+}
+
+fn threads_from(v: Option<&str>) -> usize {
+    v.and_then(|v| v.trim().parse().ok()).unwrap_or(1).max(1)
 }
 
 pub use crate::prefetch::threads;
@@ -579,6 +583,16 @@ pub fn default_threads() -> usize {
 pub fn pf_stats() -> bool {
     static S: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *S.get_or_init(|| std::env::var_os("NJOY_PF_STATS").is_some())
+}
+
+#[cfg(test)]
+mod threads_test {
+    #[test]
+    fn one_thread_is_the_default() {
+        for (v, n) in [(None, 1), (Some(""), 1), (Some("x"), 1), (Some("0"), 1), (Some("1"), 1), (Some(" 4 "), 4)] {
+            assert_eq!(super::threads_from(v), n, "{v:?}");
+        }
+    }
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 # Build and test on each push and pull request.
 #
 # linux: the example decks against the stored NJOY2016 results (made on
-#   Linux x86-64), with the default threads and with one thread, and the
+#   Linux x86-64), with one thread (the default) and with 4 threads, and the
 #   check of the fast number routines against the old ones.
 # macos: Apple silicon. NJOY2016 is built here with gfortran, and the port
 #   is compared with it directly (macOS libm can change the last bit of
@@ -58,8 +58,8 @@ jobs:
         run: cargo build --release --locked --features powr-cards
       - name: Examples against the stored NJOY2016 results
         run: cargo test --release --locked
-      - name: Examples with one thread
-        run: NJOY_THREADS=1 cargo test --release --locked --test examples
+      - name: Examples with 4 threads
+        run: NJOY_THREADS=4 cargo test --release --locked --test examples
       - name: Fast number routines against the old ones
         run: |
           cargo build --release --locked --example ffmt_check
@@ -91,8 +91,8 @@ jobs:
         run: cargo build --release --locked
       - name: Examples against NJOY2016 built here
         run: NJOY=$PWD/njoy-build/njoy RUSTJOY_LIVE_ONLY=1 cargo test --release --locked --test examples
-      - name: Examples with one thread
-        run: NJOY_THREADS=1 NJOY=$PWD/njoy-build/njoy RUSTJOY_LIVE_ONLY=1 cargo test --release --locked --test examples
+      - name: Examples with 4 threads
+        run: NJOY_THREADS=4 NJOY=$PWD/njoy-build/njoy RUSTJOY_LIVE_ONLY=1 cargo test --release --locked --test examples
       - name: Fast number routines against the old ones
         run: |
           cargo build --release --locked --example ffmt_check
@@ -117,5 +117,5 @@ jobs:
         run: rustup toolchain install stable --profile minimal && rustup default stable
       - name: Tests and examples against the stored pure-libm results
         run: cargo test --release --locked --features pure-libm
-      - name: Examples with one thread
-        run: NJOY_THREADS=1 cargo test --release --locked --features pure-libm --test examples
+      - name: Examples with 4 threads
+        run: NJOY_THREADS=4 cargo test --release --locked --features pure-libm --test examples

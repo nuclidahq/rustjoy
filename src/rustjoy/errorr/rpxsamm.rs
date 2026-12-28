@@ -520,7 +520,7 @@ impl Errorr {
         };
         let mut all = vec![0.0f64; ngn as usize * nmt * run];
         let work = nonzero.len() * all.len();
-        let threads = if work < 1_000_000 { 1 } else { c.threads().min(ngn as usize) };
+        let threads = if work < 1_000_000 { 1 } else { c.threads.min(ngn as usize) };
         let next = std::sync::Mutex::new(all.chunks_exact_mut(nmt * run).enumerate());
         let some = || loop {
             let Some((ig, rows)) = next.lock().unwrap().next() else { break };

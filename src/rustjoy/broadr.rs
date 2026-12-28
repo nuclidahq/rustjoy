@@ -1682,7 +1682,7 @@ impl Broadr {
         is = 2;
         // worker threads compute bsigma values ahead (exact; see BsCache)
         if !(lbl == 110 && self.bn_es[1] > self.thnmax) {
-            self.bpf_init(e, s, k, klast, c.threads());
+            self.bpf_init(e, s, k, klast, c.threads);
         }
         let mut pidx = 0usize;
         loop {

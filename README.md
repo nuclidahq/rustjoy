@@ -176,9 +176,9 @@ the listing goes to `output`, and the tapes are `tapeNN` files:
 rustjoy < input
 ```
 
-`NJOY_THREADS=n` sets the number of threads (default: the number of CPUs;
-`1` turns them off). The output is the same for any value. A deck can use
-all the 23 modules of NJOY2016.
+`NJOY_THREADS=n` sets the number of threads (default: 1). More threads can
+be faster, but each needs more memory. The output is the same for any value. A
+deck can use all the 23 modules of NJOY2016.
 
 Programs that run NJOY by its deck can run `rustjoy` in its place, for example
 OpenMC:
@@ -430,7 +430,7 @@ The library has its own tests, in three groups:
 
 * `.github/workflows/ci.yml` runs on each push and pull request. On Linux
   x86-64, it builds the port, runs the examples against the stored results
-  (with the default threads and with one thread) and runs `ffmt_check`. On
+  (with one thread and with 4 threads) and runs `ffmt_check`. On
   macOS (Apple silicon), it builds NJOY2016 with gfortran and compares the
   examples with it directly. With `--features pure-libm`, it runs all the
   tests on Linux, macOS and Windows (x86-64 and ARM) against the same stored
@@ -582,7 +582,7 @@ runs thousands of cases made from the NJOY2016 test suite.
    BROADR, `tools/numcheck_broadr.f90` and `tools/checks/numcheck_broadr.rs` do
    the same for `erfc` and `hnabb` (`numcheck_gen.py broadr`).
 7. **Threads**: `compare.py` also compares the port with `NJOY_THREADS=1`
-   against the port with the default thread count, for every case.
+   against the port with `NJOY_THREADS=4`, for every case.
 8. **Coverage** (`tools/coverage.sh`): a gcov build of NJOY runs the corpus,
    to show which Fortran lines the comparison exercises.
 

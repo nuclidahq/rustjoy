@@ -1828,7 +1828,7 @@ impl Purr {
             .map(|k| (1..=nt).map(|it| self.cth[k] * sqrt(TREF / temp[it])).collect())
             .collect();
         // (the ladders that are kept take 32 MB at most, but there is one)
-        let max = if c.threads() == 1 { 1 } else { ((1 << 22) / (3 * nt * neu).max(1)).clamp(1, 64) };
+        let max = if c.threads == 1 { 1 } else { ((1 << 22) / (3 * nt * neu).max(1)).clamp(1, 64) };
         let mut sums: Vec<Sums> = vec![Sums::new(nbin, &sig0[1..=nsig0.max(0) as usize]); nt];
         let mut iladr = 0;
         while iladr < nladr {
@@ -1876,7 +1876,7 @@ impl Purr {
             // an energy point at a temperature)
             let nres = some.first().map_or(0, |p| p.ladders.iter().map(|l| l.nr as usize).sum::<usize>());
             let work = drawn * nt * (3 * nres + neu);
-            let threads = if work < 4000 { 1 } else { c.threads().min(work / 2000) };
+            let threads = if work < 4000 { 1 } else { c.threads.min(work / 2000) };
             let me = &*self;
             let wide = wide();
             each(threads.min(drawn), some.iter_mut(), |p| {
