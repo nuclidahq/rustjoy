@@ -16,6 +16,7 @@ use crate::ffmt;
 use crate::fio::{RecR, RecW};
 use crate::fmath::{exp, log, nint, sqrt};
 use crate::mathm::legndr;
+use crate::trim::between_steps;
 use crate::util::sigfig;
 
 const NXCMAX: i32 = 1000;
@@ -309,16 +310,19 @@ impl Acer {
         c.atend(mscr, 0);
 
         //--load ace data into memory.
+        between_steps();
         self.acelod(c, xss, mscr, suff, matd, tempd, newfor, mcnpx, ismooth, izaoption);
 
         //--print ace file.
         let hk = self.hk.clone();
         if iprint > 0 {
+            between_steps();
             self.aceprt(c, xss, &hk);
         }
 
         //--write output file in desired mode.
         if nace != 0 {
+            between_steps();
             self.aceout(c, xss, itype, nace, ndir, &hk, izn, awn, mcnpx);
         }
 

@@ -18,6 +18,7 @@ use crate::fio::{geti, getr, Kind};
 use crate::fmath::{cos, exp, int, log, nint, sin, sqrt};
 use crate::mathm::legndr;
 use crate::util::physics::{AMASSN, AMU, BK, EV, HBAR, PI};
+use crate::trim::between_steps;
 use crate::util::sigfig;
 
 const NBUF: i32 = 1000;
@@ -490,10 +491,12 @@ impl Thermr {
                 if self.iinc == 2 {
                     temp = t;
                 }
+                between_steps();
                 self.calcem(c, temp, itemp, &mut iold, &mut inew, &mut np, &mut nex, mtref);
             }
 
             //--compute elastic cross sections
+            between_steps();
             if icoh > 0 && icoh <= 10 {
                 self.coh(c, icoh, itemp, &mut iold, &mut inew, &mut np, &mut nex, mtref + 1, indexc);
             } else if icoh > 10 && icoh <= 20 {
@@ -504,6 +507,7 @@ impl Thermr {
             }
 
             //--write results on output tape
+            between_steps();
             self.tpend(c, iold, itemp, np, nex, icoh, &mut icopy, mtref);
 
             //--continue temperature loop
@@ -3280,6 +3284,7 @@ impl Thermr {
             let mut ra = ce_workers(&inp, nne, emu_energy, c.threads);
             let mut jnz = 0i32;
             for ie in 1..=nne {
+                between_steps();
                 let iu = ie as usize;
                 let o = match ra.as_mut().and_then(|r| r.take(ie as usize)) {
                     Some(o) if o.ok => o,
@@ -3416,6 +3421,7 @@ impl Thermr {
             let inp = std::sync::Arc::new(CeIn { sp: sp.clone(), nl, nnl, nbeta, jmax, tev, tol, temp });
             let mut ra = ce_workers(&inp, nne, epm_energy_all, c.threads);
             for ie in 1..=nne {
+                between_steps();
                 let iu = ie as usize;
                 let o = match ra.as_mut().and_then(|r| r.take(ie as usize)) {
                     Some(o) if o.ok => o,

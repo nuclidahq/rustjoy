@@ -1,4 +1,8 @@
-//! Memory that the `rustjoy` command gives back between two modules.
+//! Memory that the `rustjoy` command gives back between two modules, and
+//! between two steps of a long one.
+
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// Give back the memory that the program does not use at this moment: the
 /// heap that is free, and the pages of the program and its libraries.
@@ -7,14 +11,36 @@
 /// process, until the end. A deck needs the code of one module at a time, and
 /// the pages come back from the file when they are used again. Only the parts
 /// of a file that cannot be written are dropped, so nothing is lost.
-pub(crate) fn trim() {
+fn trim() {
     #[cfg(all(target_os = "linux", target_env = "gnu", target_pointer_width = "64"))]
     linux::trim();
+}
+
+/// The time of the last [`trim`] of the `rustjoy` command. None in a program
+/// that uses the library: its memory is not ours to change.
+static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// [`trim`] between two modules of the `rustjoy` command.
+pub(crate) fn between_modules() {
+    trim();
+    *LAST.lock().unwrap() = Some(Instant::now());
+}
+
+/// [`trim`] between two steps of a long module, for example the calculation and
+/// the print: the second does not need the code of the first. The pages come
+/// back in some tenths of a millisecond, so a short run does not do this.
+pub(crate) fn between_steps() {
+    let mut last = LAST.lock().unwrap();
+    if last.is_some_and(|t| t.elapsed() > Duration::from_millis(50)) {
+        trim();
+        *last = Some(Instant::now());
+    }
 }
 
 /// Give back the pages that the start of the program used, if it has shared
 /// libraries: the loader reads their tables. For the start.
 pub(crate) fn trim_loader() {
+    *LAST.lock().unwrap() = Some(Instant::now());
     #[cfg(all(target_os = "linux", target_env = "gnu", target_pointer_width = "64"))]
     if linux::has_loader() {
         linux::trim();

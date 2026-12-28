@@ -11,6 +11,7 @@ use crate::farr::RV;
 use crate::ffmt;
 use crate::fio::fatal_runtime;
 use crate::fmath::{nint, sqrt};
+use crate::trim::between_steps;
 use crate::util::sigfig;
 
 /// The module variables of `acefc` (they keep their values from one ACER
@@ -362,15 +363,19 @@ impl Acer {
         let cfile = (mcnpx == 0 && htb[1] == b' ' && htb[2] == b' ' && b"chorsa".contains(&htb[0]))
             || (mcnpx > 0 && htb[1] == b'c');
         if cfile {
+            between_steps();
             consis(c, &self.fc, xss);
             let hk = self.hk.clone();
             if iprint > 0 {
+                between_steps();
                 self.aceprt(c, xss, &hk);
             }
             if nout > 0 {
+                between_steps();
                 self.aceout(c, xss, itype, nout, ndir, &hk, izn, awn, mcnpx);
             }
             if nplot != 0 {
+                between_steps();
                 self.aplots(c, xss, nplot, &hk);
                 c.closz(nplot);
             }

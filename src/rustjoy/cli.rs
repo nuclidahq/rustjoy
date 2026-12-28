@@ -2,7 +2,7 @@
 //! the `rustjoy` command of the Python package both call [`run`], so they do
 //! the same.
 
-use crate::trim::{join_free_pieces, small_parts, trim, trim_loader};
+use crate::trim::{between_modules, join_free_pieces, small_parts, trim_loader};
 use crate::deck::{DeckState, Options};
 use crate::{ffmt, fio, tape, util};
 
@@ -86,7 +86,7 @@ fn run_deck(args: impl IntoIterator<Item = OsString>, ends_process: bool) -> i32
 
     // An error stops the deck with its exit status. A panic is a bug: the
     // files of the units that were closed are complete.
-    let r = match catch_unwind(AssertUnwindSafe(|| deck.run_deck_with(|_| trim()))) {
+    let r = match catch_unwind(AssertUnwindSafe(|| deck.run_deck_with(|_| between_modules()))) {
         Ok(r) => r.map_err(|(_, e)| e),
         Err(p) => {
             deck.ctx.io.tapes.write_changes_to(Path::new("."));
