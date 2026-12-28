@@ -169,6 +169,13 @@ installs the release binaries and does not compile:
 cargo binstall rustjoy
 ```
 
+To compile the static program on Linux, as in the releases (it starts faster
+and needs less memory):
+
+```bash
+RUSTFLAGS="-C target-feature=+crt-static -C relocation-model=static" cargo install rustjoy
+```
+
 Then run your NJOY input deck as before. The deck comes from standard input,
 the listing goes to `output`, and the tapes are `tapeNN` files:
 

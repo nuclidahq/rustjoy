@@ -26,7 +26,7 @@ on [docs.rs](https://docs.rs/rustjoy). It has no dependencies.
 ## The `rustjoy` command
 
 `pip install rustjoy` also installs the `rustjoy` command. `python -m rustjoy`
-is the same command.
+is the same command, but it starts Python first.
 
 Or download a binary for Linux, macOS or Windows from the
 [releases page](https://github.com/nuclidahq/rustjoy/releases), or install
@@ -42,6 +42,13 @@ installs the release binaries and does not compile:
 
 ```bash
 cargo binstall rustjoy
+```
+
+To compile the static program on Linux, as in the releases (it starts faster
+and needs less memory; Fedora and RHEL need the package `glibc-static`):
+
+```bash
+RUSTFLAGS="-C target-feature=+crt-static -C relocation-model=static" cargo install rustjoy
 ```
 
 To build it from the source:

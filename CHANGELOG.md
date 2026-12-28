@@ -46,6 +46,8 @@ The output of all the modules is the same as before, but for the two cases under
   its 87 test decks. See `docs/PERFORMANCE.md`.
 * The Linux programs of the release (also for `cargo binstall`) contain the C
   library. They run on each Linux distribution, use less memory and start faster.
+* The `rustjoy` command of the Linux wheels (`pip install rustjoy`) is this same
+  program. It does not start Python.
 * The `rustjoy` command uses one thread if `NJOY_THREADS` is not set. Before, it
   used all the CPUs. Each thread needs memory: with `NJOY_THREADS=4`, some small
   decks need more than NJOY2016.
