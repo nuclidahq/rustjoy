@@ -10,6 +10,66 @@ use crate::util::sigfig;
 
 const LOCM: usize = 100;
 
+/// An energy grid in the data of a subsection, for the interval that has a
+/// given energy. The Fortran looks from the first interval for each pair of
+/// union groups; the groups are in order, so the interval is almost always
+/// the one of the search before, or the next.
+struct Grid {
+    /// where the first energy is, and the distance to the next one
+    at: i32,
+    step: i32,
+    /// the number of the last interval
+    last: i32,
+    /// the energies do not go down: one interval at most has an energy
+    up: bool,
+    /// the interval of the search before
+    now: i32,
+}
+
+impl Grid {
+    fn new(scr: &RV, at: i32, step: i32, last: i32) -> Grid {
+        // (the Fortran always looks at the first interval)
+        let last = last.max(1);
+        let energy = |l: i32| usize::try_from(at + step * l - 1).ok().and_then(|k| scr.0.get(k));
+        let up = (0..last).all(|l| matches!((energy(l), energy(l + 1)), (Some(a), Some(b)) if a <= b));
+        Grid { at, step, last, up, now: 1 }
+    }
+
+    /// The first interval l (from 1) with energy(l) <= e < energy(l+1).
+    #[inline]
+    fn find(&mut self, scr: &RV, e: f64) -> Option<i32> {
+        let mut l = 1;
+        if self.up {
+            if e >= scr[self.at + self.step * (self.now - 1)] {
+                l = self.now;
+            } else if e < scr[self.at] {
+                return None;
+            }
+        }
+        while !(e >= scr[self.at + self.step * (l - 1)] && e < scr[self.at + self.step * l]) {
+            if l >= self.last {
+                self.now = l;
+                return None;
+            }
+            l += 1;
+        }
+        self.now = l;
+        Some(l)
+    }
+}
+
+/// A subsection of the covariance data: its integers, and the grids for the
+/// two energies when they are known.
+struct Sub {
+    loci: i32,
+    lt: i32,
+    lb: i32,
+    lty: i32,
+    np: i32,
+    rows: Option<Grid>,
+    columns: Option<Grid>,
+}
+
 impl Errorr {
     /// Calculate absolute covariances in the union-group structure.
     #[allow(unused_assignments)]
@@ -373,23 +433,29 @@ impl Errorr {
                         }
 
                         //--generate covariance matrix using specified laws.
-                        // The interval of eg in subsection i (0: not known yet, -1: none).
-                        // It is the same for each jh.
-                        let mut keg = vec![0i32; ni.max(0) as usize + 1];
+                        let mut subs: Vec<Sub> = (1..=ni)
+                            .map(|i| {
+                                let loci = loc[i as usize];
+                                Sub {
+                                    loci,
+                                    lt: nint(scr[loci + 2]),
+                                    lb: nint(scr[loci + 3]),
+                                    lty: nint(scr[loci + 4]),
+                                    np: nint(scr[loci + 5]),
+                                    rows: None,
+                                    columns: None,
+                                }
+                            })
+                            .collect();
                         for jg in 1..=nunion {
                             let eg = un[jg];
-                            keg.fill(0);
                             for jh in 1..=nunion {
                                 let ehr = un[jh];
                                 self.ehr = ehr;
                                 cov[jh] = 0.0;
-                                for i in 1..=ni {
-                                    let loci = loc[i as usize];
+                                for sub in &mut subs {
+                                    let Sub { loci, lt, lb, lty: ltyi, np, .. } = *sub;
                                     'l510: {
-                                        let lt = nint(scr[loci + 2]);
-                                        let lb = nint(scr[loci + 3]);
-                                        let ltyi = nint(scr[loci + 4]);
-                                        let np = nint(scr[loci + 5]);
                                         if self.mfcov == 34
                                             && (lb < 0 || lb == 3 || lb == 4 || lb == 7 || lb > 8)
                                         {
@@ -477,26 +543,10 @@ impl Errorr {
 
                                         if lb == 7 {
                                             //--separate treatment for lb=7 (mf=35)
-                                            let mut k = 0;
-                                            loop {
-                                                k += 1;
-                                                if eg >= scr[locip6 + k - 1] && eg < scr[locip6 + k] {
-                                                    break;
-                                                }
-                                                if k >= nk1 {
-                                                    break 'l510;
-                                                }
-                                            }
-                                            let mut l = 0;
-                                            loop {
-                                                l += 1;
-                                                if ehr >= scr[locip6 + l - 1] && ehr < scr[locip6 + l] {
-                                                    break;
-                                                }
-                                                if l >= nk1 {
-                                                    break 'l510;
-                                                }
-                                            }
+                                            let rows = sub.rows.get_or_insert_with(|| Grid::new(&scr, locip6, 1, nk1));
+                                            let Some(k) = rows.find(&scr, eg) else { break 'l510 };
+                                            let columns = sub.columns.get_or_insert_with(|| Grid::new(&scr, locip6, 1, nk1));
+                                            let Some(l) = columns.find(&scr, ehr) else { break 'l510 };
                                             let ifloc = if l >= k {
                                                 locip6 + nk1 * np / 2 - (np - k + 1) * (np - k) / 2 + l - k
                                             } else {
@@ -508,28 +558,12 @@ impl Errorr {
 
                                         if lb == 6 {
                                             //--separate treatment for lb=6
-                                            let mut k = 0;
-                                            loop {
-                                                k += 1;
-                                                if eg >= scr[locip6 + k - 1] && eg < scr[locip6 + k] {
-                                                    break;
-                                                }
-                                                if k >= nk1 {
-                                                    break 'l510;
-                                                }
-                                            }
+                                            let rows = sub.rows.get_or_insert_with(|| Grid::new(&scr, locip6, 1, nk1));
+                                            let Some(k) = rows.find(&scr, eg) else { break 'l510 };
                                             let locnec = locip6 + np;
                                             let nl1 = lt - 1;
-                                            let mut l = 0;
-                                            loop {
-                                                l += 1;
-                                                if ehr >= scr[locnec + l - 1] && ehr < scr[locnec + l] {
-                                                    break;
-                                                }
-                                                if l >= nl1 {
-                                                    break 'l510;
-                                                }
-                                            }
+                                            let columns = sub.columns.get_or_insert_with(|| Grid::new(&scr, locnec, 1, nl1));
+                                            let Some(l) = columns.find(&scr, ehr) else { break 'l510 };
                                             let ifloc = locnec + lt + (k - 1) * nl1 + l - 1;
                                             if self.mfcov == 34 {
                                                 cov[jh] = cov[jh] + scr[ifloc] * alp1[jg] * alp2[jh];
@@ -541,33 +575,10 @@ impl Errorr {
 
                                         if lb == 5 {
                                             //--separate treatment for lb=5.
-                                            let known = &mut keg[i as usize];
-                                            if *known == 0 {
-                                                let mut k = 0;
-                                                *known = loop {
-                                                    k += 1;
-                                                    if eg >= scr[locip6 + k - 1] && eg < scr[locip6 + k] {
-                                                        break k;
-                                                    }
-                                                    if k >= nk1 {
-                                                        break -1;
-                                                    }
-                                                };
-                                            }
-                                            let k = *known;
-                                            if k < 0 {
-                                                break 'l510;
-                                            }
-                                            let mut l = 0;
-                                            loop {
-                                                l += 1;
-                                                if ehr >= scr[locip6 + l - 1] && ehr < scr[locip6 + l] {
-                                                    break;
-                                                }
-                                                if l >= nk1 {
-                                                    break 'l510;
-                                                }
-                                            }
+                                            let rows = sub.rows.get_or_insert_with(|| Grid::new(&scr, locip6, 1, nk1));
+                                            let Some(k) = rows.find(&scr, eg) else { break 'l510 };
+                                            let columns = sub.columns.get_or_insert_with(|| Grid::new(&scr, locip6, 1, nk1));
+                                            let Some(l) = columns.find(&scr, ehr) else { break 'l510 };
                                             let ifloc = if lt == 1 {
                                                 // 390
                                                 if l >= k {
@@ -592,25 +603,9 @@ impl Errorr {
                                         let nk = np - nlt;
                                         nk1 = nk - 1;
                                         let nlt1 = nlt - 1;
-                                        let known = &mut keg[i as usize];
-                                        if *known == 0 {
-                                            let mut k = 0;
-                                            *known = loop {
-                                                k += 1;
-                                                let k2 = k * 2;
-                                                if !(eg < scr[locip4 + k2] || eg >= scr[locip6 + k2]) {
-                                                    break k;
-                                                }
-                                                // 430
-                                                if k >= nk1 {
-                                                    break -1;
-                                                }
-                                            };
-                                        }
-                                        if *known < 0 {
-                                            break 'l510;
-                                        }
-                                        let k2 = *known * 2;
+                                        let rows = sub.rows.get_or_insert_with(|| Grid::new(&scr, locip6, 2, nk1));
+                                        let Some(k) = rows.find(&scr, eg) else { break 'l510 };
+                                        let k2 = k * 2;
                                         let (locl, lend);
                                         if lb == 2 || lb == 3 {
                                             // 440
@@ -646,17 +641,9 @@ impl Errorr {
                                         // 460
                                         let loclp4 = locl + 4;
                                         let loclp6 = locl + 6;
-                                        let mut l = 0;
-                                        let l2 = loop {
-                                            l += 1;
-                                            let l2 = l * 2;
-                                            if ehr >= scr[loclp4 + l2] && ehr < scr[loclp6 + l2] {
-                                                break l2;
-                                            }
-                                            if l >= lend {
-                                                break 'l510;
-                                            }
-                                        };
+                                        let columns = sub.columns.get_or_insert_with(|| Grid::new(&scr, loclp6, 2, lend));
+                                        let Some(l) = columns.find(&scr, ehr) else { break 'l510 };
+                                        let l2 = l * 2;
                                         // 480
                                         if lb == 4 {
                                             let mut m = 0;
@@ -1191,6 +1178,35 @@ impl Errorr {
                 } else {
                     sig1[j] = sig1[j] + scr2[j];
                 }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The interval is the one of a search from the start, in each order of
+    /// the energies, also for a grid that has equal energies or goes down.
+    #[test]
+    fn the_grid_finds_the_first_interval() {
+        for (step, grid) in [
+            (1, vec![1.0, 2.0, 4.0, 4.0, 7.0, 9.0]),
+            (1, vec![1.0, 5.0, 3.0, 4.0, 2.0, 9.0]),
+            (2, vec![1.0, 0.0, 2.0, 0.0, 3.0, 0.0, 8.0, 0.0]),
+            (1, vec![1.0, 2.0]),
+        ] {
+            let mut scr = RV::new(grid.len() + 2);
+            for (k, e) in grid.iter().enumerate() {
+                scr[k as i32 + 1] = *e;
+            }
+            let last = (grid.len() as i32 - 1) / step;
+            let mut g = Grid::new(&scr, 1, step, last);
+            let energies = [0.5, 1.0, 1.5, 2.0, 3.5, 4.0, 6.0, 8.5, 9.0, 12.0];
+            for e in energies.iter().chain(energies.iter().rev()).chain(&energies) {
+                let first = (1..=last).find(|&l| *e >= scr[1 + step * (l - 1)] && *e < scr[1 + step * l]);
+                assert_eq!(g.find(&scr, *e), first, "{e} in {grid:?}");
             }
         }
     }
