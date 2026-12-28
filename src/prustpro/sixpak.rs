@@ -41,11 +41,11 @@ fn eqs() -> String {
     format!(" {}", "=".repeat(78))
 }
 /// `1PE11.4`.
-fn pe(x: f64) -> String {
+fn pe(x: f64) -> crate::ffmt::Text {
     ep1(x, 11, 4)
 }
 /// `1PE12.4`.
-fn pe12(x: f64) -> String {
+fn pe12(x: f64) -> crate::ffmt::Text {
     ep1(x, 12, 4)
 }
 

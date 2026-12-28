@@ -299,10 +299,10 @@ impl Acer {
             }
             let k = (t.i - 1) as usize;
             if iflag == 1 {
-                t.hl[k] = ffmt::i(nint(xss[l]), 20);
+                t.hl[k] = ffmt::i(nint(xss[l]), 20).into();
             }
             if iflag == 2 {
-                t.hl[k] = ffmt::e1p(xss[l], 20, 11);
+                t.hl[k] = ffmt::e1p(xss[l], 20, 11).into();
             }
             if t.i == 4 {
                 c.io.write_line(nout, &t.hl.concat());

@@ -2557,10 +2557,7 @@ fn copyst(c: &mut Ctx, nin: i32) {
     let nun = nin.abs();
     while !c.io.line_eof(nun) {
         let line = c.io.read_line(nun);
-        let mut b = line.clone();
-        b.resize(80, b' ');
-        b.truncate(80);
-        c.io.so(&String::from_utf8_lossy(&b));
+        c.io.so(&String::from_utf8_lossy(&ffmt::fieldx(&line, 0, 80)));
     }
 }
 

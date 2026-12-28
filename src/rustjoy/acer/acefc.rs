@@ -267,10 +267,10 @@ fn terpc(c: &Ctx, x: f64, xss: &RV, loc: i32) -> f64 {
     y
 }
 
-fn e14(x: f64) -> String {
+fn e14(x: f64) -> ffmt::Text {
     ffmt::e1p(x, 14, 6)
 }
-fn e13(x: f64) -> String {
+fn e13(x: f64) -> ffmt::Text {
     ffmt::e1p(x, 13, 6)
 }
 

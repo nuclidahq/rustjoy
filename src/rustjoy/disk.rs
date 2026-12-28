@@ -347,19 +347,16 @@ impl FileTape {
             from = (have - at) as usize;
         }
         self.at = at;
-        // (the old bytes after them stay until the read: no need to clear)
         let size = ((n.max(WINDOW) as u64).min(self.len - at) as usize).max(from);
-        self.buf.truncate(size);
+        self.buf.truncate(from);
         if n <= WINDOW {
             self.buf.shrink_to(WINDOW);
         }
-        self.buf.reserve_exact(size - self.buf.len());
-        self.buf.resize(size, 0);
+        self.buf.reserve_exact(size - from);
         while from < size {
-            match read_at(self.file.as_mut().unwrap(), &mut self.buf[from..size], at + from as u64) {
+            match add_from(self.file.as_mut().unwrap(), &mut self.buf, size - from, at + from as u64) {
                 Ok(0) => {
                     // the file is shorter now
-                    self.buf.truncate(from);
                     self.len = at + from as u64;
                     break;
                 }
@@ -474,7 +471,35 @@ impl FileTape {
     }
 }
 
+/// Read up to `n` bytes of a file from the place `at`, and add them to `b`.
+#[cfg(all(unix, target_pointer_width = "64"))]
+fn add_from(f: &mut File, b: &mut Vec<u8>, n: usize, at: u64) -> Result<usize> {
+    use std::ffi::{c_int, c_void};
+    extern "C" {
+        fn pread(file: c_int, to: *mut c_void, n: usize, at: i64) -> isize;
+    }
+    b.reserve_exact(n);
+    // SAFETY: there is room for n bytes after those in `b`. The call sets the
+    // bytes that it counts; so the room is not cleared before.
+    unsafe {
+        let k = pread(std::os::fd::AsRawFd::as_raw_fd(f), b.as_mut_ptr().add(b.len()).cast(), n, at as i64);
+        let k = usize::try_from(k).map_err(|_| std::io::Error::last_os_error())?;
+        b.set_len(b.len() + k);
+        Ok(k)
+    }
+}
+
+#[cfg(not(all(unix, target_pointer_width = "64")))]
+fn add_from(f: &mut File, b: &mut Vec<u8>, n: usize, at: u64) -> Result<usize> {
+    let from = b.len();
+    b.resize(from + n, 0);
+    let k = read_at(f, &mut b[from..], at);
+    b.truncate(from + *k.as_ref().unwrap_or(&0));
+    k
+}
+
 /// Read bytes of a file from the place `at`.
+#[cfg(not(all(unix, target_pointer_width = "64")))]
 fn read_at(f: &mut File, b: &mut [u8], at: u64) -> Result<usize> {
     #[cfg(unix)]
     return std::os::unix::fs::FileExt::read_at(f, b, at);

@@ -1128,7 +1128,7 @@ pub fn gaspr(c: &mut Ctx) {
                 }
                 enext = thrg;
                 if itemp == 1 {
-                    let mut s = ffmt::i(c.mth, 8);
+                    let mut s = String::from(ffmt::i(c.mth, 8));
                     for yv in [y203, y204, y205, y206, y207] {
                         s.push_str("    ");
                         s.push_str(&ffmt::f(yv, 3, 1));
@@ -1170,7 +1170,7 @@ pub fn gaspr(c: &mut Ctx) {
             if itemp == 1 {
                 c.io.so("\n gas production versus energy");
                 for i in 1..=ngas {
-                    let mut s = ffmt::e1p(egas[i], 12, 4);
+                    let mut s = String::from(ffmt::e1p(egas[i], 12, 4));
                     for j in 1..=5 {
                         s.push_str(&ffmt::e1p(sgas[(j, i)], 12, 4));
                     }

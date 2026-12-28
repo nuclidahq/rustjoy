@@ -69,7 +69,7 @@ impl Body {
                 r.truncate(i);
                 match rec {
                     Rec::Bytes(b) => r.push(b),
-                    Rec::Reals(v) => r.push_reals(v),
+                    Rec::Reals(head, v) => r.push_reals(head, v),
                     Rec::From(Body::Memory(from), k) => r.push_from(from, k),
                     Rec::From(from, k) => r.push(from.get(k).unwrap()),
                 }
@@ -77,12 +77,10 @@ impl Body {
             Body::File(f) => {
                 let r = match rec {
                     Rec::Bytes(b) => f.write(i, |t| t.extend_from_slice(b)),
-                    Rec::Reals(v) => f.write(i, |t| {
-                        let n = t.len();
-                        t.resize(n + 8 * v.len(), 0);
-                        for (d, x) in t[n..].chunks_exact_mut(8).zip(v) {
-                            d.copy_from_slice(&x.to_le_bytes());
-                        }
+                    Rec::Reals(head, v) => f.write(i, |t| {
+                        t.reserve(head.len() + 8 * v.len() + 4);
+                        t.extend_from_slice(head);
+                        real_bytes(v, |b| t.extend_from_slice(b));
                     }),
                     Rec::From(from, k) => {
                         let b = from.get(k).unwrap();
@@ -99,7 +97,8 @@ impl Body {
 /// A record to write.
 enum Rec<'a> {
     Bytes(&'a [u8]),
-    Reals(&'a [f64]),
+    /// some bytes, then reals
+    Reals(&'a [u8], &'a [f64]),
     /// this record of another unit
     From(&'a mut Body, usize),
 }
@@ -134,6 +133,51 @@ impl Unit {
     }
 }
 
+/// A copy of a formatted record: on the stack, unless it is long.
+pub enum Line {
+    #[doc(hidden)]
+    Short([u8; 88], u8),
+    #[doc(hidden)]
+    Long(Vec<u8>),
+}
+
+impl Line {
+    #[inline]
+    fn new(s: &[u8]) -> Line {
+        let mut b = [0; 88];
+        match b.get_mut(..s.len()) {
+            Some(to) => {
+                to.copy_from_slice(s);
+                Line::Short(b, s.len() as u8)
+            }
+            None => Line::Long(s.to_vec()),
+        }
+    }
+}
+
+impl std::ops::Deref for Line {
+    type Target = [u8];
+    #[inline]
+    fn deref(&self) -> &[u8] {
+        match self {
+            Line::Short(b, n) => &b[..*n as usize],
+            Line::Long(v) => v,
+        }
+    }
+}
+
+/// Give `put` the bytes of the reals in a record, in one or more parts.
+#[inline]
+pub(crate) fn real_bytes(v: &[f64], mut put: impl FnMut(&[u8])) {
+    if cfg!(target_endian = "little") {
+        // SAFETY: a real is 8 bytes, each with a value, in the order of the
+        // record.
+        put(unsafe { std::slice::from_raw_parts(v.as_ptr().cast(), std::mem::size_of_val(v)) });
+    } else {
+        v.iter().for_each(|x| put(&x.to_le_bytes()));
+    }
+}
+
 /// Builder for one unformatted record (default integers are 4 bytes).
 #[derive(Default)]
 pub struct RecW {
@@ -157,11 +201,8 @@ impl RecW {
         self
     }
     pub fn rs(&mut self, v: &[f64]) -> &mut Self {
-        let n = self.b.len();
-        self.b.resize(n + 8 * v.len(), 0);
-        for (d, x) in self.b[n..].chunks_exact_mut(8).zip(v) {
-            d.copy_from_slice(&x.to_le_bytes());
-        }
+        self.b.reserve(8 * v.len());
+        real_bytes(v, |b| self.b.extend_from_slice(b));
         self
     }
 }
@@ -519,8 +560,8 @@ impl Io {
     }
 
     /// Read one formatted record.
-    pub fn read_line(&mut self, nun: i32) -> Vec<u8> {
-        self.unit(nun, true).next(nun).to_vec()
+    pub fn read_line(&mut self, nun: i32) -> Line {
+        Line::new(self.unit(nun, true).next(nun))
     }
 
     /// Write one formatted record.
@@ -622,7 +663,13 @@ impl Io {
 
     /// `write_rec` for a record that has only reals.
     pub fn write_reals(&mut self, nun: i32, v: &[f64]) {
-        self.unit(nun, false).write(Rec::Reals(v));
+        self.unit(nun, false).write(Rec::Reals(&[], v));
+    }
+
+    /// `write_rec` for a record of integers, then reals.
+    pub(crate) fn write_ints_reals<const N: usize>(&mut self, nun: i32, ints: [i32; N], v: &[f64]) {
+        let ints = ints.map(i32::to_le_bytes);
+        self.unit(nun, false).write(Rec::Reals(ints.as_flattened(), v));
     }
 }
 

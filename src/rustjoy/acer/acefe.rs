@@ -3496,7 +3496,7 @@ fn ordr(x: &mut crate::farr::F, n: &mut i32) {
 }
 
 /// The gfortran `(1p,e12.5)`-style edit with the 1p scale factor.
-fn ep(x: f64, w: usize, d: usize) -> String {
+fn ep(x: f64, w: usize, d: usize) -> ffmt::Text {
     ffmt::e1p(x, w, d)
 }
 

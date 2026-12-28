@@ -535,6 +535,7 @@ impl Thermr {
         self.xsi = None;
         self.fl = None;
         COEFS.take();
+        WORK.take();
         let time = c.timer();
         c.io.so(&format!("{}{}s\n {}*******", " ".repeat(69), ffmt::f(time, 8, 1), "**********".repeat(7)));
     }
@@ -1562,6 +1563,30 @@ const NCOEF: usize = 4096;
 
 thread_local! {
     static COEFS: std::cell::Cell<Vec<Coef>> = const { std::cell::Cell::new(Vec::new()) };
+    static WORK: std::cell::Cell<(Vec<(u64, f64, f64)>, Vec<f64>)> = const { std::cell::Cell::new((Vec::new(), Vec::new())) };
+}
+
+/// What `sigl` keeps from call to call, so that it does not clear it each
+/// time: room for the points of its first pass (the midpoint, the cosine and
+/// the cross section there) and for Legendre values.
+struct SiglWork {
+    rec: Vec<(u64, f64, f64)>,
+    p: Vec<f64>,
+}
+
+impl SiglWork {
+    fn take() -> SiglWork {
+        let (mut rec, mut p) = WORK.take();
+        rec.clear();
+        p.resize(70, 0.0);
+        SiglWork { rec, p }
+    }
+}
+
+impl Drop for SiglWork {
+    fn drop(&mut self) {
+        WORK.set((std::mem::take(&mut self.rec), std::mem::take(&mut self.p)));
+    }
 }
 
 /// The number of the next table.
@@ -1894,7 +1919,6 @@ impl Sab {
         const SHADE: f64 = 0.99999999e0;
         let mut x = [0.0f64; IMAX + 2];
         let mut y = [0.0f64; IMAX + 2];
-        let mut p = [0.0f64; 70];
 
         let mut b = (ep - e) / tev;
         let tol = HALF * tolin;
@@ -1928,8 +1952,8 @@ impl Sab {
         // computed as before.
         let mut sc = SigCache::new();
         const NREC: usize = 192;
-        let mut rec = [(0u64, 0.0f64, 0.0f64); NREC];
-        let mut nrec = 0usize;
+        let mut work = SiglWork::take();
+        let SiglWork { rec, p } = &mut work;
 
         //--adaptive calculation of cross section
         let mut i = 3usize;
@@ -1962,9 +1986,8 @@ impl Sab {
                     let xm = sigfig(xr, 8, 0);
                     let ym = HALF * (y[i - 1] + y[i]);
                     let yt = self.sig_c(e, ep, xm, tev, &mut sc);
-                    if nrec < NREC {
-                        rec[nrec] = (xr.to_bits(), xm, yt);
-                        nrec += 1;
+                    if rec.len() < NREC {
+                        rec.push((xr.to_bits(), xm, yt));
                     }
                     let test = tol * yt.abs() + tol * ymax / 50.0;
                     let test2 = ym + ymax / 100.0;
@@ -2044,7 +2067,7 @@ impl Sab {
                         continue;
                     }
                     let xr = HALF * (x[i - 1] + x[i]);
-                    let (xm, yt) = if irec < nrec && rec[irec].0 == xr.to_bits() {
+                    let (xm, yt) = if irec < rec.len() && rec[irec].0 == xr.to_bits() {
                         irec += 1;
                         (rec[irec - 1].1, rec[irec - 1].2)
                     } else {
@@ -2149,7 +2172,7 @@ impl Sab {
                             + (y[i] - yl) * xil * (-(xl * HALF * (xn + xl)) + THIRD * (xn * xn + xn * xl + xl * xl)));
                     let xbar = gral * rfract;
                     if nlin >= 0 {
-                        legndr(xbar, &mut p, nl);
+                        legndr(xbar, p, nl);
                         for il in 2..=nl as usize {
                             s[il] += p[il - 1] * rnbin;
                         }

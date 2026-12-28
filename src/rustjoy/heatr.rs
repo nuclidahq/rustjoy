@@ -158,6 +158,20 @@ struct H6cmS {
     epmax: f64,
 }
 
+/// The Legendre values and the stack of the integration in `h6cm`.
+#[derive(Clone)]
+struct H6work {
+    p: [f64; 66],
+    y: [[f64; 66]; 11],
+    yt: [f64; 66],
+}
+
+impl Default for H6work {
+    fn default() -> H6work {
+        H6work { p: [0.0; 66], y: [[0.0; 66]; 11], yt: [0.0; 66] }
+    }
+}
+
 #[derive(Default, Clone)]
 struct H6ddxS {
     efirst: f64,
@@ -348,6 +362,7 @@ pub struct Heatr {
     hy: HgtyldS,
     sb: SixbarS,
     h6: H6cmS,
+    h6work: Option<Box<H6work>>,
     hd: H6ddxS,
     hs: H6disS,
     hp: H6pspS,
@@ -466,6 +481,7 @@ impl Heatr {
             hy: Default::default(),
             sb: Default::default(),
             h6: Default::default(),
+            h6work: None,
             hd: Default::default(),
             hs: Default::default(),
             hp: Default::default(),
@@ -4648,7 +4664,6 @@ impl Heatr {
         let small = 1.0e-10f64;
         let zero = 0.0f64;
         let nlu = nl as usize;
-        let mut p = [0.0f64; 66];
         let mut epn = 0.0f64;
         let mut epm = 0.0f64;
         let mut w;
@@ -4744,6 +4759,7 @@ impl Heatr {
                     let wlo = -1.0;
                     let whi = 1.0;
                     if w >= wlo && w <= whi {
+                        let mut p = [0.0f64; 66];
                         legndr(u, &mut p[1..], na);
                         let mut f = self.h6dis(c, i, &mut epn, &mut epm, w, cnow, lang);
                         f /= 2.0 * sqrt(xc * e * epp);
@@ -4810,8 +4826,9 @@ impl Heatr {
         let umax = 1.0f64;
         let mut un = umax;
         let mut x = [0.0f64; IMAX + 1];
-        let mut y = [[0.0f64; 66]; IMAX + 1];
-        let mut yt = [0.0f64; 66];
+        // (not cleared for each call: a value is set before it is read)
+        let mut work = self.h6work.take().unwrap_or_default();
+        let H6work { p, y, yt } = &mut *work;
         x[2] = un;
         // 220
         while !(x[2] <= umin) {
@@ -4914,6 +4931,7 @@ impl Heatr {
                 y[2][l] = y[1][l];
             }
         }
+        self.h6work = Some(work);
         // 310
         epnxt = e * powi(sqrt(epnn / e) - sqrt(xc), 2);
         if epnxt <= ep * (1.0 + small) {

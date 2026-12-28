@@ -30,7 +30,7 @@ fn gi(j: i32, k: i32) -> usize {
 }
 
 /// Fortran `i1`, `i3`, ... in a message.
-fn fi(v: i32, w: usize) -> String {
+fn fi(v: i32, w: usize) -> ffmt::Text {
     ffmt::i(v, w)
 }
 

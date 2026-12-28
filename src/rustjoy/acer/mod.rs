@@ -38,12 +38,12 @@ use crate::fmath::nint;
 
 /// `Aw` input of bytes [start, start+w) of a record.
 pub(crate) fn rd_a(rec: &[u8], start: usize, w: usize) -> String {
-    String::from_utf8_lossy(&ffmt::field(rec, start, w)).into_owned()
+    String::from_utf8_lossy(&ffmt::fieldx(rec, start, w)).into_owned()
 }
 
 /// `Fw.d` (or `Ew.d`) input of bytes [start, start+w) of a record.
 pub(crate) fn rd_f(rec: &[u8], start: usize, w: usize, d: usize) -> f64 {
-    match ffmt::read_f(&ffmt::field(rec, start, w), d) {
+    match ffmt::read_f(&ffmt::fieldx(rec, start, w), d) {
         Ok(x) => x,
         Err(e) => fatal_runtime(&format!("Fortran runtime error: {}", e.0)),
     }
@@ -51,7 +51,7 @@ pub(crate) fn rd_f(rec: &[u8], start: usize, w: usize, d: usize) -> f64 {
 
 /// `Iw` input of bytes [start, start+w) of a record.
 pub(crate) fn rd_i(rec: &[u8], start: usize, w: usize) -> i32 {
-    match ffmt::read_i(&ffmt::field(rec, start, w)) {
+    match ffmt::read_i(&ffmt::fieldx(rec, start, w)) {
         Ok(x) => x,
         Err(e) => fatal_runtime(&format!("Fortran runtime error: {}", e.0)),
     }

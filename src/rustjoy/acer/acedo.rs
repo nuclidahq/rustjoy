@@ -480,8 +480,8 @@ impl Acer {
                 let e = xss[l];
                 let s = xss[l + ne];
                 l += 1;
-                col[k - 1] = ffmt::e1p(e, 14, 4);
-                col[k] = ffmt::e1p(s, 14, 4);
+                col[k - 1] = ffmt::e1p(e, 14, 4).into();
+                col[k] = ffmt::e1p(s, 14, 4).into();
                 k += 2;
                 if k >= 7 {
                     if line == 1 {

@@ -230,17 +230,11 @@ impl RecordBuf {
         self.push_with(record.len(), |b| b.extend(record));
     }
 
-    /// Add a record of reals at the end.
-    pub fn push_reals(&mut self, v: &[f64]) {
-        self.push_with(8 * v.len(), |b| {
-            // a piece at a time: `extend` copies bytes
-            for v in v.chunks(64) {
-                let mut piece = [0u8; 512];
-                for (d, x) in piece.chunks_exact_mut(8).zip(v) {
-                    d.copy_from_slice(&x.to_le_bytes());
-                }
-                b.extend(&piece[..8 * v.len()]);
-            }
+    /// Add a record at the end: the bytes `head`, then reals.
+    pub fn push_reals(&mut self, head: &[u8], v: &[f64]) {
+        self.push_with(head.len() + 8 * v.len(), |b| {
+            b.extend(head);
+            crate::fio::real_bytes(v, |part| b.extend(part));
         });
     }
 
@@ -874,7 +868,7 @@ mod tests {
         for n in [0, 1, 63, 64, 65, 1000] {
             let v: Vec<f64> = (0..n).map(|i| i as f64 / 7.0).collect();
             let mut b = RecordBuf::for_mode(Mode::Binary);
-            b.push_reals(&v);
+            b.push_reals(&[], &v);
             check(&b, &[v.iter().flat_map(|x| x.to_le_bytes()).collect()]);
         }
     }

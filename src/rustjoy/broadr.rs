@@ -2713,8 +2713,9 @@ pub fn hnabb(n: i32, aa: f64, bb: f64) -> f64 {
     let explim = 100.0e0f64;
     let zero = 0.0f64;
     let resqpi = 1.0 / sqrt(PI);
-    let mut cm = [0.0f64; 51];
-    let mut cmstar = [0.0f64; 51];
+    // (n is at most 4, so kd is at most 26)
+    let mut cm = [0.0f64; 28];
+    let mut cmstar = [0.0f64; 28];
 
     //--transform limits so that b ge a
     let mut sign = 1.0f64;

@@ -1909,7 +1909,7 @@ impl Wimsr {
             }
             c.io.write_line(nout, &format!("{}{}", i15(999999999), i15(3)));
             c.io.write_line(nout, &i15(jcc));
-            let pairs: Vec<String> = (1..=jcc / 2).map(|i| e15(self.yld[i]) + &i6(self.fisp(i))).collect();
+            let pairs: Vec<String> = (1..=jcc / 2).map(|i| [e15(self.yld[i]), i6(self.fisp(i))].into_iter().collect()).collect();
             let rows: Vec<String> = pairs.chunks(3).map(|r| r.concat()).collect();
             c.io.write_line(nout, &rows.join("\n"));
             c.io.write_line(nout, &format!("{}{}", i15(999999999), i15(4)));
