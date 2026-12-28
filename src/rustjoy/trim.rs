@@ -63,7 +63,8 @@ pub(crate) fn join_free_pieces() {
 /// is that it uses, but not past the end of an area of memory. A run uses a
 /// few small functions of many modules, so this divides each block in three,
 /// and in five in the shared libraries, which are small. Smaller areas need
-/// less memory, but the start is slower: each area takes about 1 microsecond.
+/// less memory, but the start is slower: each area takes some microseconds.
+/// So only the code is divided, and not the tables.
 pub(crate) fn small_parts() {
     #[cfg(all(target_os = "linux", target_env = "gnu", target_pointer_width = "64"))]
     linux::small_parts();
@@ -105,14 +106,15 @@ mod linux {
     }
 
     const PT_LOAD: u32 = 1;
+    const PF_X: u32 = 1;
     const PF_W: u32 = 2;
     const MADV_DONTNEED: c_int = 4;
     const SC_PAGESIZE: c_int = 30;
 
     /// Calls `f` with the start and the end of each part of `object` that is
-    /// not writable, in whole pages: a page at an end can also be of the next
-    /// part.
-    fn each_part(object: *const Object, page: u64, mut f: impl FnMut(u64, u64)) {
+    /// not writable and has the flags `with`, in whole pages: a page at an end
+    /// can also be of the next part.
+    fn each_part(object: *const Object, page: u64, with: u32, mut f: impl FnMut(u64, u64)) {
         // SAFETY: the C library gives a valid object with `n` parts.
         let (base, parts) = unsafe {
             let o = &*object;
@@ -121,7 +123,7 @@ mod linux {
             }
             (o.base, std::slice::from_raw_parts(o.parts, o.n as usize))
         };
-        for p in parts.iter().filter(|p| p.kind == PT_LOAD && p.flags & PF_W == 0) {
+        for p in parts.iter().filter(|p| p.kind == PT_LOAD && p.flags & (PF_W | with) == with) {
             let from = (base + p.vaddr).next_multiple_of(page);
             let to = (base + p.vaddr + p.size) / page * page;
             if from < to {
@@ -131,7 +133,7 @@ mod linux {
     }
 
     extern "C" fn drop_pages(object: *const Object, _: usize, page: *mut c_void) -> c_int {
-        each_part(object, page as u64, |from, to| {
+        each_part(object, page as u64, 0, |from, to| {
             // SAFETY: a part that is not writable is the same as in its file,
             // and its pages are read from there again.
             unsafe { madvise(from as *mut c_void, (to - from) as usize, MADV_DONTNEED) };
@@ -149,7 +151,7 @@ mod linux {
         let program = unsafe { (*object).name.is_null() || *(*object).name == 0 };
         // the marked areas of each block, in kB
         let areas: &[(u64, u64)] = if program { &[(20, 44)] } else { &[(12, 24), (40, 52)] };
-        each_part(object, 4096, |from, to| {
+        each_part(object, 4096, PF_X, |from, to| {
             for block in (from >> 10) / BLOCK..=(to >> 10) / BLOCK {
                 for (a, b) in areas {
                     let a = ((block * BLOCK + a) << 10).max(from);

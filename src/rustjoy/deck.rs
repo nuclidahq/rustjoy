@@ -290,10 +290,10 @@ impl DeckState {
         self.run_deck_with(|_| ())
     }
 
-    /// [`DeckState::run_deck`], with a call of `after` at the end of each
-    /// module.
-    pub(crate) fn run_deck_with(&mut self, mut after: impl FnMut(&mut Io)) -> Result<(), (String, Exit)> {
-        loop {
+    /// [`DeckState::run_deck`], with a call of `between` before each module but
+    /// the first.
+    pub(crate) fn run_deck_with(&mut self, mut between: impl FnMut(&mut Io)) -> Result<(), (String, Exit)> {
+        for n in 0.. {
             let v = catch_exit(|| self.ctx.io.input.read(&[Kind::Char(6)])).map_err(|e| ("njoy".to_string(), e))?;
             // a null value leaves the variable unchanged (blank on first read)
             let module = match &v[0] {
@@ -304,9 +304,12 @@ impl DeckState {
             if m == "stop" {
                 return Ok(());
             }
+            if n > 0 {
+                between(&mut self.ctx.io);
+            }
             self.run_module(m).map_err(|e| (m.to_string(), e))?;
-            after(&mut self.ctx.io);
         }
+        Ok(())
     }
 
     fn run(&mut self, name: &str) {
