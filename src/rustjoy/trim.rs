@@ -24,11 +24,11 @@ pub(crate) fn join_free_pieces() {
 
 /// Let the system load less of the program at a time. For the start.
 ///
-/// Linux gives a process the 64 kB around each address of a file that it
-/// uses, but not past the end of an area of memory. A run uses a few small
-/// functions of many modules, so this makes areas of 16 kB. (32 kB if the C
-/// library is in the program: then there is less to load, and the start is
-/// faster.)
+/// Linux gives a process all of the 64 kB block of a file in which an address
+/// is that it uses, but not past the end of an area of memory. A run uses a
+/// few small functions of many modules, so this divides each block in three,
+/// and in five in the C library, which is small. Smaller areas need less
+/// memory, but the start is slower: each area takes about 1 microsecond.
 pub(crate) fn small_parts() {
     #[cfg(all(target_os = "linux", target_env = "gnu", target_pointer_width = "64"))]
     linux::small_parts();
@@ -103,15 +103,27 @@ mod linux {
         0
     }
 
-    /// The kernel joins areas that are the same, so each second one is
+    /// The kernel joins areas that are the same, so each second area is
     /// marked: not for a core dump (which has no program code by default).
     extern "C" fn mark_parts(object: *const Object, _: usize, _: *mut c_void) -> c_int {
-        const AREA: u64 = if cfg!(target_feature = "crt-static") { 32 << 10 } else { 16 << 10 };
+        const BLOCK: u64 = 64;
+        // the marked areas of a block, in kB
+        const PROGRAM: &[(u64, u64)] = &[(20, 44)];
+        const LIBRARY: &[(u64, u64)] = &[(12, 24), (40, 52)];
         const MADV_DONTDUMP: c_int = 16;
-        each_part(object, AREA, |from, to| {
-            for a in (from..to).step_by(2 * AREA as usize) {
-                // SAFETY: a mark on whole pages of the program.
-                unsafe { madvise(a as *mut c_void, AREA as usize, MADV_DONTDUMP) };
+        // SAFETY: the C library gives a valid object; the name of the program
+        // is empty.
+        let program = unsafe { (*object).name.is_null() || *(*object).name == 0 };
+        each_part(object, 4096, |from, to| {
+            for block in (from >> 10) / BLOCK..=(to >> 10) / BLOCK {
+                for (a, b) in if program { PROGRAM } else { LIBRARY } {
+                    let a = ((block * BLOCK + a) << 10).max(from);
+                    let b = ((block * BLOCK + b) << 10).min(to);
+                    if a < b {
+                        // SAFETY: a mark on whole pages of the program.
+                        unsafe { madvise(a as *mut c_void, (b - a) as usize, MADV_DONTDUMP) };
+                    }
+                }
             }
         });
         0
