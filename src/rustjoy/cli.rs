@@ -22,15 +22,15 @@ const MX: &str = "        ";
 /// the versions and does not read a deck.
 ///
 /// Returns the exit status: 0, 77 for an NJOY error, or 2 for a run-time
-/// error of the Fortran library. The caller must then end the process: the
-/// data of the run is not freed.
+/// error of the Fortran library.
 pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
     run_deck(args, false)
 }
 
-/// As [`run`], and ends the process with the exit status. An NJOY error does
-/// not go back through the callers first: that takes 0.1 ms, which is much
-/// for a short run.
+/// As [`run`], and ends the process with the exit status (101 after a panic).
+/// An NJOY error does not go back through the callers first: that takes 0.1 ms,
+/// which is much for a short run. Only this one changes settings of the whole
+/// process to use less memory (`trim.rs`).
 #[doc(hidden)]
 pub fn run_program(args: impl IntoIterator<Item = OsString>) -> ! {
     std::process::exit(run_deck(args, true))
@@ -41,9 +41,13 @@ fn run_deck(args: impl IntoIterator<Item = OsString>, ends_process: bool) -> i32
         println!("rustjoy {} (NJOY2016 {}, {})", crate::VERSION, crate::NJOY_VERSION, crate::NJOY_COMMIT);
         return 0;
     }
-    join_free_pieces();
-    small_parts();
-    trim_loader();
+    // The settings of the allocator and the pages of the program are of the
+    // whole process, so only the program itself changes them.
+    if ends_process {
+        join_free_pieces();
+        small_parts();
+        trim_loader();
+    }
     // The deck is read one record at a time, when a card needs it, as
     // NJOY2016 reads it: a program that writes the deck to a pipe and keeps
     // the pipe open does not wait for ever.
@@ -53,7 +57,7 @@ fn run_deck(args: impl IntoIterator<Item = OsString>, ends_process: bool) -> i32
     let mut io = fio::Io::from_reader(input, tapes);
     io.list_to("output");
     io.ends_process = ends_process;
-    // The process ends after the run: do not free its data, piece by piece.
+    // If the process ends after the run: do not free its data, piece by piece.
     let mut deck = ManuallyDrop::new(DeckState::new(io, &Options { threads: util::threads_from_env() }));
 
     let date = util::dater();
@@ -86,14 +90,24 @@ fn run_deck(args: impl IntoIterator<Item = OsString>, ends_process: bool) -> i32
 
     // An error stops the deck with its exit status. A panic is a bug: the
     // files of the units that were closed are complete.
-    let r = match catch_unwind(AssertUnwindSafe(|| deck.run_deck_with(|_| between_modules()))) {
+    let r = match catch_unwind(AssertUnwindSafe(|| {
+        deck.run_deck_with(|_| {
+            if ends_process {
+                between_modules()
+            }
+        })
+    })) {
         Ok(r) => r.map_err(|(_, e)| e),
         Err(p) => {
             deck.ctx.io.tapes.write_changes_to(Path::new("."));
+            // (its message is on standard error already)
+            if ends_process {
+                std::process::exit(101);
+            }
             resume_unwind(p);
         }
     };
-    match r {
+    let status = match r {
         Ok(()) => {
             let secs = deck.ctx.timer();
             deck.ctx.io.se(&format!("{}{}s\n {}", " ".repeat(69), ffmt::f(secs, 8, 1), star77));
@@ -106,7 +120,11 @@ fn run_deck(args: impl IntoIterator<Item = OsString>, ends_process: bool) -> i32
             eprintln!("{}", e.message);
             e.code
         }
+    };
+    if !ends_process {
+        drop(ManuallyDrop::into_inner(deck));
     }
+    status
 }
 
 /// The end of the process after an error of the deck (see [`run_program`]).
