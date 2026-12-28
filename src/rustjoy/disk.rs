@@ -2,9 +2,8 @@
 //!
 //! NJOY2016 has only a small buffer of each tape in memory, and so has a
 //! [`FileTape`]: one part of the file (`WINDOW` bytes, or one record if that is
-//! larger) and the place of one line in 64 or
-//! one binary record in 4. So the memory that a unit uses does not grow with
-//! the size of its tape, but for that short list.
+//! larger), and where the records are: one place for all the lines of the same
+//! size, and one for each 32 kB of other records.
 //!
 //! The records are the ones that gfortran reads from such a file, and the
 //! bytes are the ones that it writes (see `tape.rs`). A scratch tape gets a
@@ -20,18 +19,25 @@ use crate::tape::Mode;
 
 /// The size of the buffer.
 const WINDOW: usize = 64 << 10;
-/// The place of each record whose number is a multiple of this is kept. (A
-/// step must be much less than the buffer: some modules go back one record at a
-/// time. Binary records have up to some kB, and lines 81 bytes.)
-const fn step(mode: Mode) -> usize {
-    match mode {
-        Mode::Text => 64,
-        Mode::Binary => 4,
-    }
-}
+/// The most bytes of a [`Run`] of records of different sizes, if it has more than
+/// one record. (Much less than the buffer: some modules go back one record at a
+/// time.)
+const SPAN: u64 = WINDOW as u64 / 2;
 
-/// Records that do not have the same size, or not the usual end.
+/// The size of records that do not have the same size, or not the usual end.
 const MIXED: u32 = u32::MAX;
+
+/// Records after each other in the file.
+#[derive(Clone, Copy)]
+struct Run {
+    /// the number of the first one
+    first: u32,
+    /// the size of each in the file, if it is the same (as for the lines of
+    /// ENDF tapes; there can be any number of them), or `MIXED`
+    size: u32,
+    /// the start of the first one
+    at: u64,
+}
 
 /// Where one record is in the file.
 #[derive(Clone, Copy)]
@@ -53,11 +59,10 @@ pub(crate) struct FileTape {
     file: Option<File>,
     /// a file that is open only to read
     read_only: bool,
-    /// the start of the records 0, step, 2*step, ... that are known
-    starts: Vec<u64>,
-    /// for the records from each of these to the next: their size in the
-    /// file, if it is the same for all (as the lines of ENDF tapes), or MIXED
-    sizes: Vec<u32>,
+    /// where the known records are
+    runs: Vec<Run>,
+    /// the run of the last look
+    run: usize,
     /// the number of records that are known, and where the last of them ends
     known: usize,
     known_end: u64,
@@ -85,8 +90,8 @@ impl FileTape {
             path,
             file,
             read_only: false,
-            starts: Vec::new(),
-            sizes: Vec::new(),
+            runs: Vec::new(),
+            run: 0,
             known: 0,
             known_end: 0,
             all: len == 0,
@@ -157,11 +162,11 @@ impl FileTape {
         }
         let p = match self.known_place(i) {
             Some(p) => {
+                let run = self.runs[self.run];
                 if p.start < self.at {
-                    self.fill_back(i / step(self.mode))?;
+                    self.fill_back(p.next, run)?;
                 }
-                let from = p.next - self.sizes[i / step(self.mode)] as u64;
-                self.fill(from, (p.next - from) as usize)?;
+                self.fill(p.next - run.size as u64, run.size as usize)?;
                 if p.next > self.at + self.buf.len() as u64 {
                     return Err(Error::new(ErrorKind::UnexpectedEof, "a tape became shorter"));
                 }
@@ -178,11 +183,29 @@ impl FileTape {
         Ok(p)
     }
 
+    /// The run of the known record `i`, which becomes `self.run`.
+    fn run_of(&mut self, i: usize) -> Run {
+        let has = |k: usize| {
+            self.runs.get(k).is_some_and(|r| r.first as usize <= i)
+                && self.runs.get(k + 1).is_none_or(|r| i < r.first as usize)
+        };
+        if !has(self.run) {
+            self.run = self.runs.partition_point(|r| r.first as usize <= i) - 1;
+        }
+        self.runs[self.run]
+    }
+
     /// The place of a known record that is among records of the same size.
-    fn known_place(&self, i: usize) -> Option<Place> {
-        let size = *self.sizes.get(i / step(self.mode)).filter(|&&n| n != MIXED && i < self.known)? as u64;
-        let at = self.starts[i / step(self.mode)] + (i % step(self.mode)) as u64 * size;
-        let next = at + size;
+    fn known_place(&mut self, i: usize) -> Option<Place> {
+        if i >= self.known {
+            return None;
+        }
+        let run = self.run_of(i);
+        if run.size == MIXED {
+            return None;
+        }
+        let at = run.at + (i - run.first as usize) as u64 * run.size as u64;
+        let next = at + run.size as u64;
         Some(match self.mode {
             Mode::Text => Place { i, start: at, end: next - 1, next },
             Mode::Binary => Place { i, start: at + 4, end: next - 4, next },
@@ -195,14 +218,16 @@ impl FileTape {
         if i == self.known {
             return Ok(self.known_end);
         }
-        if self.sizes[i / step(self.mode)] != MIXED {
-            return Ok(self.starts[i / step(self.mode)] + (i % step(self.mode)) as u64 * self.sizes[i / step(self.mode)] as u64);
+        let run = self.run_of(i);
+        let (mut k, mut at) = (run.first as usize, run.at);
+        if run.size != MIXED {
+            return Ok(at + (i - k) as u64 * run.size as u64);
         }
-        let (mut k, mut at) = (i / step(self.mode) * step(self.mode), self.starts[i / step(self.mode)]);
         if let Some(p) = self.last.filter(|p| (k..i).contains(&p.i)) {
             (k, at) = (p.i + 1, p.next);
         } else if at < self.at {
-            self.fill_back(i / step(self.mode))?;
+            let end = self.runs.get(self.run + 1).map_or(self.known_end, |r| r.at);
+            self.fill_back(end, run)?;
         }
         while k < i {
             at = self.parse(k, at)?.expect("a known record").next;
@@ -270,23 +295,40 @@ impl FileTape {
     /// text ends just before one newline, or its marker is there.
     fn add(&mut self, at: u64, next: u64, usual: bool) {
         let size = u32::try_from(next - at).ok().filter(|_| usual).unwrap_or(MIXED);
-        if self.known % step(self.mode) == 0 {
-            self.starts.push(at);
-            self.sizes.push(size);
-        } else if self.sizes[self.known / step(self.mode)] != size {
-            self.sizes[self.known / step(self.mode)] = MIXED;
+        let same = match self.runs.last_mut() {
+            Some(r) if r.size == size && size != MIXED => true,
+            // (a short run of the same size can get other records too)
+            Some(r) if next - r.at <= SPAN => {
+                r.size = MIXED;
+                true
+            }
+            _ => false,
+        };
+        if !same {
+            if self.runs.len() == self.runs.capacity() {
+                self.runs.reserve_exact(self.runs.len() / 4 + 4);
+            }
+            let first = u32::try_from(self.known).expect("less than 2**32 records");
+            self.runs.push(Run { first, size, at });
         }
         self.known += 1;
         self.known_end = next;
     }
 
-    /// Bring the known records from `starts[b]` to the next start in the buffer,
-    /// with as many before them as there is room for: some modules go back one
-    /// record at a time.
-    fn fill_back(&mut self, b: usize) -> Result<()> {
-        let end = self.starts.get(b + 1).copied().unwrap_or(self.known_end);
-        let first = self.starts[..b].partition_point(|&at| at + (WINDOW as u64) < end);
-        self.fill(self.starts[first], 1)
+    /// Bring the known records that end at `end` in the buffer, with as many
+    /// before them as there is room for: some modules go back one record at a
+    /// time. They are all of `self.run`, which is `run`, or the last of it.
+    fn fill_back(&mut self, end: u64, run: Run) -> Result<()> {
+        let from = end.saturating_sub(WINDOW as u64);
+        let at = if run.at >= from {
+            self.runs[self.runs[..self.run].partition_point(|r| r.at < from)].at
+        } else if run.size != MIXED {
+            // (the start of a record)
+            run.at + (from - run.at).next_multiple_of(run.size as u64).min(end - run.size as u64 - run.at)
+        } else {
+            run.at
+        };
+        self.fill(at, 1)
     }
 
     /// Bring the `n` bytes from `at` in the buffer, or those up to the end of
@@ -371,8 +413,7 @@ impl FileTape {
     /// place of the end.
     fn cut(&mut self, i: usize) -> Result<u64> {
         let mut at = self.start_of(i)?;
-        self.starts.truncate(i.div_ceil(step(self.mode)));
-        self.sizes.truncate(i.div_ceil(step(self.mode)));
+        self.runs.truncate(self.runs.partition_point(|r| (r.first as usize) < i));
         self.known = i;
         self.all = true;
         self.last = None;

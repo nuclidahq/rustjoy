@@ -534,6 +534,7 @@ impl Thermr {
         self.esi = None;
         self.xsi = None;
         self.fl = None;
+        COEFS.take();
         let time = c.timer();
         c.io.so(&format!("{}{}s\n {}*******", " ".repeat(69), ffmt::f(time, 8, 1), "**********".repeat(7)));
     }
@@ -1524,7 +1525,9 @@ struct Sab {
     alpha: RV,
     beta: RV,
     /// sab(nalpha,nbeta), column-major, plus slack
-    sab: Vec<f64>,
+    sab: std::sync::Arc<Vec<f64>>,
+    /// the number of this table, for `Coef`: each table has its own
+    id: u32,
     az: f64,
     az2: f64,
     tevz: f64,
@@ -1541,36 +1544,30 @@ struct Sab {
     /// `first_above` can use a binary search
     alpha_up: bool,
     beta_up: bool,
-    /// For each S(alpha,beta) cell (ia, ib), ia = 1..nalpha-2: the `terpq`
-    /// values in alpha that depend only on the table (the step test and the
-    /// quadratic coefficients b and c), computed once with the same
-    /// operations; index (ia-1) + (nalpha-2)*(ib-1). Empty if not used.
-    qa: std::sync::Arc<Vec<(f64, f64, bool)>>,
 }
 
-/// The `qa` table of `Sab` (see there): for each cell, the step test and
-/// the coefficients b and c of `terpq`, with the same operations in the
-/// same order. Empty when nalpha < 3.
-fn terpq_table(alpha: &RV, sab: &[f64], nalpha: i32, nbeta: i32) -> Vec<(f64, f64, bool)> {
-    const STEP: f64 = 2.0e0;
-    if nalpha < 3 || nbeta < 1 {
-        return Vec::new();
-    }
-    let s = |ia: i32, ib: i32| sab[((ia - 1) + nalpha * (ib - 1)) as usize];
-    let mut t = Vec::with_capacity(((nalpha - 2) * nbeta) as usize);
-    for ib in 1..=nbeta {
-        for ia in 1..=nalpha - 2 {
-            let (x1, x2, x3) = (alpha[ia], alpha[ia + 1], alpha[ia + 2]);
-            let (y1, y2, y3) = (s(ia, ib), s(ia + 1, ib), s(ia + 2, ib));
-            let step = (y1 - y2).abs() > STEP || (y2 - y3).abs() > STEP;
-            let mut b = (y2 - y1) * (x3 - x1) / ((x2 - x1) * (x3 - x2));
-            b -= (y3 - y1) * (x2 - x1) / ((x3 - x1) * (x3 - x2));
-            let mut c = (y3 - y1) / ((x3 - x1) * (x3 - x2));
-            c -= (y2 - y1) / ((x2 - x1) * (x3 - x2));
-            t.push((b, c, step));
-        }
-    }
-    t
+/// The values of `terpq` in alpha that depend only on the S(alpha,beta) table:
+/// the quadratic coefficients b and c of one cell.
+#[derive(Clone, Copy, Default)]
+struct Coef {
+    /// the table and the cell, or 0
+    key: u64,
+    b: f64,
+    c: f64,
+}
+
+/// The number of `Coef` that are kept: those of the last cells, each at its
+/// place. (All the cells of a table would need three times its memory.)
+const NCOEF: usize = 4096;
+
+thread_local! {
+    static COEFS: std::cell::Cell<Vec<Coef>> = const { std::cell::Cell::new(Vec::new()) };
+}
+
+/// The number of the next table.
+fn next_id() -> u32 {
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+    N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// The loop `do i=1,n1; k=i; if (x.lt.v(i+1)) exit; enddo` (k=0 if n1<1):
@@ -1604,18 +1601,27 @@ const SABFLG: f64 = -225.0e0;
 
 /// What `sig` keeps from one call to the next within one `sigl` or `sigu`:
 /// the beta index for the last beta (the same bits give the same index) and
-/// the last alpha index, which is tried first (see `first_above_from`).
-#[derive(Clone, Copy)]
+/// the last alpha index, which is tried first (see `first_above_from`). Also
+/// the `Coef` of this thread.
 struct SigCache {
     bkey: u64,
     ib: i32,
     ia: i32,
+    coefs: Vec<Coef>,
+}
+
+impl Drop for SigCache {
+    fn drop(&mut self) {
+        COEFS.set(std::mem::take(&mut self.coefs));
+    }
 }
 
 impl SigCache {
     fn new() -> Self {
         // bkey: a NaN pattern that a beta of sig cannot have
-        SigCache { bkey: 0x7ff8_dead_beef_0001, ib: 0, ia: 0 }
+        let mut coefs = COEFS.take();
+        coefs.resize(NCOEF, Coef::default());
+        SigCache { bkey: 0x7ff8_dead_beef_0001, ib: 0, ia: 0, coefs }
     }
 }
 
@@ -1740,9 +1746,9 @@ impl Sab {
             if ib + 1 == nbeta {
                 ib -= 1;
             }
-            let s1 = self.terpq_a(ia, ib, a);
-            let s2 = self.terpq_a(ia, ib + 1, a);
-            let s3 = self.terpq_a(ia, ib + 2, a);
+            let s1 = self.terpq_a(ia, ib, a, &mut sc.coefs);
+            let s2 = self.terpq_a(ia, ib + 1, a, &mut sc.coefs);
+            let s3 = self.terpq_a(ia, ib + 2, a, &mut sc.coefs);
             s = self.terpq(beta[ib], s1, beta[ib + 1], s2, beta[ib + 2], s3, bbb);
         }
         if !go170 {
@@ -1789,10 +1795,10 @@ impl Sab {
 
     /// `terpq`: quadratic interpolation with checks.
     /// `terpq` in alpha at column ib, over alpha(ia..ia+2), with the values
-    /// of `qa` (the same result as `terpq`, which it calls when the cell is
-    /// not in the table).
+    /// of `Coef` (the same operations in the same order as `terpq`, which it
+    /// calls when the cell is not in the table).
     #[inline]
-    fn terpq_a(&self, ia: i32, ib: i32, x: f64) -> f64 {
+    fn terpq_a(&self, ia: i32, ib: i32, x: f64, coefs: &mut [Coef]) -> f64 {
         const STEP: f64 = 2.0e0;
         let na2 = self.nalpha - 2;
         let alpha = &self.alpha;
@@ -1801,10 +1807,6 @@ impl Sab {
         if ia < 1 || ia > na2 || ib < 1 || ib > self.nbeta {
             return self.terpq(x1, y1, x2, y2, x3, y3, x);
         }
-        let Some(&(b, c, step)) = self.qa.get(((ia - 1) + na2 * (ib - 1)) as usize) else {
-            return self.terpq(x1, y1, x2, y2, x3, y3, x);
-        };
-        debug_assert_eq!(step, (y1 - y2).abs() > STEP || (y2 - y3).abs() > STEP);
         let mut y = 0.0f64;
         if x < x1 {
             if y1 > y2 {
@@ -1818,14 +1820,24 @@ impl Sab {
             } else {
                 crate::endf::terp1(x2, y2, x3, y3, x, &mut y, 2, self.thr6);
             }
-        } else if step {
+        } else if (y1 - y2).abs() > STEP || (y2 - y3).abs() > STEP {
             if x < x2 {
                 crate::endf::terp1(x1, y1, x2, y2, x, &mut y, 2, self.thr6);
             } else {
                 crate::endf::terp1(x2, y2, x3, y3, x, &mut y, 2, self.thr6);
             }
         } else {
-            y = y1 + b * (x - x1) + c * (x - x1) * (x - x1);
+            let cell = ((ia - 1) + na2 * (ib - 1)) as usize;
+            let key = (self.id as u64) << 32 | (cell as u64 + 1);
+            let k = &mut coefs[cell % NCOEF];
+            if k.key != key {
+                let mut b = (y2 - y1) * (x3 - x1) / ((x2 - x1) * (x3 - x2));
+                b -= (y3 - y1) * (x2 - x1) / ((x3 - x1) * (x3 - x2));
+                let mut c = (y3 - y1) / ((x3 - x1) * (x3 - x2));
+                c -= (y2 - y1) / ((x2 - x1) * (x3 - x2));
+                *k = Coef { key, b, c };
+            }
+            y = y1 + k.b * (x - x1) + k.c * (x - x1) * (x - x1);
         }
         if y < SABFLG {
             y = SABFLG;
@@ -3151,16 +3163,15 @@ impl Thermr {
         let tev = t * BK;
         let alpha_up = ascending(&alpha, nalpha);
         let beta_up = ascending(&beta, nbeta);
-        let qa = std::sync::Arc::new(if self.iinc == 2 { terpq_table(&alpha, &sab, nalpha, nbeta) } else { Vec::new() });
         let mut sp = Sab {
             alpha_up,
             beta_up,
-            qa,
             nalpha,
             nbeta,
             alpha,
             beta,
-            sab,
+            sab: std::sync::Arc::new(sab),
+            id: next_id(),
             az: self.az,
             az2: self.az2,
             tevz: self.tevz,

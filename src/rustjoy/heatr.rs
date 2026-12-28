@@ -1950,6 +1950,8 @@ impl Heatr {
                         let eb = e.to_bits();
                         match sf_e.get(k) {
                             Some(Some((b, v))) if *b == eb => e = *v,
+                            // (a large grid would need some MB)
+                            _ if k >= 8192 => e = sigfig(e, 9, 0),
                             _ => {
                                 e = sigfig(e, 9, 0);
                                 if sf_e.len() <= k {

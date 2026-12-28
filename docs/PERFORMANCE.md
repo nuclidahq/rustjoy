@@ -400,7 +400,7 @@ The tapes are byte for byte the same. The 87 test decks of NJOY2016 (one
 thread) also need less memory than NJOY2016, each by 0.2 MB or more.
 
 * The `rustjoy` command reads and writes a tape in its file, with a buffer of
-  64 kB for each unit and the place of each 64th line or 4th binary record. The
+  64 kB for each unit, and a short list of where the records are. The
   listing also goes to its file a part at a time.
 * An array with room that a run does not use takes no memory for that room.
 * Between two modules, the command gives back the memory that is free, and the
