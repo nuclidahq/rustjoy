@@ -1,8 +1,7 @@
 # Build the Python package (python/, PyO3 and maturin): wheels for Linux
 # (manylinux, x86-64 and arm64), macOS (arm64 and x86-64) and Windows
 # (x86-64), and a source distribution. Run the Python tests with each wheel.
-# The wheels are kept as workflow artifacts. The `rustjoy` command of a Linux
-# wheel is the static program, as in release.yml (tools/wheel_command.py).
+# The wheels are kept as workflow artifacts.
 #
 # When a version tag is pushed (the same tag as release.yml), the wheels
 # and the source distribution are uploaded to PyPI:
@@ -61,26 +60,10 @@ jobs:
           target: ${{ matrix.target }}
           manylinux: auto
           args: --release --locked --out dist
-      - name: Put the static program in the wheel, as its command
-        if: runner.os == 'Linux'
-        env:
-          TARGET: ${{ matrix.target }}-unknown-linux-gnu
-        run: |
-          rustup toolchain install stable --profile minimal --target "$TARGET"
-          cargo +stable build --release --locked --target "$TARGET" --bin rustjoy
-          strip -o rustjoy-static "target/$TARGET/release/rustjoy"
-          if readelf -d rustjoy-static | grep NEEDED; then exit 1; fi
-          # (the build in the container can make files of another user)
-          sudo chown -R "$(id -u)" python/dist
-          python tools/wheel_command.py python/dist/*.whl rustjoy-static
-          ls -l python/dist
       - name: Unit tests (no ENDF file, no NJOY module)
         run: |
           python -m pip install pytest mypy python/dist/*.whl
           python -m pytest -q python/tests/unit
-      - name: The command is the program
-        if: runner.os == 'Linux'
-        run: cmp rustjoy-static "$(command -v rustjoy)"
       - name: Integration and example tests
         run: python -m pytest -q python/tests/integration python/tests/examples
       - name: Check the types (the package and the typed tests)

@@ -9,9 +9,8 @@
 # A pull request that changes this file, or a run started by hand (Actions
 # tab, "Release", "Run workflow"), builds and tests the binaries and does a
 # dry run of the crate, but does not publish a release or the crate.
-# Linux builds have the glibc of the runner in the program (the port calls its
-# libm on purpose, as NJOY2016 does). So they run on each Linux, with the same
-# results, and start faster.
+# Linux builds link the system glibc (the port calls its libm on purpose,
+# as NJOY2016 does), so they need a glibc at least as new as the runner's.
 name: Release
 
 on:
@@ -101,14 +100,6 @@ jobs:
           "../$BIN/rustjoy$EXE" < input
           test -s output && test -s tape100
           tail -5 output
-      # (build.rs puts the C library in them, but not if a trial fails)
-      - name: The Linux programs need no library
-        if: contains(matrix.target, 'linux')
-        run: |
-          for p in rustjoy prustpro; do
-            file "$BIN/$p"
-            if readelf -d "$BIN/$p" | grep NEEDED; then exit 1; fi
-          done
       - name: Package
         run: |
           mkdir "$NAME"

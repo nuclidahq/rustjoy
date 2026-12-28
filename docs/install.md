@@ -26,7 +26,7 @@ on [docs.rs](https://docs.rs/rustjoy). It has no dependencies.
 ## The `rustjoy` command
 
 `pip install rustjoy` also installs the `rustjoy` command. `python -m rustjoy`
-is the same command, but it starts Python first.
+is the same command.
 
 Or download a binary for Linux, macOS or Windows from the
 [releases page](https://github.com/nuclidahq/rustjoy/releases), or install
@@ -43,11 +43,6 @@ installs the release binaries and does not compile:
 ```bash
 cargo binstall rustjoy
 ```
-
-On Linux, the program has the C library in it, which makes a short run faster
-and smaller. This needs the archive `libc.a` when Cargo compiles it: on Debian
-and Ubuntu it comes with the compiler, on Fedora and RHEL it is the package
-`glibc-static`. Without it, the program uses the shared C library.
 
 To build it from the source:
 
