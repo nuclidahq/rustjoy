@@ -2,7 +2,7 @@
 //! the `rustjoy` command of the Python package both call [`run`], so they do
 //! the same.
 
-use crate::trim::{small_parts, trim};
+use crate::trim::{join_free_pieces, small_parts, trim};
 use crate::deck::{DeckState, Options};
 use crate::{ffmt, fio, tape, util};
 
@@ -29,6 +29,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
         println!("rustjoy {} (NJOY2016 {}, {})", crate::VERSION, crate::NJOY_VERSION, crate::NJOY_COMMIT);
         return 0;
     }
+    join_free_pieces();
     small_parts();
     trim();
     // The deck is read one record at a time, when a card needs it, as

@@ -22,6 +22,9 @@ const WINDOW: usize = 64 << 10;
 /// The place of each record whose number is a multiple of this is kept.
 const STEP: usize = 64;
 
+/// Records that do not have the same size, or not the usual end.
+const MIXED: u32 = u32::MAX;
+
 /// Where one record is in the file.
 #[derive(Clone, Copy)]
 struct Place {
@@ -44,6 +47,9 @@ pub(crate) struct FileTape {
     read_only: bool,
     /// the start of the records 0, STEP, 2*STEP, ... that are known
     starts: Vec<u64>,
+    /// for the records from each of these to the next: their size in the
+    /// file, if it is the same for all (as the lines of ENDF tapes), or MIXED
+    sizes: Vec<u32>,
     /// the number of records that are known, and where the last of them ends
     known: usize,
     known_end: u64,
@@ -72,6 +78,7 @@ impl FileTape {
             file,
             read_only: false,
             starts: Vec::new(),
+            sizes: Vec::new(),
             known: 0,
             known_end: 0,
             all: len == 0,
@@ -140,12 +147,39 @@ impl FileTape {
                 return Ok(Some(p));
             }
         }
-        let at = self.start_of(i)?;
-        let p = self.parse(i, at)?;
+        let p = match self.known_place(i) {
+            Some(p) => {
+                // (some modules go back one record at a time: then the buffer
+                // gets the ones before it too)
+                let block = self.starts[i / STEP];
+                let back = p.start < self.at && p.next - block <= WINDOW as u64;
+                let from = if back { block } else { p.next - self.sizes[i / STEP] as u64 };
+                self.fill(from, (p.next - from) as usize)?;
+                if p.next > self.at + self.buf.len() as u64 {
+                    return Err(Error::new(ErrorKind::UnexpectedEof, "a tape became shorter"));
+                }
+                Some(p)
+            }
+            None => {
+                let at = self.start_of(i)?;
+                self.parse(i, at)?
+            }
+        };
         if p.is_some() {
             self.last = p;
         }
         Ok(p)
+    }
+
+    /// The place of a known record that is among records of the same size.
+    fn known_place(&self, i: usize) -> Option<Place> {
+        let size = *self.sizes.get(i / STEP).filter(|&&n| n != MIXED && i < self.known)? as u64;
+        let at = self.starts[i / STEP] + (i % STEP) as u64 * size;
+        let next = at + size;
+        Some(match self.mode {
+            Mode::Text => Place { i, start: at, end: next - 1, next },
+            Mode::Binary => Place { i, start: at + 4, end: next - 4, next },
+        })
     }
 
     /// Where record `i` starts, or would start: `i` is at most `known`.
@@ -153,6 +187,9 @@ impl FileTape {
         debug_assert!(i <= self.known);
         if i == self.known {
             return Ok(self.known_end);
+        }
+        if self.sizes[i / STEP] != MIXED {
+            return Ok(self.starts[i / STEP] + (i % STEP) as u64 * self.sizes[i / STEP] as u64);
         }
         let (mut k, mut at) = (i / STEP * STEP, self.starts[i / STEP]);
         if let Some(p) = self.last.filter(|p| (k..i).contains(&p.i)) {
@@ -211,18 +248,24 @@ impl FileTape {
             return Err(Error::new(ErrorKind::UnexpectedEof, "a tape became shorter"));
         }
         if i == self.known {
-            self.add(at, p.next);
-            if p.next < p.end + if self.mode == Mode::Text { 1 } else { 4 } {
+            let tail = if self.mode == Mode::Text { 1 } else { 4 };
+            self.add(at, p.next, p.next == p.end + tail);
+            if p.next < p.end + tail {
                 self.short = Some(p);
             }
         }
         Ok(Some(p))
     }
 
-    /// The record after the known ones is from `at` to `next`.
-    fn add(&mut self, at: u64, next: u64) {
+    /// The record after the known ones is from `at` to `next`. `usual`: its
+    /// text ends just before one newline, or its marker is there.
+    fn add(&mut self, at: u64, next: u64, usual: bool) {
+        let size = u32::try_from(next - at).ok().filter(|_| usual).unwrap_or(MIXED);
         if self.known % STEP == 0 {
             self.starts.push(at);
+            self.sizes.push(size);
+        } else if self.sizes[self.known / STEP] != size {
+            self.sizes[self.known / STEP] = MIXED;
         }
         self.known += 1;
         self.known_end = next;
@@ -292,7 +335,8 @@ impl FileTape {
             }
         }
         self.len = self.at + self.buf.len() as u64;
-        self.add(at, self.len);
+        let usual = self.mode == Mode::Binary || !self.buf[from..].ends_with(b"\r\n");
+        self.add(at, self.len, usual);
         if self.buf.len() >= WINDOW {
             self.write_out()?;
             if self.file.is_some() {
@@ -310,6 +354,7 @@ impl FileTape {
     fn cut(&mut self, i: usize) -> Result<u64> {
         let mut at = self.start_of(i)?;
         self.starts.truncate(i.div_ceil(STEP));
+        self.sizes.truncate(i.div_ceil(STEP));
         self.known = i;
         self.all = true;
         self.last = None;
@@ -438,10 +483,17 @@ mod tests {
             seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
             (seed >> 33) as usize % n
         };
-        for round in 0..300 {
+        for round in 0..600 {
             let mode = if round % 2 == 0 { Mode::Text } else { Mode::Binary };
             let small = round % 3 == 0;
-            let size = |r: usize| if small { r % 90 } else if r % 50 == 0 { r % 100_000 } else { r % 3000 };
+            // (most ENDF lines have the same size)
+            let same = round % 4 > 1;
+            let size = |r: usize| match r % 100 {
+                1.. if same => 80,
+                _ if small => r % 90,
+                k if k % 50 == 0 => r % 100_000,
+                _ => r % 3000,
+            };
             // a new tape, a scratch tape or a file (which can end too early)
             let mut m = RecordBuf::for_mode(mode);
             let mut t = match round % 5 {

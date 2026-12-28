@@ -397,7 +397,7 @@ run each; the peak RSS is from `/usr/bin/time`.
 | U-235 | 392 MB | 3785 MB | 1736 MB | 91 MB |
 
 The tapes are byte for byte the same. The 87 test decks of NJOY2016 (one
-thread) also need less memory than NJOY2016, each by 0.3 MB or more.
+thread) also need less memory than NJOY2016, each by 0.2 MB or more.
 
 * The `rustjoy` command reads and writes a tape in its file, with a buffer of
   64 kB for each unit and the place of each 64th record. The listing also goes to

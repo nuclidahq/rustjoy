@@ -12,6 +12,16 @@ pub(crate) fn trim() {
     linux::trim();
 }
 
+/// Join small free pieces of the heap at once. For the start.
+///
+/// glibc keeps small pieces apart after a `free`. Then a long loop with many
+/// short texts goes through a large free area, where an array was, and uses all
+/// of its pages.
+pub(crate) fn join_free_pieces() {
+    #[cfg(all(target_os = "linux", target_env = "gnu", target_pointer_width = "64"))]
+    linux::join_free_pieces();
+}
+
 /// Let the system load less of the program at a time. For the start.
 ///
 /// Linux gives a process the 64 kB around each address of a file that it
@@ -51,6 +61,7 @@ mod linux {
     extern "C" {
         fn dl_iterate_phdr(f: extern "C" fn(*const Object, usize, *mut c_void) -> c_int, data: *mut c_void) -> c_int;
         fn madvise(addr: *mut c_void, length: usize, advice: c_int) -> c_int;
+        fn mallopt(param: c_int, value: c_int) -> c_int;
         fn malloc_trim(pad: usize) -> c_int;
         fn sysconf(name: c_int) -> i64;
     }
@@ -103,6 +114,12 @@ mod linux {
         });
         // (only the first object, which is the program)
         1
+    }
+
+    pub(super) fn join_free_pieces() {
+        const M_MXFAST: c_int = 1;
+        // SAFETY: a setting of the allocator, which can change at any time.
+        unsafe { mallopt(M_MXFAST, 0) };
     }
 
     pub(super) fn small_parts() {
