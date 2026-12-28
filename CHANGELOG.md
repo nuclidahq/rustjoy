@@ -44,6 +44,8 @@ The output of all the modules is the same as before, but for the two cases under
   their files with a small buffer, as NJOY2016 does, and does not hold them in
   memory. Its peak memory is lower than that of NJOY2016 in all
   its 87 test decks. See `docs/PERFORMANCE.md`.
+* The Linux programs of the release (also for `cargo binstall`) contain the C
+  library. They run on each Linux distribution, use less memory and start faster.
 * The `rustjoy` command uses one thread if `NJOY_THREADS` is not set. Before, it
   used all the CPUs. Each thread needs memory: with `NJOY_THREADS=4`, some small
   decks need more than NJOY2016.

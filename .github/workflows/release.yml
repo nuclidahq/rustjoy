@@ -9,8 +9,9 @@
 # A pull request that changes this file, or a run started by hand (Actions
 # tab, "Release", "Run workflow"), builds and tests the binaries and does a
 # dry run of the crate, but does not publish a release or the crate.
-# Linux builds link the system glibc (the port calls its libm on purpose,
-# as NJOY2016 does), so they need a glibc at least as new as the runner's.
+# Linux builds have the glibc of the runner in the program (the port calls its
+# libm on purpose, as NJOY2016 does). So they run on each Linux, with the same
+# results, and start faster.
 name: Release
 
 on:
@@ -65,8 +66,10 @@ jobs:
         include:
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-24.04
+            rustflags: -C target-feature=+crt-static -C relocation-model=static
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-24.04-arm
+            rustflags: -C target-feature=+crt-static -C relocation-model=static
           - target: aarch64-apple-darwin
             os: macos-15
           - target: x86_64-apple-darwin
@@ -90,6 +93,8 @@ jobs:
           rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
           rustup default stable
       - name: Build
+        env:
+          RUSTFLAGS: ${{ matrix.rustflags }}
         run: cargo build --release --locked --target ${{ matrix.target }} --bin rustjoy --bin prustpro
       - name: Smoke test (example h2-reconr)
         run: |
@@ -100,6 +105,13 @@ jobs:
           "../$BIN/rustjoy$EXE" < input
           test -s output && test -s tape100
           tail -5 output
+      - name: The Linux programs need no library
+        if: contains(matrix.target, 'linux')
+        run: |
+          for p in rustjoy prustpro; do
+            file "$BIN/$p"
+            if readelf -d "$BIN/$p" | grep NEEDED; then exit 1; fi
+          done
       - name: Package
         run: |
           mkdir "$NAME"
