@@ -14,9 +14,35 @@ use std::io::Write;
 use std::ops::{Deref, DerefMut};
 use std::path::Path;
 use std::ptr::NonNull;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::{Arc, OnceLock};
 
+use crate::disk::FileTape;
 use crate::tape::Mode;
+
+/// The memory of all the blocks of the process, and the limit for it (see
+/// [`crate::tape::set_max_memory`]).
+static USED: AtomicUsize = AtomicUsize::new(0);
+static LIMIT: AtomicUsize = AtomicUsize::new(crate::tape::DEFAULT_MAX_MEMORY);
+const NO_LIMIT: usize = usize::MAX;
+
+pub(crate) fn set_limit(bytes: Option<usize>) {
+    LIMIT.store(bytes.unwrap_or(NO_LIMIT), Relaxed);
+}
+
+pub(crate) fn limit() -> Option<usize> {
+    Some(LIMIT.load(Relaxed)).filter(|&n| n != NO_LIMIT)
+}
+
+/// True if the tapes in memory, with `more` bytes, are over the limit.
+#[inline]
+pub(crate) fn over_limit(more: usize) -> bool {
+    let limit = LIMIT.load(Relaxed);
+    limit != NO_LIMIT && USED.load(Relaxed).saturating_add(more) > limit
+}
+
+/// The least size of a tape that goes to a hidden file.
+const LEAST_IN_FILE: usize = 128 << 10;
 
 /// Records one after another in blocks of memory, with where each ends.
 ///
@@ -42,6 +68,40 @@ pub struct RecordBuf {
     ends: Vec<End>,
     /// the number of the block that takes new records
     own: Option<usize>,
+    /// the records are in a hidden file, and the fields before this one (but
+    /// for the mode) are not used
+    file: Option<Arc<InFile>>,
+}
+
+/// Records in a hidden file.
+struct InFile {
+    file: Arc<File>,
+    size: u64,
+    records: usize,
+    /// the same records in memory, for a caller that needs them there
+    memory: OnceLock<RecordBuf>,
+}
+
+/// The records of a tape one at a time, also when they are in a hidden file:
+/// then only a small part of them is in memory.
+pub(crate) enum Cursor<'a> {
+    Memory(&'a RecordBuf, usize),
+    File(Box<FileTape>, usize),
+}
+
+impl Cursor<'_> {
+    pub(crate) fn next(&mut self) -> Option<&[u8]> {
+        let (r, i) = match self {
+            Cursor::Memory(r, i) => (r.get(*i), i),
+            Cursor::File(f, i) => (f.get(*i).unwrap_or_else(|e| hidden_file_error(e)), i),
+        };
+        *i += r.is_some() as usize;
+        r
+    }
+}
+
+fn hidden_file_error(e: std::io::Error) -> ! {
+    panic!("cannot read a tape in a temporary file: {e}")
 }
 
 /// Records of the tape that are one after another in one block.
@@ -102,7 +162,69 @@ impl RecordBuf {
     /// No records, to be kept in the layout of a file of this mode. Any tape
     /// can hold them; a tape of this mode is written faster.
     pub fn for_mode(mode: Mode) -> RecordBuf {
-        RecordBuf { mode, blocks: Vec::new(), runs: Vec::new(), ends: Vec::new(), own: None }
+        RecordBuf { mode, blocks: Vec::new(), runs: Vec::new(), ends: Vec::new(), own: None, file: None }
+    }
+
+    /// Records in a hidden file of `size` bytes, which does not change.
+    pub(crate) fn in_file(mode: Mode, file: Arc<File>, size: u64, records: usize) -> RecordBuf {
+        let mut r = RecordBuf::for_mode(mode);
+        r.file = Some(Arc::new(InFile { file, size, records, memory: OnceLock::new() }));
+        r
+    }
+
+    /// The tape in the hidden file, read in the given mode, if there is one.
+    pub(crate) fn file_tape(&self, mode: Mode) -> Option<FileTape> {
+        self.file.as_ref().map(|f| FileTape::shared(mode, &f.file, f.size))
+    }
+
+    pub(crate) fn is_in_file(&self) -> bool {
+        self.file.is_some()
+    }
+
+    /// The records one at a time.
+    pub(crate) fn cursor(&self) -> Cursor<'_> {
+        match self.file_tape(self.mode) {
+            Some(f) => Cursor::File(Box::new(f), 0),
+            None => Cursor::Memory(self, 0),
+        }
+    }
+
+    /// These records in memory: a caller has the bytes of a record for as
+    /// long as it has the tape, so those of a hidden file are all read.
+    #[inline]
+    fn memory(&self) -> &RecordBuf {
+        match &self.file {
+            None => self,
+            Some(f) => f.memory.get_or_init(|| {
+                let mut r = RecordBuf::for_mode(self.mode);
+                let mut from = self.cursor();
+                while let Some(b) = from.next() {
+                    r.push(b);
+                }
+                r
+            }),
+        }
+    }
+
+    /// Before a change: the records are in memory, and are these only.
+    #[inline]
+    fn to_memory(&mut self) {
+        if self.file.is_some() {
+            *self = self.memory().clone();
+        }
+    }
+
+    /// The same records in a hidden file, if they are many and there can be
+    /// a file.
+    pub(crate) fn moved_to_file(&self, mode: Mode) -> std::io::Result<Option<FileTape>> {
+        if self.file.is_some() || self.bytes() < LEAST_IN_FILE {
+            return Ok(None);
+        }
+        let mut f = FileTape::scratch(mode);
+        for (i, r) in self.iter().enumerate() {
+            f.write(i, |b| b.extend_from_slice(r))?;
+        }
+        Ok(Some(f))
     }
 
     /// The records of a file's bytes, read in the given mode, as gfortran
@@ -186,11 +308,11 @@ impl RecordBuf {
 
     /// The number of records.
     pub fn len(&self) -> usize {
-        self.ends.len()
+        self.file.as_ref().map_or(self.ends.len(), |f| f.records)
     }
 
     pub fn is_empty(&self) -> bool {
-        self.ends.is_empty()
+        self.len() == 0
     }
 
     /// The run of record `i`, which exists, and where the bytes of the
@@ -213,7 +335,8 @@ impl RecordBuf {
 
     /// Record `i` (from 0).
     pub fn get(&self, i: usize) -> Option<&[u8]> {
-        (i < self.len()).then(|| self.record(i))
+        let r = self.memory();
+        (i < r.ends.len()).then(|| r.record(i))
     }
 
     pub fn first(&self) -> Option<&[u8]> {
@@ -222,7 +345,8 @@ impl RecordBuf {
 
     /// The records in order.
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &[u8]> + ExactSizeIterator + Clone + '_ {
-        (0..self.len()).map(move |i| self.record(i))
+        let r = self.memory();
+        (0..r.ends.len()).map(move |i| r.record(i))
     }
 
     /// Add a record at the end.
@@ -240,6 +364,8 @@ impl RecordBuf {
 
     /// Add record `i` of another tape at the end.
     pub(crate) fn push_from(&mut self, from: &RecordBuf, i: usize) {
+        self.to_memory();
+        let from = from.memory();
         let (before, after) = around(self.mode);
         let (run, bytes) = from.place(i);
         let block = &from.blocks[run.block];
@@ -267,6 +393,7 @@ impl RecordBuf {
 
     /// Add a record of `len` bytes, which `put` adds to the block.
     fn push_with(&mut self, len: usize, put: impl FnOnce(&mut Block)) {
+        self.to_memory();
         let (before, after) = around(self.mode);
         let marker = (len as i32).to_le_bytes();
         let text = self.mode == Mode::Text;
@@ -308,6 +435,10 @@ impl RecordBuf {
             }
             if self.blocks[k].len() + len > FIRST_BLOCK {
                 size = (self.bytes() / 4).max(NEXT_BLOCK);
+                // (the room in a block counts for the limit)
+                if over_limit(size) {
+                    size = FIRST_BLOCK;
+                }
             }
         }
         self.blocks.push(Arc::new(Block::with_capacity(size.max(len))));
@@ -321,6 +452,7 @@ impl RecordBuf {
         if n >= self.len() {
             return;
         }
+        self.to_memory();
         self.ends.truncate(n);
         let after = around(self.mode).1;
         self.runs.truncate(self.ends.last().map_or(0, |e| e.run() + 1));
@@ -353,11 +485,17 @@ impl RecordBuf {
 
     /// The bytes of the tape's file, if it has the mode of these records.
     fn bytes(&self) -> usize {
+        if let Some(f) = &self.file {
+            return f.size as usize;
+        }
         self.runs.iter().map(|r| r.end - r.start).sum()
     }
 
     /// Give back the memory that the records do not use, if it is much.
     pub fn shrink_to_fit(&mut self) {
+        if self.file.is_some() {
+            return;
+        }
         self.truncate_blocks();
         let kept: usize = self.blocks.iter().map(|b| b.len()).sum();
         if kept > 2 * self.bytes() + (LARGE >> 1) {
@@ -401,13 +539,18 @@ impl RecordBuf {
     pub(crate) fn write_to(&self, mode: Mode, w: &mut impl Write) -> std::io::Result<()> {
         // (a long run is written from its block)
         let mut w = std::io::BufWriter::with_capacity(1 << 16, w);
+        if let Some(mut f) = self.file_tape(self.mode).filter(|_| mode == self.mode) {
+            f.copy_to(&mut w)?;
+            return w.flush();
+        }
         if mode == self.mode {
             for r in &self.runs {
                 w.write_all(&self.blocks[r.block][r.start..r.end])?;
             }
             return w.flush();
         }
-        for r in self.iter() {
+        let mut from = self.cursor();
+        while let Some(r) = from.next() {
             let n = (r.len() as i32).to_le_bytes();
             let (before, after): (&[u8], &[u8]) = match mode {
                 Mode::Text => (b"", b"\n"),
@@ -491,7 +634,14 @@ impl Default for RecordBuf {
 
 impl PartialEq for RecordBuf {
     fn eq(&self, o: &RecordBuf) -> bool {
-        self.len() == o.len() && self.iter().eq(o.iter())
+        if self.file.is_none() && o.file.is_none() {
+            return self.len() == o.len() && self.iter().eq(o.iter());
+        }
+        if self.len() != o.len() {
+            return false;
+        }
+        let (mut a, mut b) = (self.cursor(), o.cursor());
+        (0..self.len()).all(|_| a.next() == b.next())
     }
 }
 
@@ -639,6 +789,7 @@ impl Block {
         if capacity == 0 {
             return Block { at: NonNull::dangling(), len: 0, capacity };
         }
+        USED.fetch_add(capacity, Relaxed);
         let layout = Block::layout(capacity);
         // SAFETY: the size is not 0.
         let at = NonNull::new(unsafe { alloc(layout) }).unwrap_or_else(|| handle_alloc_error(layout));
@@ -673,6 +824,8 @@ impl Block {
             // the new size is not 0.
             let at = unsafe { realloc(self.at.as_ptr(), old, capacity) };
             self.at = NonNull::new(at).unwrap_or_else(|| handle_alloc_error(Block::layout(capacity)));
+            USED.fetch_add(capacity, Relaxed);
+            USED.fetch_sub(self.capacity, Relaxed);
             self.capacity = capacity;
         } else {
             let mut b = Block::with_capacity(capacity);
@@ -735,6 +888,7 @@ impl Drop for Block {
         if self.capacity > 0 {
             // SAFETY: the memory is from this allocator with this layout.
             unsafe { dealloc(self.at.as_ptr(), Block::layout(self.capacity)) };
+            USED.fetch_sub(self.capacity, Relaxed);
         }
     }
 }
@@ -747,6 +901,7 @@ impl From<Vec<u8>> for Block {
             b.extend(&v);
             return b;
         }
+        USED.fetch_add(v.capacity(), Relaxed);
         let mut v = std::mem::ManuallyDrop::new(v);
         Block { at: NonNull::new(v.as_mut_ptr()).unwrap(), len: v.len(), capacity: v.capacity() }
     }

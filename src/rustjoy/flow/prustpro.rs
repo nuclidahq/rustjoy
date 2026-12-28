@@ -145,10 +145,15 @@ fn ensure_mf2_for_sigma1(pointwise: &Pointwise) -> Applied<Tape> {
     } else {
         format::in_mode(pointwise.tape(), Mode::Text)?
     };
-    let has_mf2 = text_tape.records.iter().skip(1).any(|r| record_mf(r) == Some(2));
-    if has_mf2 {
-        return Ok(text_tape);
+    let mut records = text_tape.cursor();
+    records.next();
+    while let Some(r) = records.next() {
+        if record_mf(r) == Some(2) {
+            drop(records);
+            return Ok(text_tape);
+        }
     }
+    drop(records);
     let Some(eval) = pointwise.evaluation() else {
         return Ok(text_tape);
     };

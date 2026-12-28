@@ -8,13 +8,19 @@
 //! The records are the ones that gfortran reads from such a file, and the
 //! bytes are the ones that it writes (see `tape.rs`). A scratch tape gets a
 //! file only when it is larger than the buffer.
+//!
+//! A run in a program has its tapes in memory, up to a limit
+//! ([`crate::tape::set_max_memory`]). A tape that goes over it moves to a
+//! hidden file: a [`FileTape`] with no path, whose file other tapes can read
+//! ([`FileTape::share`]).
 
 use std::fs::{File, OpenOptions};
 use std::io::{Error, ErrorKind, Result};
 use std::ops::Range;
 use std::path::PathBuf;
+use std::sync::Arc;
 
-use crate::records::newline_at;
+use crate::records::{newline_at, RecordBuf};
 use crate::tape::Mode;
 
 /// The size of the buffer.
@@ -56,8 +62,8 @@ pub(crate) struct FileTape {
     /// where the file is; None: a scratch tape
     path: Option<PathBuf>,
     /// None: a scratch tape that is all in the buffer
-    file: Option<File>,
-    /// a file that is open only to read
+    file: Option<Arc<File>>,
+    /// a file that is open only to read, or a hidden one that others read
     read_only: bool,
     /// where the known records are
     runs: Vec<Run>,
@@ -88,7 +94,7 @@ impl FileTape {
         FileTape {
             mode,
             path,
-            file,
+            file: file.map(Arc::new),
             read_only: false,
             runs: Vec::new(),
             run: 0,
@@ -108,6 +114,51 @@ impl FileTape {
     /// A tape that has no records and no name.
     pub(crate) fn scratch(mode: Mode) -> FileTape {
         FileTape::new(mode, None, None, 0)
+    }
+
+    /// The tape in a hidden file of `len` bytes, which others can read too.
+    pub(crate) fn shared(mode: Mode, file: &Arc<File>, len: u64) -> FileTape {
+        let mut t = FileTape::new(mode, None, None, len);
+        t.file = Some(Arc::clone(file));
+        t.read_only = true;
+        t
+    }
+
+    /// The records of this tape, which has no path. They stay in its file, or
+    /// in memory if it has none. A later write goes to a new file.
+    pub(crate) fn share(&mut self) -> Result<RecordBuf> {
+        debug_assert!(self.path.is_none());
+        // (the number of records must be known)
+        while !self.all && self.find(self.known)?.is_some() {}
+        // (a tape that is all in the buffer needs no file)
+        if !self.read_only && self.file.is_some() {
+            self.write_out()?;
+        }
+        let Some(f) = &self.file else {
+            return Ok(RecordBuf::from_file_bytes(self.mode, self.buf.clone().into()));
+        };
+        if !self.read_only && self.file_len > self.len {
+            f.set_len(self.len)?;
+            self.file_len = self.len;
+        }
+        self.read_only = true;
+        Ok(RecordBuf::in_file(self.mode, Arc::clone(f), self.len, self.known))
+    }
+
+    /// All the records, in a new tape that has no path.
+    pub(crate) fn copied(&mut self) -> Result<FileTape> {
+        while !self.all && self.find(self.known)?.is_some() {}
+        self.copy_of_first(self.known)
+    }
+
+    /// The first `n` records, in a new tape that has no path.
+    fn copy_of_first(&mut self, n: usize) -> Result<FileTape> {
+        let mut t = FileTape::scratch(self.mode);
+        for i in 0..n {
+            let r = self.get(i)?.ok_or(ErrorKind::UnexpectedEof)?;
+            t.write(i, |b| b.extend_from_slice(r))?;
+        }
+        Ok(t)
     }
 
     /// A new file for a tape. A file of this name is deleted first, and not
@@ -147,6 +198,21 @@ impl FileTape {
     /// True if there is a record `i`; as for [`FileTape::get`].
     pub(crate) fn has(&mut self, i: usize) -> Result<bool> {
         Ok(i < self.known || self.find(i)?.is_some())
+    }
+
+    /// Write all the bytes of a tape that nothing changes.
+    pub(crate) fn copy_to(&mut self, w: &mut impl std::io::Write) -> Result<()> {
+        let mut at = 0;
+        while at < self.len {
+            self.fill(at, 1)?;
+            let b = &self.buf[(at - self.at) as usize..];
+            if b.is_empty() {
+                return Err(ErrorKind::UnexpectedEof.into());
+            }
+            w.write_all(b)?;
+            at += b.len() as u64;
+        }
+        Ok(())
     }
 
     fn range(&self, p: Place) -> Range<usize> {
@@ -354,7 +420,7 @@ impl FileTape {
         }
         self.buf.reserve_exact(size - from);
         while from < size {
-            match add_from(self.file.as_mut().unwrap(), &mut self.buf, size - from, at + from as u64) {
+            match add_from(self.file.as_ref().unwrap(), &mut self.buf, size - from, at + from as u64) {
                 Ok(0) => {
                     // the file is shorter now
                     self.len = at + from as u64;
@@ -373,9 +439,13 @@ impl FileTape {
     /// the last record of the tape then.
     pub(crate) fn write(&mut self, i: usize, put: impl FnOnce(&mut Vec<u8>)) -> Result<()> {
         if self.read_only {
-            let path = self.path.as_ref().unwrap();
-            self.file = Some(OpenOptions::new().read(true).write(true).open(path)?);
-            self.read_only = false;
+            match &self.path {
+                Some(path) => {
+                    self.file = Some(Arc::new(OpenOptions::new().read(true).write(true).open(path)?));
+                    self.read_only = false;
+                }
+                None => *self = self.copy_of_first(i)?,
+            }
         }
         let at = self.cut(i)?;
         let from = self.buf.len();
@@ -445,13 +515,13 @@ impl FileTape {
         }
         if self.file.is_none() {
             match scratch_file() {
-                Some(f) => self.file = Some(f),
+                Some(f) => self.file = Some(Arc::new(f)),
                 // no place for a file: the tape stays in memory
                 None => return Ok(()),
             }
         }
         let at = self.at + self.clean as u64;
-        write_at(self.file.as_mut().unwrap(), &self.buf[self.clean..], at)?;
+        write_at(self.file.as_ref().unwrap(), &self.buf[self.clean..], at)?;
         self.clean = self.buf.len();
         self.file_len = self.file_len.max(self.at + self.clean as u64);
         Ok(())
@@ -473,7 +543,7 @@ impl FileTape {
 
 /// Read up to `n` bytes of a file from the place `at`, and add them to `b`.
 #[cfg(all(unix, target_pointer_width = "64"))]
-fn add_from(f: &mut File, b: &mut Vec<u8>, n: usize, at: u64) -> Result<usize> {
+fn add_from(f: &File, b: &mut Vec<u8>, n: usize, at: u64) -> Result<usize> {
     use std::ffi::{c_int, c_void};
     extern "C" {
         fn pread(file: c_int, to: *mut c_void, n: usize, at: i64) -> isize;
@@ -490,7 +560,7 @@ fn add_from(f: &mut File, b: &mut Vec<u8>, n: usize, at: u64) -> Result<usize> {
 }
 
 #[cfg(not(all(unix, target_pointer_width = "64")))]
-fn add_from(f: &mut File, b: &mut Vec<u8>, n: usize, at: u64) -> Result<usize> {
+fn add_from(f: &File, b: &mut Vec<u8>, n: usize, at: u64) -> Result<usize> {
     let from = b.len();
     b.resize(from + n, 0);
     let k = read_at(f, &mut b[from..], at);
@@ -500,10 +570,13 @@ fn add_from(f: &mut File, b: &mut Vec<u8>, n: usize, at: u64) -> Result<usize> {
 
 /// Read bytes of a file from the place `at`.
 #[cfg(not(all(unix, target_pointer_width = "64")))]
-fn read_at(f: &mut File, b: &mut [u8], at: u64) -> Result<usize> {
+fn read_at(#[allow(unused_mut)] mut f: &File, b: &mut [u8], at: u64) -> Result<usize> {
     #[cfg(unix)]
     return std::os::unix::fs::FileExt::read_at(f, b, at);
-    #[cfg(not(unix))]
+    // (more than one thread can read a hidden file)
+    #[cfg(windows)]
+    return std::os::windows::fs::FileExt::seek_read(f, b, at);
+    #[cfg(not(any(unix, windows)))]
     {
         use std::io::{Read, Seek, SeekFrom};
         f.seek(SeekFrom::Start(at))?;
@@ -512,7 +585,7 @@ fn read_at(f: &mut File, b: &mut [u8], at: u64) -> Result<usize> {
 }
 
 /// Write bytes to a file from the place `at`.
-fn write_at(f: &mut File, b: &[u8], at: u64) -> Result<()> {
+fn write_at(#[allow(unused_mut)] mut f: &File, b: &[u8], at: u64) -> Result<()> {
     #[cfg(unix)]
     return std::os::unix::fs::FileExt::write_all_at(f, b, at);
     #[cfg(not(unix))]
@@ -555,6 +628,36 @@ fn scratch_file() -> Option<File> {
 mod tests {
     use super::*;
     use crate::tape::{RecordBuf, Tape};
+
+    /// A tape without a path, which is shared, read, and written again.
+    #[test]
+    fn shared_tapes_do_not_change() {
+        for mode in [Mode::Text, Mode::Binary] {
+            for n in [0, 1, 50, 5000] {
+                let record = |k: usize| vec![b'a' + (k % 26) as u8; 1 + k % 97];
+                let mut t = FileTape::scratch(mode);
+                (0..n).for_each(|k| t.write(k, |b| b.extend(record(k))).unwrap());
+                let first = t.share().unwrap();
+                assert_eq!(first.is_in_file(), n == 5000);
+                // a write in the middle ends the tape there
+                let at = n / 2;
+                t.write(at, |b| b.extend(b"new")).unwrap();
+                let second = t.share().unwrap();
+                assert!(second.iter().eq((0..at).map(record).chain([b"new".to_vec()])));
+                assert_eq!(second.len(), at + 1);
+                assert!(first.iter().eq((0..n).map(record)));
+                // the bytes, by both ways, and read in the other mode
+                let (mut a, mut b) = (Vec::new(), Vec::new());
+                first.write_to(mode, &mut a).unwrap();
+                first.iter().collect::<RecordBuf>().write_to(mode, &mut b).unwrap();
+                assert!(a == b);
+                let other = if mode == Mode::Text { Mode::Binary } else { Mode::Text };
+                if let Some(mut f) = first.file_tape(other) {
+                    assert!(f.share().unwrap() == *Tape::from_bytes(other, &a).records);
+                }
+            }
+        }
+    }
 
     /// Random reads and writes give the records and the file that the same
     /// steps on a tape in memory give.

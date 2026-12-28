@@ -16,13 +16,14 @@ rustjoy 0.3 are in ``rustjoy.njoy``.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Optional, Sequence, Union
 
 from . import _deprecated, hooks, njoy, prustpro
 from ._core import CancelToken, Evaluation, Groupwise, Library, OperationEvent, Pointwise, Product, Record
 from ._core import __version__ as __version__
 from ._core import PURE_LIBM as PURE_LIBM
 from ._core import formats as formats
+from ._core import max_memory as max_memory
 from .errors import (
     DataError,
     Cancelled,
@@ -115,11 +116,41 @@ __all__ = [
     "formats",
     "PURE_LIBM",
     "names",
+    "set_max_memory",
+    "max_memory",
     "hooks",
     "njoy",
     "prustpro",
     *_operations_all,
 ]
+
+
+_SIZES = {"b": 1, "kb": 1000, "mb": 1000**2, "gb": 1000**3, "kib": 1 << 10, "mib": 1 << 20, "gib": 1 << 30}
+
+
+def set_max_memory(size: Union[int, str, None]) -> None:
+    """Set the most memory for the tapes of this process: a number of bytes,
+    a text such as ``"50 MB"`` or ``"2 GiB"``, or None for no limit. At
+    the start it is 512 MB.
+
+    A tape that goes over the limit moves to a hidden temporary file, which
+    the system frees when nothing uses the tape any more. The results are the
+    same. With no limit, rustjoy writes no temporary files. The limit is for the
+    tapes only: the arrays of the modules need memory in addition."""
+    if isinstance(size, str):
+        text = size.strip().lower()
+        number = text.rstrip("abcdefghijklmnopqrstuvwxyz")
+        unit = text[len(number):] or "b"
+        try:
+            value = float(number) * _SIZES[unit]
+        except (KeyError, ValueError):
+            raise ValueError(f"set_max_memory: not a size: {size!r} (for example '50 MB')") from None
+        if not 0 <= value < 2**63:
+            raise ValueError(f"set_max_memory: not a size: {size!r}")
+        size = int(value)
+    if size is not None and size < 0:
+        raise ValueError(f"set_max_memory: the size must be 0 or more, not {size}")
+    _core._set_max_memory(size)
 
 
 def names() -> dict[str, list[str]]:

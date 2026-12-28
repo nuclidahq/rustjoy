@@ -2,7 +2,7 @@
 //!
 //! [`run_module`] runs one module on tapes in memory and gives back the tapes
 //! that it wrote, its listing and its terminal output. It reads no files and
-//! writes no files, and each call starts from new state: the result is the
+//! writes no files (but see [`crate::tape::set_max_memory`]), and each call starts from new state: the result is the
 //! same as NJOY2016 running that module alone, and two calls with the same
 //! inputs give the same bytes. Calls on different threads at the same time
 //! do not change each other.
