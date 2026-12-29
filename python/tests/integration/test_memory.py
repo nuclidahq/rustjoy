@@ -43,6 +43,15 @@ def test_same_results(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: An
     assert list(temporary.iterdir()) == []
 
 
+def test_no_place_for_temporary_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    rustjoy.set_max_memory(None)
+    want = results(tmp_path / "a")
+    for name in ("TMPDIR", "TMP", "TEMP"):
+        monkeypatch.setenv(name, str(tmp_path / "missing"))
+    rustjoy.set_max_memory(0)
+    assert results(tmp_path / "b") == want
+
+
 def test_sizes() -> None:
     assert rustjoy.max_memory() == 512_000_000
     for size, n in ((0, 0), (7, 7), ("50 MB", 50_000_000), ("1.5gib", 3 << 29), ("12", 12), (None, None)):
@@ -51,3 +60,7 @@ def test_sizes() -> None:
     for bad in ("many", "5 parsecs", "-1 MB", -1, "nan"):
         with pytest.raises(ValueError):
             rustjoy.set_max_memory(bad)
+    for flag in (True, False):
+        with pytest.raises(TypeError):
+            rustjoy.set_max_memory(flag)
+    assert rustjoy.max_memory() is None

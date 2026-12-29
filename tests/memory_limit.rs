@@ -37,6 +37,25 @@ fn same(a: &Output, b: &Output, what: &str) {
     assert_eq!(a.listing.len(), b.listing.len(), "{what}");
 }
 
+/// Text tapes with records that a file would not give back.
+fn records_that_are_not_lines() {
+    let line = [b'x'; 80];
+    for odd in [&b"two\nlines"[..], b"carriage return\r"] {
+        let records: Vec<Vec<u8>> = (0..5000).map(|k| if k == 2500 { odd.to_vec() } else { line.to_vec() }).collect();
+        let tape = Tape::from_records(Mode::Text, records.clone());
+        set_max_memory(None);
+        let want = Tape::from_bytes(Mode::Text, &tape.to_bytes());
+        // a file whose lines end with two carriage returns and a newline
+        let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("odd-lines");
+        fs::write(&file, tape.to_bytes().split(|&c| c == b'\n').collect::<Vec<_>>().join(&b"\r\r\n"[..])).unwrap();
+        let from_file = Tape::from_file(&file, Mode::Text).unwrap();
+        set_max_memory(Some(0));
+        assert!(Tape::from_bytes(Mode::Text, &tape.to_bytes()) == want);
+        assert!(Tape::from_file(&file, Mode::Text).unwrap() == from_file);
+        assert!(tape.records.to_vec() == records);
+    }
+}
+
 #[test]
 fn examples_with_a_limit() {
     let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
@@ -46,6 +65,7 @@ fn examples_with_a_limit() {
     ];
     let opts = Options { threads: 2 };
     assert_eq!(max_memory(), Some(DEFAULT_MAX_MEMORY));
+    records_that_are_not_lines();
     for name in names {
         let dir = examples.join(name);
         let deck = fs::read_to_string(dir.join("input")).unwrap();
@@ -61,4 +81,17 @@ fn examples_with_a_limit() {
             assert!(kept.tapes[last] == want.tapes[last], "{name}");
         }
     }
+    // no place for temporary files: the tapes stay in memory
+    let dir = examples.join("sn119-heatr");
+    let deck = fs::read_to_string(dir.join("input")).unwrap();
+    set_max_memory(None);
+    let want = run_deck(&deck, tapes(&dir), &opts).unwrap();
+    for name in ["TMPDIR", "TMP", "TEMP"] {
+        std::env::set_var(name, dir.join("missing"));
+    }
+    set_max_memory(Some(0));
+    same(&want, &run_deck(&deck, tapes(&dir), &opts).unwrap(), "no place");
+    // the largest limit is not the same as no limit
+    set_max_memory(Some(usize::MAX));
+    assert!(max_memory().is_some());
 }

@@ -21,7 +21,8 @@ In Rust: `rustjoy::tape::set_max_memory(Some(50_000_000))`.
   after a crash. On Windows the system deletes it.
 * The files are in the directory for temporary files. Set `TMPDIR` (Linux and
   macOS) to use another one. On some Linux systems `/tmp` is in memory: then
-  choose a directory on a disk.
+  choose a directory on a disk. If no file can be made there, the tapes stay in
+  memory.
 
 The limit does not include:
 

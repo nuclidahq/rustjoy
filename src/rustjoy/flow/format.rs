@@ -226,13 +226,19 @@ pub(crate) fn read_bytes(bytes: &[u8], kind: DataKind, name: Option<&str>, path:
 /// Read the file `path` as `kind` data.
 pub(crate) fn read_file(path: &Path, kind: DataKind, name: Option<&str>) -> Result<Tape> {
     // (another format can need all the bytes to know its files)
-    let tapes = registry().read().unwrap().iter().all(|f| f.mode().is_some());
+    let tapes = match name {
+        Some(n) => get(n)?.mode().is_some(),
+        None => registry().read().unwrap().iter().all(|f| f.mode().is_some()),
+    };
     if tapes {
         let mut start = Vec::new();
         std::fs::File::open(path)?.take(1 << 20).read_to_end(&mut start)?;
         let f = for_reading(name, Some(path), &start)?;
         check(f.as_ref(), kind)?;
-        return Ok(Tape::from_file(path, f.mode().unwrap())?);
+        // (a format can be registered at this moment)
+        if let Some(mode) = f.mode() {
+            return Ok(Tape::from_file(path, mode)?);
+        }
     }
     let bytes = std::fs::read(path)?;
     let f = for_reading(name, Some(path), &bytes)?;

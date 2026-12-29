@@ -31,6 +31,8 @@ pub struct Unit {
     pub pos: usize,
     pub path: Option<String>,
     pub dirty: bool,
+    /// the records cannot go to a hidden file (do not try it for each write)
+    stays: bool,
 }
 
 /// Where the records of a unit are.
@@ -120,11 +122,13 @@ impl Unit {
         self.dirty = true;
         self.body.write(self.pos, rec);
         self.pos += 1;
-        if over_limit(0) {
+        if over_limit(0) && !self.stays {
             let mode = self.mode();
             if let Body::Memory(r) = &self.body {
-                if let Some(f) = r.moved_to_file(mode).unwrap_or_else(|e| file_error(e)) {
-                    self.body = Body::File(f);
+                match r.moved_to_file(mode) {
+                    Ok(Some(f)) => self.body = Body::File(f),
+                    Ok(None) => {}
+                    Err(_) => self.stays = true,
                 }
             }
         }
@@ -518,7 +522,7 @@ impl Io {
             self.new_tape(path, mode)
         };
         let path = path.map(|s| s.to_string());
-        self.units.insert(nun, Unit { formatted, body, pos: 0, path, dirty: status == Status::New });
+        self.units.insert(nun, Unit { formatted, body, pos: 0, path, dirty: status == Status::New, stays: false });
     }
 
     fn unit(&mut self, nun: i32, formatted: bool) -> &mut Unit {
@@ -531,7 +535,7 @@ impl Io {
             let old = self.open_tape(&path, mode);
             let dirty = old.is_none();
             let body = old.unwrap_or_else(|| self.new_tape(Some(&path), mode));
-            self.units.insert(nun, Unit { formatted, body, pos: 0, path: Some(path), dirty });
+            self.units.insert(nun, Unit { formatted, body, pos: 0, path: Some(path), dirty, stays: false });
         }
         let u = self.units.get_mut(&nun).unwrap();
         if u.formatted != formatted {

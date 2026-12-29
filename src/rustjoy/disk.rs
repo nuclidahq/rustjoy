@@ -17,7 +17,7 @@
 use std::fs::{File, OpenOptions};
 use std::io::{Error, ErrorKind, Result};
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::records::{newline_at, RecordBuf};
@@ -64,6 +64,8 @@ pub(crate) struct FileTape {
     path: Option<PathBuf>,
     /// None: a scratch tape that is all in the buffer
     file: Option<Arc<File>>,
+    /// there can be no file for a scratch tape: it stays in the buffer
+    no_place: bool,
     /// a file that is open only to read, or a hidden one that others read
     read_only: bool,
     /// where the known records are
@@ -96,6 +98,7 @@ impl FileTape {
             mode,
             path,
             file: file.map(Arc::new),
+            no_place: false,
             read_only: false,
             runs: Vec::new(),
             run: 0,
@@ -115,6 +118,23 @@ impl FileTape {
     /// A tape that has no records and no name.
     pub(crate) fn scratch(mode: Mode) -> FileTape {
         FileTape::new(mode, None, None, 0)
+    }
+
+    /// A tape that has no records and no name, with a file from the start. An
+    /// error if there can be none.
+    pub(crate) fn hidden(mode: Mode) -> Result<FileTape> {
+        let file = scratch_file().ok_or_else(|| Error::new(ErrorKind::NotFound, "no place for a temporary file"))?;
+        Ok(FileTape::new(mode, None, Some(file), 0))
+    }
+
+    /// Add a record at the end. An error if a read of the file would give
+    /// another record: a line cannot have a newline in it, or a carriage return
+    /// at its end.
+    pub(crate) fn add_record(&mut self, r: &[u8]) -> Result<()> {
+        if self.mode == Mode::Text && !is_line(r) {
+            return Err(Error::new(ErrorKind::InvalidData, "a record that is not one line"));
+        }
+        self.write(self.known, |b| b.extend_from_slice(r))
     }
 
     /// The tape in a hidden file of `len` bytes, which others can read too.
@@ -146,10 +166,15 @@ impl FileTape {
         Ok(RecordBuf::in_file(self.mode, Arc::clone(f), self.len, self.known))
     }
 
-    /// All the records, in a new tape that has no path.
+    /// All the records, in a new tape in a hidden file.
     pub(crate) fn copied(&mut self) -> Result<FileTape> {
-        while !self.all && self.find(self.known)?.is_some() {}
-        self.copy_of_first(self.known)
+        let mut t = FileTape::hidden(self.mode)?;
+        let mut i = 0;
+        while let Some(r) = self.get(i)? {
+            t.add_record(r)?;
+            i += 1;
+        }
+        Ok(t)
     }
 
     /// The first `n` records, in a new tape that has no path.
@@ -176,7 +201,8 @@ impl FileTape {
     /// The tape in a file. An error of the kind `Unsupported` if this is not
     /// a plain file, which can be read only once from its start, or if its
     /// size is not known.
-    pub(crate) fn open(path: &str, mode: Mode) -> Result<FileTape> {
+    pub(crate) fn open(path: impl AsRef<Path>, mode: Mode) -> Result<FileTape> {
+        let path = path.as_ref();
         let file = File::open(path)?;
         let m = file.metadata()?;
         if !m.is_file() || m.len() == 0 {
@@ -519,10 +545,12 @@ impl FileTape {
             return Ok(());
         }
         if self.file.is_none() {
-            match scratch_file() {
-                Some(f) => self.file = Some(Arc::new(f)),
-                // no place for a file: the tape stays in memory
-                None => return Ok(()),
+            if !self.no_place {
+                self.file = scratch_file().map(Arc::new);
+                self.no_place = self.file.is_none();
+            }
+            if self.no_place {
+                return Ok(());
             }
         }
         let at = self.at + self.clean as u64;
@@ -545,6 +573,11 @@ impl FileTape {
         }
         Ok(())
     }
+}
+
+/// True if a text file with this record gives the same record.
+pub(crate) fn is_line(r: &[u8]) -> bool {
+    r.last() != Some(&b'\r') && newline_at(r).is_none()
 }
 
 /// Read up to `n` bytes of a file from the place `at`, and add them to `b`.

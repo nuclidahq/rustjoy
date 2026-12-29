@@ -27,7 +27,7 @@ static LIMIT: AtomicUsize = AtomicUsize::new(crate::tape::DEFAULT_MAX_MEMORY);
 const NO_LIMIT: usize = usize::MAX;
 
 pub(crate) fn set_limit(bytes: Option<usize>) {
-    LIMIT.store(bytes.unwrap_or(NO_LIMIT), Relaxed);
+    LIMIT.store(bytes.map_or(NO_LIMIT, |n| n.min(NO_LIMIT - 1)), Relaxed);
 }
 
 pub(crate) fn limit() -> Option<usize> {
@@ -42,7 +42,7 @@ pub(crate) fn over_limit(more: usize) -> bool {
 }
 
 /// The least size of a tape that goes to a hidden file.
-const LEAST_IN_FILE: usize = 128 << 10;
+pub(crate) const LEAST_IN_FILE: usize = 128 << 10;
 
 /// Records one after another in blocks of memory, with where each ends.
 ///
@@ -214,15 +214,16 @@ impl RecordBuf {
         }
     }
 
-    /// The same records in a hidden file, if they are many and there can be
-    /// a file.
+    /// The same records in a hidden file. None if they are few, or in a file
+    /// already. An error if they must stay in memory: there can be no file, or
+    /// it would not give the same records.
     pub(crate) fn moved_to_file(&self, mode: Mode) -> std::io::Result<Option<FileTape>> {
         if self.file.is_some() || self.bytes() < LEAST_IN_FILE {
             return Ok(None);
         }
-        let mut f = FileTape::scratch(mode);
-        for (i, r) in self.iter().enumerate() {
-            f.write(i, |b| b.extend_from_slice(r))?;
+        let mut f = FileTape::hidden(mode)?;
+        for r in self.iter() {
+            f.add_record(r)?;
         }
         Ok(Some(f))
     }
@@ -529,10 +530,14 @@ impl RecordBuf {
         self.iter().map(<[u8]>::to_vec).collect()
     }
 
-    /// The number of bytes in a file of this mode.
+    /// The number of bytes in a file of this mode. (For a hidden file that
+    /// does not end with a whole record, it can be some bytes less.)
     pub(crate) fn file_size(&self, mode: Mode) -> usize {
+        if mode == self.mode {
+            return self.bytes();
+        }
         let (kept, wanted) = (around(self.mode), around(mode));
-        self.bytes() - self.len() * (kept.0 + kept.1) + self.len() * (wanted.0 + wanted.1)
+        self.bytes().saturating_sub(self.len() * (kept.0 + kept.1)) + self.len() * (wanted.0 + wanted.1)
     }
 
     /// Write the bytes that gfortran would write in a file of this mode.
@@ -789,10 +794,10 @@ impl Block {
         if capacity == 0 {
             return Block { at: NonNull::dangling(), len: 0, capacity };
         }
-        USED.fetch_add(capacity, Relaxed);
         let layout = Block::layout(capacity);
         // SAFETY: the size is not 0.
         let at = NonNull::new(unsafe { alloc(layout) }).unwrap_or_else(|| handle_alloc_error(layout));
+        USED.fetch_add(capacity, Relaxed);
         #[cfg(target_os = "linux")]
         if capacity >= LARGE {
             const MADV_HUGEPAGE: i32 = 14;
@@ -948,6 +953,26 @@ mod tests {
             assert!(f == file(mode, want) && f.len() == b.file_size(mode));
         }
         assert!(b.clone() == *b);
+    }
+
+    /// The size of a hidden file that ends in the middle of a record.
+    #[test]
+    fn size_of_a_file_that_is_cut() {
+        let name = std::env::temp_dir().join(format!("rustjoy-cut-{}", std::process::id()));
+        for (mode, bytes) in [(Mode::Text, &b"a"[..]), (Mode::Text, b"\n\nb"), (Mode::Binary, b"\x04\0\0\0ab")] {
+            std::fs::write(&name, bytes).unwrap();
+            let mut f = FileTape::open(&name, mode).unwrap();
+            let mut n = 0;
+            while f.get(n).unwrap().is_some() {
+                n += 1;
+            }
+            let r = RecordBuf::in_file(mode, std::sync::Arc::new(File::open(&name).unwrap()), bytes.len() as u64, n);
+            assert_eq!(r.file_size(mode), bytes.len());
+            for other in [Mode::Text, Mode::Binary] {
+                assert!(r.file_size(other) <= bytes.len() + 8 * n);
+            }
+        }
+        std::fs::remove_file(&name).unwrap();
     }
 
     #[test]

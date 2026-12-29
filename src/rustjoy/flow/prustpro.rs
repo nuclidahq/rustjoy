@@ -1283,12 +1283,7 @@ impl SixpakResult {
         let Some(mf9) = &self.mf9 else {
             return Ok(None);
         };
-        let has_mat = mf9.records.iter().skip(1).any(|r| {
-            r.get(66..70)
-                .and_then(|f| std::str::from_utf8(f).ok()?.trim().parse::<i32>().ok())
-                .is_some_and(|m| m > 0)
-        });
-        if !has_mat {
+        if !mf9.has_material() {
             return Ok(None);
         }
         let out = prepro::linear(mf9, opts).map_err(|e| FlowError::prepro(1, "Linear(MF9)", e))?;

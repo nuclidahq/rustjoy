@@ -137,6 +137,8 @@ def set_max_memory(size: Union[int, str, None]) -> None:
     the system frees when nothing uses the tape any more. The results are the
     same. With no limit, rustjoy writes no temporary files. The limit is for the
     tapes only: the arrays of the modules need memory in addition."""
+    if isinstance(size, bool):
+        raise TypeError("set_max_memory: the size must be a number of bytes, a text or None, not a bool")
     if isinstance(size, str):
         text = size.strip().lower()
         number = text.rstrip("abcdefghijklmnopqrstuvwxyz")

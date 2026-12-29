@@ -22,7 +22,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub use crate::records::RecordBuf;
-use crate::disk::FileTape;
+use crate::disk::{is_line, FileTape};
 use crate::records::{self, Block, FileRest};
 
 /// The limit of [`set_max_memory`] at the start of a process: 512 MB.
@@ -94,6 +94,41 @@ impl Tape {
         }
     }
 
+    /// True if a record after the tape label has a material number.
+    pub(crate) fn has_material(&self) -> bool {
+        let mut records = self.cursor();
+        records.next();
+        while let Some(r) = records.next() {
+            let mat = r.get(66..70).and_then(|f| std::str::from_utf8(f).ok()?.trim().parse::<i32>().ok());
+            if mat.is_some_and(|m| m > 0) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// This tape with another first record. A tape in a hidden file gives one
+    /// in a hidden file, if there can be one.
+    pub(crate) fn with_first(&self, first: &[u8]) -> Tape {
+        let in_file = || -> std::io::Result<RecordBuf> {
+            let mut t = FileTape::hidden(self.mode)?;
+            t.add_record(first)?;
+            let mut records = self.cursor();
+            records.next();
+            while let Some(r) = records.next() {
+                t.add_record(r)?;
+            }
+            t.share()
+        };
+        if self.records.is_in_file() {
+            if let Ok(r) = in_file() {
+                return Tape::from_records(self.mode, r);
+            }
+        }
+        let records: RecordBuf = std::iter::once(first).chain(self.records.iter().skip(1)).collect();
+        Tape::from_records(self.mode, records)
+    }
+
     /// An empty tape.
     pub fn new(mode: Mode) -> Tape {
         Tape { mode, records: Arc::new(RecordBuf::for_mode(mode)) }
@@ -130,11 +165,12 @@ impl Tape {
     }
 
     pub fn from_file(path: impl AsRef<Path>, mode: Mode) -> std::io::Result<Tape> {
-        let size = path.as_ref().metadata().map_or(0, |m| m.len() as usize);
-        if records::over_limit(size) {
-            if let Some(mut f) = path.as_ref().to_str().and_then(|p| FileTape::open(p, mode).ok()) {
-                // (a copy: the file can change while the tape is used)
-                return Ok(Tape::from_records(mode, f.copied()?.share()?));
+        let size = path.as_ref().metadata().map_or(0, |m| usize::try_from(m.len()).unwrap_or(usize::MAX));
+        if size >= records::LEAST_IN_FILE && records::over_limit(size) {
+            // (a copy: the file can change while the tape is used; after an
+            // error the tape goes to memory)
+            if let Ok(r) = FileTape::open(&path, mode).and_then(|mut f| f.copied()?.share()) {
+                return Ok(Tape::from_records(mode, r));
             }
         }
         let (mut records, mut rest) = FileRest::open(path.as_ref(), mode)?;
@@ -159,7 +195,7 @@ impl Tape {
         match self.mode {
             Mode::Binary => true,
             Mode::Text if self.records.is_in_file() => true,
-            Mode::Text => !self.records.iter().any(|r| r.last() == Some(&b'\r') || r.contains(&b'\n')),
+            Mode::Text => self.records.iter().all(is_line),
         }
     }
 
