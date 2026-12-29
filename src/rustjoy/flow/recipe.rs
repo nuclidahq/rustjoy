@@ -610,12 +610,7 @@ impl Leaf for Sixpak {
         let Some(mf9) = out.mf9 else {
             return Ok(Value::None);
         };
-        let has_mat = mf9.records.iter().skip(1).any(|r| {
-            r.get(66..70)
-                .and_then(|f| std::str::from_utf8(f).ok()?.trim().parse::<i32>().ok())
-                .is_some_and(|m| m > 0)
-        });
-        if !has_mat {
+        if !mf9.has_material() {
             return Ok(Value::None);
         }
         drop((out.mf3, out.mf4, out.mf5, out.mf12, out.mf14, out.mf15));

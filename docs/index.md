@@ -56,6 +56,7 @@ guide/decks
 guide/hooks
 guide/functions
 guide/errors
+guide/memory
 ```
 
 ```{toctree}

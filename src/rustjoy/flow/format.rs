@@ -16,6 +16,7 @@
 //! file name chooses it; when the extension is not known, the first format
 //! whose [`Format::detect`] accepts the bytes is used.
 
+use std::io::Read;
 use std::path::Path;
 use std::sync::{Arc, OnceLock, RwLock};
 
@@ -64,6 +65,12 @@ pub trait Format: Send + Sync {
     fn detect(&self, bytes: &[u8]) -> bool;
     /// True if the format can hold this kind of data.
     fn supports(&self, kind: DataKind) -> bool;
+    /// The mode of the tape, if a file of this format is an NJOY tape as it
+    /// is: `read` and `write` do not change its bytes. Then a file needs less
+    /// memory. (`detect` can get the first megabyte of a file.)
+    fn mode(&self) -> Option<Mode> {
+        None
+    }
     /// The tape of the bytes.
     fn read(&self, bytes: &[u8], kind: DataKind) -> Result<Tape>;
     /// The bytes of the tape.
@@ -103,6 +110,9 @@ impl Format for Endf {
     fn detect(&self, bytes: &[u8]) -> bool {
         !looks_binary(bytes)
     }
+    fn mode(&self) -> Option<Mode> {
+        Some(Mode::Text)
+    }
     fn supports(&self, kind: DataKind) -> bool {
         kind != DataKind::Product
     }
@@ -126,6 +136,9 @@ impl Format for NjoyBinary {
     }
     fn detect(&self, bytes: &[u8]) -> bool {
         looks_binary(bytes)
+    }
+    fn mode(&self) -> Option<Mode> {
+        Some(Mode::Binary)
     }
     fn supports(&self, kind: DataKind) -> bool {
         kind != DataKind::Product
@@ -212,8 +225,29 @@ pub(crate) fn read_bytes(bytes: &[u8], kind: DataKind, name: Option<&str>, path:
 
 /// Read the file `path` as `kind` data.
 pub(crate) fn read_file(path: &Path, kind: DataKind, name: Option<&str>) -> Result<Tape> {
+    // (another format can need all the bytes to know its files)
+    let tapes = match name {
+        Some(n) => get(n)?.mode().is_some(),
+        None => registry().read().unwrap().iter().all(|f| f.mode().is_some()),
+    };
+    if tapes {
+        let mut start = Vec::new();
+        std::fs::File::open(path)?.take(1 << 20).read_to_end(&mut start)?;
+        let f = for_reading(name, Some(path), &start)?;
+        check(f.as_ref(), kind)?;
+        // (a format can be registered at this moment)
+        if let Some(mode) = f.mode() {
+            return Ok(Tape::from_file(path, mode)?);
+        }
+    }
     let bytes = std::fs::read(path)?;
-    read_bytes(&bytes, kind, name, Some(path))
+    let f = for_reading(name, Some(path), &bytes)?;
+    check(f.as_ref(), kind)?;
+    match f.mode() {
+        // (no copy of the bytes)
+        Some(mode) => Ok(Tape::from_vec(mode, bytes)),
+        None => f.read(&bytes, kind),
+    }
 }
 
 /// The bytes of `tape` in the format `name` (default `endf`).
@@ -231,7 +265,10 @@ pub(crate) fn write_file(tape: &Tape, kind: DataKind, path: &Path, name: Option<
         None => by_extension(path).map_or_else(|| get("endf"), Ok)?,
     };
     check(f.as_ref(), kind)?;
-    std::fs::write(path, f.write(tape, kind)?)?;
+    match f.mode() {
+        Some(mode) => in_mode(tape, mode)?.to_file(path)?,
+        None => std::fs::write(path, f.write(tape, kind)?)?,
+    }
     Ok(())
 }
 

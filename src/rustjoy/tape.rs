@@ -22,7 +22,32 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub use crate::records::RecordBuf;
-use crate::records::{Block, FileRest};
+use crate::disk::{is_line, FileTape};
+use crate::records::{self, Block, FileRest};
+
+/// The limit of [`set_max_memory`] at the start of a process: 512 MB.
+pub const DEFAULT_MAX_MEMORY: usize = 512_000_000;
+
+/// The most memory for the tapes of the process, in bytes. The default is
+/// [`DEFAULT_MAX_MEMORY`]. None: no limit, and rustjoy writes no files that the
+/// caller did not ask for.
+///
+/// A tape that goes over the limit moves to a hidden file in the directory for temporary files (`TMPDIR` on Linux and macOS). The system
+/// frees the file when nothing uses the tape any more, also after a crash. The
+/// results are the same.
+///
+/// The limit is for the tapes only: the arrays of a module, and the PREPRO
+/// functions while they run, need memory in addition. [`RecordBuf::get`]
+/// and [`RecordBuf::iter`] read all of a tape in a hidden file to memory.
+/// A tape that is in memory already stays there.
+pub fn set_max_memory(bytes: Option<usize>) {
+    records::set_limit(bytes);
+}
+
+/// The limit of [`set_max_memory`].
+pub fn max_memory() -> Option<usize> {
+    records::limit()
+}
 
 /// Text (formatted, a positive unit number in NJOY) or binary (unformatted,
 /// a negative unit number).
@@ -54,6 +79,56 @@ pub struct Tape {
 }
 
 impl Tape {
+    /// The records one at a time, also if they are in a hidden file (see
+    /// [`set_max_memory`]).
+    pub(crate) fn cursor(&self) -> records::Cursor<'_> {
+        self.records.cursor()
+    }
+
+    /// Give each record to `f`. This does not read a tape that is in a hidden
+    /// file to memory (see [`set_max_memory`]).
+    pub fn for_each_record(&self, mut f: impl FnMut(&[u8])) {
+        let mut records = self.cursor();
+        while let Some(r) = records.next() {
+            f(r);
+        }
+    }
+
+    /// True if a record after the tape label has a material number.
+    pub(crate) fn has_material(&self) -> bool {
+        let mut records = self.cursor();
+        records.next();
+        while let Some(r) = records.next() {
+            let mat = r.get(66..70).and_then(|f| std::str::from_utf8(f).ok()?.trim().parse::<i32>().ok());
+            if mat.is_some_and(|m| m > 0) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// This tape with another first record. A tape in a hidden file gives one
+    /// in a hidden file, if there can be one.
+    pub(crate) fn with_first(&self, first: &[u8]) -> Tape {
+        let in_file = || -> std::io::Result<RecordBuf> {
+            let mut t = FileTape::hidden(self.mode)?;
+            t.add_record(first)?;
+            let mut records = self.cursor();
+            records.next();
+            while let Some(r) = records.next() {
+                t.add_record(r)?;
+            }
+            t.share()
+        };
+        if self.records.is_in_file() {
+            if let Ok(r) = in_file() {
+                return Tape::from_records(self.mode, r);
+            }
+        }
+        let records: RecordBuf = std::iter::once(first).chain(self.records.iter().skip(1)).collect();
+        Tape::from_records(self.mode, records)
+    }
+
     /// An empty tape.
     pub fn new(mode: Mode) -> Tape {
         Tape { mode, records: Arc::new(RecordBuf::for_mode(mode)) }
@@ -72,7 +147,14 @@ impl Tape {
     /// [`Tape::from_bytes`] of bytes that the caller does not need any more:
     /// the records stay in the same memory.
     pub fn from_vec(mode: Mode, bytes: Vec<u8>) -> Tape {
-        Tape::from_records(mode, RecordBuf::from_file_bytes(mode, Block::from(bytes)))
+        let t = Tape::from_records(mode, RecordBuf::from_file_bytes(mode, Block::from(bytes)));
+        if records::over_limit(0) {
+            // (after an error the tape stays in memory)
+            if let Ok(Some(r)) = t.records.moved_to_file(mode).and_then(|f| f.map(|mut f| f.share()).transpose()) {
+                return Tape::from_records(mode, r);
+            }
+        }
+        t
     }
 
     /// The bytes of the file that gfortran would write for this tape.
@@ -83,6 +165,14 @@ impl Tape {
     }
 
     pub fn from_file(path: impl AsRef<Path>, mode: Mode) -> std::io::Result<Tape> {
+        let size = path.as_ref().metadata().map_or(0, |m| usize::try_from(m.len()).unwrap_or(usize::MAX));
+        if size >= records::LEAST_IN_FILE && records::over_limit(size) {
+            // (a copy: the file can change while the tape is used; after an
+            // error the tape goes to memory)
+            if let Ok(r) = FileTape::open(&path, mode).and_then(|mut f| f.copied()?.share()) {
+                return Ok(Tape::from_records(mode, r));
+            }
+        }
         let (mut records, mut rest) = FileRest::open(path.as_ref(), mode)?;
         while let Some(f) = &mut rest {
             if !f.read_part(&mut records)? {
@@ -104,7 +194,8 @@ impl Tape {
     fn reads_back_same(&self) -> bool {
         match self.mode {
             Mode::Binary => true,
-            Mode::Text => !self.records.iter().any(|r| r.last() == Some(&b'\r') || r.contains(&b'\n')),
+            Mode::Text if self.records.is_in_file() => true,
+            Mode::Text => self.records.iter().all(is_line),
         }
     }
 
@@ -113,6 +204,8 @@ impl Tape {
     fn read_as(&self, mode: Mode, same: bool) -> Records {
         if mode == self.mode && same {
             Arc::clone(&self.records)
+        } else if let Some(r) = self.records.file_tape(mode).and_then(|mut f| f.share().ok()) {
+            Arc::new(r)
         } else {
             Tape::from_vec(mode, self.to_bytes()).records
         }

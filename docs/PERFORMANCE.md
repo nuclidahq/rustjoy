@@ -433,7 +433,8 @@ needs 0.4 to 2.5 MB more: with 4 threads, 18 of the 87 decks need more memory
 than NJOY2016, by up to 6.6 MB.
 
 The functions of the library (`deck::run_deck`, `rustjoy::api` and the Python
-package) keep the tapes in memory. `deck::run_deck_keep` frees a tape when its
+package) keep the tapes in memory, up to 512 MB for the process; tapes that go
+over this limit move to hidden temporary files (see `docs/guide/memory.md`). `deck::run_deck_keep` frees a tape when its
 unit number is on no later card and the caller did not ask for it.
 
 ## Recipes against the NIS pipeline of 0.6.0

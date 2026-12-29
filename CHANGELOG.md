@@ -7,6 +7,11 @@ The output of all the modules is the same as before, but for the two cases under
 
 ### Added
 
+* A limit for the memory of the tapes in the Python package and the Rust
+  library: 512 MB for the process. A tape that goes over it moves to a hidden
+  temporary file. `set_max_memory("50 MB")` changes the limit (Rust:
+  `rustjoy::tape::set_max_memory`), and `set_max_memory(None)` removes it: then
+  the library writes no temporary files. See the new page "Memory" of the docs.
 * `pip install rustjoy` also installs the `rustjoy` command, which runs an
   NJOY deck as the Cargo program does. `python -m rustjoy` is the same
   command. Rust: `rustjoy::cli::run`.

@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use crate::ffmt;
 use crate::disk::FileTape;
+use crate::records::over_limit;
 use crate::tape::{Mode, RecordBuf, Records, TapeStore};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -30,13 +31,16 @@ pub struct Unit {
     pub pos: usize,
     pub path: Option<String>,
     pub dirty: bool,
+    /// the records cannot go to a hidden file (do not try it for each write)
+    stays: bool,
 }
 
 /// Where the records of a unit are.
 enum Body {
     /// in memory, for a run in a program
     Memory(Records),
-    /// in a file, for the `rustjoy` command
+    /// in a file, for the `rustjoy` command, or in a hidden file if the
+    /// tapes are over the limit of the caller (`tape::set_max_memory`)
     File(FileTape),
     /// with [`Io::copy_rec`], which uses them
     Away,
@@ -49,6 +53,11 @@ fn file_error(e: std::io::Error) -> ! {
 }
 
 impl Body {
+    /// The records of a tape, for a unit of this mode.
+    fn of(r: Records, mode: Mode) -> Body {
+        r.file_tape(mode).map_or(Body::Memory(r), Body::File)
+    }
+
     /// Record `i`, if there is one. The records before it were read or
     /// written.
     fn get(&mut self, i: usize) -> Option<&[u8]> {
@@ -113,6 +122,16 @@ impl Unit {
         self.dirty = true;
         self.body.write(self.pos, rec);
         self.pos += 1;
+        if over_limit(0) && !self.stays {
+            let mode = self.mode();
+            if let Body::Memory(r) = &self.body {
+                match r.moved_to_file(mode) {
+                    Ok(Some(f)) => self.body = Body::File(f),
+                    Ok(None) => {}
+                    Err(_) => self.stays = true,
+                }
+            }
+        }
     }
 
     /// True if there is a record at the position.
@@ -430,6 +449,10 @@ impl Io {
                         }
                         self.tapes.write(p, mode, Arc::clone(recs));
                     }
+                    Body::File(f) if !self.tapes.has_files() => match f.share() {
+                        Ok(r) => self.tapes.write(p, mode, Records::new(r)),
+                        Err(e) => eprintln!("cannot write {p}: {e}"),
+                    },
                     Body::File(f) => {
                         // (no error here: this can be after one)
                         if let Err(e) = f.finish() {
@@ -459,7 +482,7 @@ impl Io {
                 Err(_) => return None,
             }
         }
-        self.tapes.read(path, mode).map(Body::Memory)
+        self.tapes.read(path, mode).map(|r| Body::of(r, mode))
     }
 
     /// A new tape for a unit (without a path: a scratch tape).
@@ -499,7 +522,7 @@ impl Io {
             self.new_tape(path, mode)
         };
         let path = path.map(|s| s.to_string());
-        self.units.insert(nun, Unit { formatted, body, pos: 0, path, dirty: status == Status::New });
+        self.units.insert(nun, Unit { formatted, body, pos: 0, path, dirty: status == Status::New, stays: false });
     }
 
     fn unit(&mut self, nun: i32, formatted: bool) -> &mut Unit {
@@ -512,7 +535,7 @@ impl Io {
             let old = self.open_tape(&path, mode);
             let dirty = old.is_none();
             let body = old.unwrap_or_else(|| self.new_tape(Some(&path), mode));
-            self.units.insert(nun, Unit { formatted, body, pos: 0, path: Some(path), dirty });
+            self.units.insert(nun, Unit { formatted, body, pos: 0, path: Some(path), dirty, stays: false });
         }
         let u = self.units.get_mut(&nun).unwrap();
         if u.formatted != formatted {
@@ -552,6 +575,10 @@ impl Io {
             if let Some(p) = u.path.filter(|_| u.dirty) {
                 match u.body {
                     Body::Memory(recs) => self.tapes.write(&p, mode, recs),
+                    Body::File(mut f) if !self.tapes.has_files() => {
+                        let r = f.share().unwrap_or_else(|e| file_error(e));
+                        self.tapes.write(&p, mode, Records::new(r));
+                    }
                     Body::File(mut f) => f.finish().unwrap_or_else(|e| file_error(e)),
                     Body::Away => {}
                 }
@@ -600,8 +627,13 @@ impl Io {
     /// The records of unit nun from its start, for list-directed reads. The
     /// unit itself does not move.
     pub(crate) fn list_input_of(&mut self, nun: i32) -> ListInput {
+        let hidden = !self.tapes.has_files();
         let u = self.unit(nun, true);
         let copy = match (&mut u.body, &u.path) {
+            (Body::File(f), _) if hidden => {
+                let r = f.share().unwrap_or_else(|e| file_error(e));
+                Some(Body::of(Records::new(r), Mode::Text))
+            }
             (Body::Memory(r), _) => Some(Body::Memory(Arc::clone(r))),
             (Body::File(f), Some(p)) => {
                 f.finish().unwrap_or_else(|e| file_error(e));
