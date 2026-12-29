@@ -145,8 +145,10 @@ mod linux {
             (o.base, std::slice::from_raw_parts(o.parts, o.n as usize))
         };
         for p in parts.iter().filter(|p| p.kind == PT_LOAD && p.flags & (PF_W | with) == with) {
-            let from = (base + p.vaddr).next_multiple_of(page);
-            let to = (base + p.vaddr + p.size) / page * page;
+            // (the base is a difference of addresses, which can be below 0)
+            let start = base.wrapping_add(p.vaddr);
+            let from = start.next_multiple_of(page);
+            let to = (start + p.size) / page * page;
             if from < to {
                 f(from, to);
             }
