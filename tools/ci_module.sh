@@ -38,7 +38,8 @@ if [ -n "$NJOY_REF" ]; then F=$NJOY_REF; else build "$W/njoy-ref" "$N"; F="$W/nj
 (cd "$R" && CARGO_TARGET_DIR="$W/target" cargo build --release -q)
 RUST="$W/target/release/rustjoy"
 printf '#!/bin/sh\nNJOY_THREADS=1 exec "%s"\n' "$RUST" > "$W/rust-1thread"
-chmod +x "$W/rust-1thread"
+printf '#!/bin/sh\nNJOY_THREADS=4 exec "%s"\n' "$RUST" > "$W/rust-4threads"
+chmod +x "$W/rust-1thread" "$W/rust-4threads"
 
 FAIL=0
 # check NAME PROGRAM_A PROGRAM_B CORPUS [KNOWN...]: compare.py, then fail on
@@ -58,9 +59,9 @@ if bad:
     sys.exit(1)
 EOF
 }
-# threads NAME CORPUS: 1 thread against the default, byte for byte
+# threads NAME CORPUS: 1 thread against 4 threads, byte for byte
 threads() {
-  COMPARE_SETUP="$F" check "threads-$1" "$W/rust-1thread" "$RUST" "$2"
+  COMPARE_SETUP="$F" check "threads-$1" "$W/rust-1thread" "$W/rust-4threads" "$2"
 }
 
 echo "== corpus and compare: $M"

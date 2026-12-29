@@ -1801,7 +1801,7 @@ impl Powr {
                 c.io.write_rec(nscr, r);
                 if self.iprint == 1 {
                     // '(i5,5x,1p,5e12.4/(10x,5e12.4))'
-                    let mut s = ffmt::i(ntemps, 5);
+                    let mut s = String::from(ffmt::i(ntemps, 5));
                     if !b.is_empty() {
                         // (a trailing 5x with no value after it writes nothing)
                         s.push_str("     ");
@@ -2055,7 +2055,7 @@ impl Powr {
             if ip1 == 1 {
                 np1 += 1;
             }
-            let mut s = ffmt::f(aw, 12, 4);
+            let mut s = String::from(ffmt::f(aw, 12, 4));
             for x in [ident, indfis, jres, nf, ntemps, nina, izero, ip1] {
                 s.push_str(&ffmt::i(x, 6));
             }
@@ -2312,7 +2312,7 @@ impl Powr {
                     k
                 });
                 let nti = v[0];
-                let mut s = vec![ffmt::i(nti, 6)];
+                let mut s = vec![String::from(ffmt::i(nti, 6))];
                 for ch in v[1..].chunks(12) {
                     s.push(ch.iter().map(|&x| ffmt::i(x, 6)).collect());
                 }
@@ -2331,7 +2331,7 @@ impl Powr {
                     k
                 });
                 let nfi = v[0];
-                let mut s = vec![ffmt::i(nfi, 6)];
+                let mut s = vec![String::from(ffmt::i(nfi, 6))];
                 for ch in v[1..].chunks(12) {
                     s.push(ch.iter().map(|&x| ffmt::i(x, 6)).collect());
                 }
@@ -2387,7 +2387,7 @@ impl Powr {
                         });
                         self.ntmp[ip1] = ntemps;
                         // '(i6,1p,6e12.5)'
-                        let mut s = ffmt::i(ntemps, 6);
+                        let mut s = String::from(ffmt::i(ntemps, 6));
                         let first = b.len().min(6);
                         for &x in &b[..first] {
                             s.push_str(&pe(x, 12, 5));

@@ -1802,8 +1802,7 @@ fn acer_edit<'py>(
 // ---------------------------------------------------------------------------
 
 /// Run the ``rustjoy`` command with the arguments ``args`` (without the
-/// program name) and return its exit status. For ``rustjoy._cli`` only: the
-/// process must end after it.
+/// program name) and return its exit status. For ``rustjoy._cli`` only.
 #[pyfunction]
 fn _cli(py: Python<'_>, args: Vec<std::ffi::OsString>) -> i32 {
     // A panic is a bug. Its message is on standard error; the status is that

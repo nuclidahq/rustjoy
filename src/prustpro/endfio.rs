@@ -1960,7 +1960,7 @@ pub fn dp(x: f64, w: usize, d: usize) -> String {
 }
 
 /// `1PEw.d`.
-pub fn ep1(x: f64, w: usize, d: usize) -> String {
+pub fn ep1(x: f64, w: usize, d: usize) -> ffmt::Text {
     ffmt::ep(x, w, d, 1)
 }
 

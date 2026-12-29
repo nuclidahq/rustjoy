@@ -8,6 +8,140 @@
 
 #![allow(dead_code)]
 
+/// The text of one edited field: on the stack, unless it is very wide. A
+/// module can write millions of fields, and a heap string for each takes
+/// longer than some of the conversions.
+#[derive(Clone)]
+pub struct Text(Kept);
+
+#[derive(Clone)]
+enum Kept {
+    /// ASCII characters, and how many
+    Short([u8; SHORT], u8),
+    Long(String),
+}
+
+const SHORT: usize = 30;
+
+impl Text {
+    /// A field of `w` characters, which `put` writes.
+    #[inline]
+    pub(crate) fn of(w: usize, put: impl FnOnce(&mut [u8])) -> Text {
+        if w <= SHORT {
+            let mut b = [b' '; SHORT];
+            put(&mut b[..w]);
+            assert!(b.is_ascii());
+            Text(Kept::Short(b, w as u8))
+        } else {
+            let mut b = vec![b' '; w];
+            put(&mut b);
+            Text(Kept::Long(String::from_utf8(b).unwrap()))
+        }
+    }
+}
+
+impl std::ops::Deref for Text {
+    type Target = str;
+    #[inline]
+    fn deref(&self) -> &str {
+        match &self.0 {
+            // SAFETY: `of` checked that the characters are ASCII.
+            Kept::Short(b, n) => unsafe { std::str::from_utf8_unchecked(&b[..*n as usize]) },
+            Kept::Long(s) => s,
+        }
+    }
+}
+
+impl std::fmt::Display for Text {
+    #[inline]
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.pad(self)
+    }
+}
+
+impl std::fmt::Debug for Text {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(&**self, f)
+    }
+}
+
+impl Default for Text {
+    fn default() -> Text {
+        Text(Kept::Short([b' '; SHORT], 0))
+    }
+}
+
+impl From<&str> for Text {
+    fn from(s: &str) -> Text {
+        match s.len() <= SHORT && s.is_ascii() {
+            true => Text::of(s.len(), |b| b.copy_from_slice(s.as_bytes())),
+            false => Text(Kept::Long(s.to_string())),
+        }
+    }
+}
+
+impl From<String> for Text {
+    fn from(s: String) -> Text {
+        Text(Kept::Long(s))
+    }
+}
+
+impl From<Text> for String {
+    fn from(t: Text) -> String {
+        match t.0 {
+            Kept::Long(s) => s,
+            _ => (*t).to_string(),
+        }
+    }
+}
+
+/// A line of several fields.
+impl FromIterator<Text> for String {
+    fn from_iter<I: IntoIterator<Item = Text>>(fields: I) -> String {
+        let mut s = String::with_capacity(88);
+        s.extend(fields);
+        s
+    }
+}
+
+impl Extend<Text> for String {
+    fn extend<I: IntoIterator<Item = Text>>(&mut self, fields: I) {
+        for f in fields {
+            self.push_str(&f);
+        }
+    }
+}
+
+impl AsRef<[u8]> for Text {
+    fn as_ref(&self) -> &[u8] {
+        self.as_bytes()
+    }
+}
+
+impl AsRef<str> for Text {
+    fn as_ref(&self) -> &str {
+        self
+    }
+}
+
+impl PartialEq<str> for Text {
+    fn eq(&self, other: &str) -> bool {
+        **self == *other
+    }
+}
+
+impl PartialEq<&str> for Text {
+    fn eq(&self, other: &&str) -> bool {
+        **self == **other
+    }
+}
+
+impl PartialEq<String> for Text {
+    fn eq(&self, other: &String) -> bool {
+        **self == **other
+    }
+}
+
 /// Small stack buffer used to build one edited field without heap
 /// allocation. `push` reports overflow; callers then use the `_ref` code.
 struct Buf {
@@ -204,50 +338,17 @@ fn fixed_digits(ax: f64, dd: usize, b: &mut Buf) -> bool {
 
 /// Right-justify `s` in a field of width w (stars if it does not fit).
 #[inline]
-fn rjust_bytes(s: &[u8], w: usize) -> String {
-    let mut out = String::with_capacity(w);
-    if s.len() > w {
-        for _ in 0..w {
-            out.push('*');
-        }
-    } else {
-        for _ in s.len()..w {
-            out.push(' ');
-        }
-        // s is ASCII
-        out.push_str(std::str::from_utf8(s).unwrap());
-    }
-    out
+fn rjust_bytes(s: &[u8], w: usize) -> Text {
+    Text::of(w, |dst| rjust_into(s, dst))
 }
 
-fn stars(w: usize) -> String {
-    "*".repeat(w)
+fn stars(w: usize) -> Text {
+    Text::of(w, |dst| dst.fill(b'*'))
 }
 
 /// `Iw`.
-pub fn i(v: i32, w: usize) -> String {
-    let mut d = [0u8; 12];
-    let mut n = 0;
-    let mut u = (v as i64).unsigned_abs();
-    loop {
-        d[n] = b'0' + (u % 10) as u8;
-        n += 1;
-        u /= 10;
-        if u == 0 {
-            break;
-        }
-    }
-    let mut s = [0u8; 12];
-    let mut m = 0;
-    if v < 0 {
-        s[0] = b'-';
-        m = 1;
-    }
-    for k in (0..n).rev() {
-        s[m] = d[k];
-        m += 1;
-    }
-    rjust_bytes(&s[..m], w)
+pub fn i(v: i32, w: usize) -> Text {
+    Text::of(w, |dst| i_into(v, dst))
 }
 
 /// `I0`.
@@ -346,14 +447,8 @@ fn fp_core(x: f64, w: usize, d: usize, k: i32) -> Option<Buf> {
     Some(s)
 }
 
-pub fn fp(x: f64, w: usize, d: usize, k: i32) -> String {
-    if !x.is_finite() {
-        return fp_ref(x, w, d, k);
-    }
-    match fp_core(x, w, d, k) {
-        Some(s) => rjust_bytes(s.bytes(), w),
-        None => fp_ref(x, w, d, k),
-    }
+pub fn fp(x: f64, w: usize, d: usize, k: i32) -> Text {
+    Text::of(w, |dst| fp_into(x, d, k, dst))
 }
 
 /// Right-justify `s` into dst (stars if it does not fit).
@@ -484,18 +579,18 @@ pub fn i_into(v: i32, dst: &mut [u8]) {
 }
 
 /// `Fw.d` (scale factor 0).
-pub fn f(x: f64, w: usize, d: usize) -> String {
+pub fn f(x: f64, w: usize, d: usize) -> Text {
     fp(x, w, d, 0)
 }
 
 /// `kP,Ew.d` with the default exponent field (gfortran). Same rules as
 /// `ep_ref`, without heap strings.
-pub fn ep(x: f64, w: usize, d: usize, k: i32) -> String {
+pub fn ep(x: f64, w: usize, d: usize, k: i32) -> Text {
     use std::fmt::Write;
     let neg = x.is_sign_negative();
     let ax = x.abs();
     if !ax.is_finite() {
-        return ep_ref(x, w, d, k);
+        return ep_ref(x, w, d, k).into();
     }
     let nsig: usize = if k > 0 { d + 1 } else { d };
     let mut mant = Buf::new();
@@ -517,7 +612,7 @@ pub fn ep(x: f64, w: usize, d: usize, k: i32) -> String {
     } else {
         let mut raw = Buf::new();
         if write!(raw, "{:.*e}", nsig.saturating_sub(1), ax).is_err() {
-            return ep_ref(x, w, d, k);
+            return ep_ref(x, w, d, k).into();
         }
         let r = raw.bytes();
         let p = r.iter().position(|&c| c == b'e').unwrap();
@@ -539,7 +634,7 @@ pub fn ep(x: f64, w: usize, d: usize, k: i32) -> String {
         if k > 0 {
             let kk = k as usize;
             if kk > d + 1 {
-                return ep_ref(x, w, d, k);
+                return ep_ref(x, w, d, k).into();
             }
             for _ in 0..kk {
                 body.push(b'0');
@@ -559,7 +654,7 @@ pub fn ep(x: f64, w: usize, d: usize, k: i32) -> String {
         let kk = k as usize;
         let m = mant.bytes();
         if kk > m.len() {
-            return ep_ref(x, w, d, k);
+            return ep_ref(x, w, d, k).into();
         }
         for &c in &m[..kk] {
             body.push(c);
@@ -593,7 +688,7 @@ pub fn ep(x: f64, w: usize, d: usize, k: i32) -> String {
         return stars(w);
     }
     if body.over || mant.over {
-        return ep_ref(x, w, d, k);
+        return ep_ref(x, w, d, k).into();
     }
     let bb = body.bytes();
     let sl = neg as usize + bb.len() + ex.n;
@@ -609,18 +704,18 @@ pub fn ep(x: f64, w: usize, d: usize, k: i32) -> String {
         s.push(c);
     }
     if s.over {
-        return ep_ref(x, w, d, k);
+        return ep_ref(x, w, d, k).into();
     }
     rjust_bytes(s.bytes(), w)
 }
 
 /// `Ew.d` (scale factor 0).
-pub fn e(x: f64, w: usize, d: usize) -> String {
+pub fn e(x: f64, w: usize, d: usize) -> Text {
     ep(x, w, d, 0)
 }
 
 /// `1P,Ew.d`, the common NJOY form.
-pub fn e1p(x: f64, w: usize, d: usize) -> String {
+pub fn e1p(x: f64, w: usize, d: usize) -> Text {
     ep(x, w, d, 1)
 }
 
@@ -818,31 +913,43 @@ pub fn field(rec: &[u8], start: usize, w: usize) -> Vec<u8> {
 #[derive(Debug)]
 pub struct ReadError(pub String);
 
-/// A field of a record, blank padded, held on the stack (for the numeric
-/// fields of ENDF lines; `field` is the heap version).
-pub struct Fixed {
-    b: [u8; 128],
-    n: usize,
+/// A field of a record, blank padded (for the numeric fields of ENDF lines;
+/// `field` is the heap version): the bytes of the record, or a copy if the
+/// record ends before the field does.
+pub enum Fixed<'a> {
+    #[doc(hidden)]
+    There(&'a [u8]),
+    #[doc(hidden)]
+    Padded([u8; 128], usize),
 }
 
-impl std::ops::Deref for Fixed {
+impl std::ops::Deref for Fixed<'_> {
     type Target = [u8];
     #[inline]
     fn deref(&self) -> &[u8] {
-        &self.b[..self.n]
+        match self {
+            Fixed::There(b) => b,
+            Fixed::Padded(b, n) => &b[..*n],
+        }
     }
 }
 
 /// `field` without heap allocation (w <= 128).
 #[inline]
-pub fn fieldx(rec: &[u8], start: usize, w: usize) -> Fixed {
-    assert!(w <= 128);
-    let mut f = Fixed { b: [b' '; 128], n: w };
-    if start < rec.len() {
-        let e = (start + w).min(rec.len());
-        f.b[..e - start].copy_from_slice(&rec[start..e]);
+pub fn fieldx(rec: &[u8], start: usize, w: usize) -> Fixed<'_> {
+    match rec.get(start..start + w) {
+        Some(b) => Fixed::There(b),
+        None => padded(rec, start, w),
     }
-    f
+}
+
+#[cold]
+fn padded(rec: &[u8], start: usize, w: usize) -> Fixed<'_> {
+    assert!(w <= 128);
+    let mut b = [b' '; 128];
+    let rest = rec.get(start..).unwrap_or(&[]);
+    b[..rest.len()].copy_from_slice(rest);
+    Fixed::Padded(b, w)
 }
 
 /// `Iw` input (blank-null). Fast path for plain integers; anything else is

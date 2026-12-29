@@ -2708,6 +2708,8 @@ pub(super) fn bach(c: &mut Ctx, known: &mut Option<Bach>, iza1i: i32, iza2: i32,
 
 #[cfg(test)]
 mod tests {
+    use crate::kernels::{PARTICLES, TARGETS};
+    use crate::kernels::check;
     use super::*;
 
     /// A continuum that starts above zero, with so many coefficients that the
@@ -2728,5 +2730,16 @@ mod tests {
         assert_eq!(epnext, 1.0e4);
         let t = groupr.f6ddx(&mut c, 1.0e5, &mut epnext, &mut epmax, 0.0, &cc, 0, 1, 2);
         assert_eq!((t, epnext), (0.5e-6, 1.0e6));
+    }
+
+    #[test]
+    fn bach_as_the_fortran() {
+        let mut c = Ctx::new(crate::fio::Io::detached());
+        let mut known = None;
+        check("groupr.bach", |i, r| {
+            let (j, k, l) = (i.one_of(PARTICLES), i.one_of(PARTICLES), i.one_of(TARGETS));
+            let e = i.mag(16, 23);
+            r.put(bach(&mut c, &mut known, j, k, l, e, i.mag(12, 22)));
+        });
     }
 }

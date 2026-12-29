@@ -1158,7 +1158,7 @@ impl Gaminr {
     fn dspla(&self, c: &mut Ctx, ig: i32, ans: &mut R3, nl: i32, _nz: i32, ng2: i32, ig2lo: i32, igzero: &mut i32) {
         let small = 1.0e-9f64;
         let mut result = [0.0f64; 64];
-        let mut field: Vec<String> = vec![" ".repeat(10); 64];
+        let mut field: Vec<ffmt::Text> = vec!["          ".into(); 64];
         let mfd = self.mfd;
         let mtd = self.mtd;
 

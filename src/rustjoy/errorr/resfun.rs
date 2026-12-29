@@ -1141,6 +1141,7 @@ pub(super) fn eabcmat(a: &M3, b: &M3, c: &mut M3) {
 
 #[cfg(test)]
 mod tests {
+    use crate::kernels::check;
     use super::*;
 
     /// `egnrl` as the Fortran has it, one integral at a time.
@@ -1345,5 +1346,29 @@ mod tests {
         assert_eq!(&c[1..], &a[1..].iter().map(|r| [5.0, r[1], r[2], r[3]]).collect::<Vec<_>>()[..]);
         eabcmat(&a, &a, &mut c);
         assert_eq!((c[1][1], c[2][3], c[3][2]), (30.0, 96.0, 126.0));
+    }
+
+    #[test]
+    fn resonance_routines_as_the_fortran() {
+        check("errorr.efacphi", |i, r| {
+            let l = i.pick(0, 4);
+            let mut p = 0.0;
+            efacphi(l, i.mag(-20, 3), &mut p);
+            r.put(p);
+        });
+        check("errorr.efacts", |i, r| {
+            let l = i.pick(0, 4);
+            let (mut s, mut p) = (0.0, 0.0);
+            efacts(l, i.mag(-20, 3), &mut s, &mut p);
+            r.puts(&[s, p]);
+        });
+        check("errorr.eunfac", |i, r| {
+            let l = i.pick(0, 2);
+            let rho = i.mag(-12, 3);
+            let rhoc = rho * i.flat(0.5, 2.0);
+            let (mut v, mut p) = (0.0, 0.0);
+            eunfac(l, rho, rhoc, i.pick(1, 2) as f64, &mut v, &mut p);
+            r.puts(&[v, p]);
+        });
     }
 }

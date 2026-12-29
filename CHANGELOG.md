@@ -38,12 +38,32 @@ The output of all the modules is the same as before, but for the two cases under
 * Rust: `deck::run_deck_keep` runs a deck and gives back only the tapes that
   the caller names. It frees each other tape when no later card names its unit.
 
+### Breaking changes (Rust)
+
+The next version is thus 0.8.0.
+
+* `ffmt::i`, `f`, `fp`, `e`, `ep`, `e1p` and `util::a10` give an `ffmt::Text`,
+  a short text without a heap allocation, and not a `String`. It is a `str`
+  for a reader (`Deref`); `to_string()` gives the `String`.
+* `fio::Io::read_line` gives a `fio::Line` and not a `Vec<u8>`.
+* `ffmt::Fixed` is an enum that can borrow the record.
+* `util::threads_from_env` gives a `usize`: 1 if `NJOY_THREADS` is not set.
+* The field `recs` of `fio::Unit` is gone, because the records can be in a file:
+  `fio::Io::record` gives one. `fio::Io::units` is a `BTreeMap`.
+
 ### Changed
 
-* The `rustjoy` command uses less memory on large decks: when the tapes that
-  the deck wrote have more than 64 MB, it writes them to their files after each
-  module, as NJOY2016 does, and does not hold them until the end. See
-  `docs/PERFORMANCE.md`.
+* The `rustjoy` command uses less memory: it reads and writes the tapes in
+  their files with a small buffer, as NJOY2016 does, and does not hold them in
+  memory. Its peak memory is lower than that of NJOY2016 in all
+  its 87 test decks. See `docs/PERFORMANCE.md`.
+* Faster: runs that stop with an error, HEATR with File 6 data, and the R-matrix
+  limited resonances of RECONR with a background.
+* The `rustjoy` command uses one thread if `NJOY_THREADS` is not set. Before, it
+  used all the CPUs. Each thread needs memory: with `NJOY_THREADS=4`, some small
+  decks need more than NJOY2016.
+* BROADR with more than one thread uses less memory: the threads read the same
+  points, not a copy.
 * Faster: SIGMA1, RECENT, RECONR and BROADR, and the PREPRO operations that
   get binary NJOY data (for example `Select`). See `docs/PERFORMANCE.md`.
 * Faster, for the cases where an optimised NJOY2016 was faster than rustjoy:

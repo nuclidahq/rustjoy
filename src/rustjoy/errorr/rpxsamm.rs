@@ -369,7 +369,7 @@ impl Errorr {
                     }
                     self.egtwtf(c, ee, &mut enext, &mut idis, &mut wt);
                     e = (ee + eel) / 2.0;
-                    let listing = c.io.out.len();
+                    let listing = c.io.listing_len();
                     self.samm.cssammy(c, e, &mut sigpn, &mut sigan, &mut sigxn, &mmtres, nmtres, ncoef, nresp, ier, &b);
                     if e > enode[nodes] {
                         for n1 in 1..=nmtres + 2 {
@@ -389,7 +389,7 @@ impl Errorr {
                             if (sigpn[n1] - (sigp[n1] + sigpl[n1]) / 2.0).abs() > eps * sigpn[n1] + epm {
                                 ee = e;
                                 // (a message comes each time)
-                                known = c.io.out.len() == listing;
+                                known = c.io.listing_len() == listing;
                                 continue 'l110;
                             }
                         }
@@ -492,10 +492,27 @@ impl Errorr {
         if ngn < 1 || nmt < 1 || nresp < 1 {
             return;
         }
-        let nonzero: Vec<(usize, usize, f64)> = (0..nresp * nresp)
-            .map(|k| (k / nresp, k % nresp))
-            .map(|(i, j)| (i as usize, j as usize, cov[(i + 1, j + 1)]))
-            .filter(|x| x.2 != zero)
+        // cov(i,j) for each i is one run of memory, and the part of each run
+        // that has values which are not zero (no list of them: it can be
+        // larger than cov)
+        let (n, step) = (nresp as usize, cov.n1);
+        for i in 0..n {
+            for j in 0..i {
+                cov.v.swap(i * step + j, j * step + i);
+            }
+        }
+        let mut nonzero = 0usize;
+        let part: Vec<(u32, u32)> = cov
+            .v
+            .chunks_exact(step)
+            .take(n)
+            .map(|v| {
+                let v = &v[..n];
+                nonzero += v.iter().filter(|x| **x != zero).count();
+                let first = v.iter().position(|x| *x != zero).unwrap_or(0);
+                let end = v.iter().rposition(|x| *x != zero).map_or(0, |k| k + 1);
+                (first as u32, end as u32)
+            })
             .collect();
         // sens(n2,ig2) for each j is one run of memory
         let run = (nmt * ngn) as usize;
@@ -505,26 +522,47 @@ impl Errorr {
         let finite = sens.iter().chain(cov.v.iter()).all(|x| x.is_finite());
         // rows(n2,ig2,n1) of crr for one ig
         let fold = |ig: usize, rows: &mut [f64]| {
-            for &(i, j, tmp) in &nonzero {
-                let (si, sj) = (&sens[i * run + ig * nmt..][..nmt], &sens[j * run..][..run]);
-                for (rows, &s) in rows.chunks_exact_mut(run).zip(si) {
-                    if s == zero && finite {
+            for (i, &(first, end)) in part.iter().enumerate() {
+                let si = &sens[i * run + ig * nmt..][..nmt];
+                let (first, end) = (first as usize, end as usize);
+                for (j, &tmp) in (first..end).zip(&cov.v[i * step + first..]) {
+                    if tmp == zero {
                         continue;
                     }
-                    let t = tmp * s;
-                    for (r, s) in rows.iter_mut().zip(sj) {
-                        *r = *r + t * s;
+                    let sj = &sens[j * run..][..run];
+                    for (rows, &s) in rows.chunks_exact_mut(run).zip(si) {
+                        if s == zero && finite {
+                            continue;
+                        }
+                        let t = tmp * s;
+                        for (r, s) in rows.iter_mut().zip(sj) {
+                            *r = *r + t * s;
+                        }
                     }
                 }
             }
         };
-        let mut all = vec![0.0f64; ngn as usize * nmt * run];
-        let work = nonzero.len() * all.len();
-        let threads = if work < 1_000_000 { 1 } else { c.threads().min(ngn as usize) };
-        let next = std::sync::Mutex::new(all.chunks_exact_mut(nmt * run).enumerate());
-        let some = || loop {
-            let Some((ig, rows)) = next.lock().unwrap().next() else { break };
-            fold(ig, rows);
+        let work = nonzero * ngn as usize * nmt * run;
+        let threads = if work < 1_000_000 { 1 } else { c.threads.min(ngn as usize) };
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let ngn = ngn as usize;
+        let crr = std::sync::Mutex::new(&mut self.crr);
+        let some = || {
+            let mut rows = vec![0.0f64; nmt * run];
+            loop {
+                let ig = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if ig >= ngn {
+                    break;
+                }
+                rows.fill(0.0);
+                fold(ig, &mut rows);
+                let mut crr = crr.lock().unwrap();
+                for (k, x) in rows.iter().enumerate() {
+                    let (n2, ig2, n1) = (k % nmt, k % run / nmt, k / run);
+                    // (as crr_off)
+                    crr[ig + ngn * (ig2 + ngn * (n1 + nmt * n2))] = *x;
+                }
+            }
         };
         std::thread::scope(|scope| {
             for _ in 1..threads {
@@ -532,11 +570,6 @@ impl Errorr {
             }
             some();
         });
-        for (k, x) in all.into_iter().enumerate() {
-            let (n2, ig2, n1, ig) = (k % nmt, k % run / nmt, k / run % nmt, k / run / nmt);
-            let r = self.crr_off(ig as i32 + 1, ig2 as i32 + 1, n1 as i32 + 1, n2 as i32 + 1);
-            self.crr[r] = x;
-        }
     }
 
     /// `akxy(n2,n1,k)`; the Fortran reads outside the array when no ek

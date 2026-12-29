@@ -2,13 +2,13 @@
 
 Each directory here is an NJOY input deck (`input`) with the tapes that it
 reads (`tapeNN`). The tapes are links to the ENDF files in [`endf/`](endf).
-Together, the examples use 22 of the 23 modules of NJOY2016 (all but
-POWR).
+Together, the examples use all 23 modules of NJOY2016.
 
 | Example | Modules | Tapes | From |
 | --- | --- | --- | --- |
 | `h2-reconr` | reconr | tape20: H-2 (ENDF/B-VIII.0) | NJOY2016 test 84 |
 | `h2-errorr` | moder, reconr, broadr, errorr, groupr | tape20: H-2 (ENDF/B-VIII.0) | new (MF33 covariances from a PENDF tape and from a GROUPR tape) |
+| `h2-powr` | moder, reconr, broadr, groupr, powr | tape20: H-2 (ENDF/B-VIII.0) | new (EPRI-CELL fast library for one nuclide; no NJOY2016 test calls powr) |
 | `h2-covr` | moder, reconr, broadr, errorr, covr | tape20: H-2 (ENDF/B-VIII.0) | new (COVR plot option in color with a list of pairs and with card 2', and the library option) |
 | `h2-viewr` | moder, reconr, broadr, errorr, covr, viewr | tape20: H-2 (ENDF/B-VIII.0) | new (VIEWR draws the two COVR plot files as PostScript) |
 | `h2-matxsr` | moder, reconr, broadr, groupr, matxsr | tape20: H-2 (ENDF/B-VIII.0) | new (MATXS files, text and binary, with neutron scattering and photon production at two temperatures) |

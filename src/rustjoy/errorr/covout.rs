@@ -996,7 +996,7 @@ impl Errorr {
             c.io.so(&format!(" ----- {}", join_groups(&dashes, 2)));
             for ig in 1..=ngn {
                 let mut nonzero = false;
-                let mut s = ffmt::i(ig, 5);
+                let mut s = String::from(ffmt::i(ig, 5));
                 for ia in 1..=ndiff {
                     let v = csig[(ig, ia - 1 + nmtst)];
                     if v != 0.0 {

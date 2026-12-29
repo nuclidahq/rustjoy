@@ -76,3 +76,11 @@ pkg-fmt = "zip"
 opt-level = 2
 debug = 1
 overflow-checks = false
+
+# `cargo test --profile checked`: the same program, but it checks its own short
+# cuts while it runs. A work array that is not cleared is filled with NaN, a
+# faster search is compared with the search of the Fortran, and the standard
+# library checks the unsafe calls.
+[profile.checked]
+inherits = "release"
+debug-assertions = true

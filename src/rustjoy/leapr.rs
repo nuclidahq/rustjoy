@@ -518,14 +518,10 @@ impl Leapr {
         }
         // exp(-m*delta) for the convolution (the same values the Fortran
         // computes again inside the loop)
-        let ntab = ntot.max(np1) + 1;
-        let mut etab = vec![0.0f64; ntab];
-        for m in 0..ntab {
-            etab[m] = exp(-(m as f64 * deltab));
-        }
+        let etab: Vec<f64> = (0..=np1).map(|m| exp(-(m as f64 * deltab))).collect();
         for n in 2..=maxn {
             let npn = np + npl - 1;
-            let ckk = convol(&p, &tlast, &mut tnow, np, npl, npn, deltab, &etab);
+            let ckk = convol(&p, &tlast, &mut tnow, np, npl, npn, deltab, &etab, iprint == 2);
             if iprint == 2 {
                 c.io.so(&format!("     {}{}", i(n, 5), f(ckk, 12, 5)));
             }
@@ -837,7 +833,7 @@ impl Leapr {
                 // parallel (see `trans_pre`); sb is then set at the end of
                 // the alpha to what the serial loop leaves in it.
                 let nbt = nsd;
-                let (pre, info) = trans_pre(&sd, nbt, delta, &lap, &betan, nbeta, ndmax, al, f0, &sb, c.threads());
+                let (pre, info) = trans_pre(&sd, nbt, delta, &lap, &betan, nbeta, ndmax, al, f0, &sb, c.threads);
                 let mut sbw: Option<RV> = None;
                 for ibeta in 1..=nbeta {
                     crate::cancel::check();
@@ -2436,8 +2432,11 @@ fn terpt(tn: &RV, ntn: i32, delta: f64, be: f64) -> f64 {
 }
 
 /// Next term of the phonon expansion: convolve t1 with tlast into tnext.
-/// `etab[m]` is exp(-m*delta). Returns the integral check ckk.
-fn convol(t1: &RV, tlast: &RV, tnext: &mut RV, n1: i32, nl: i32, nn: i32, delta: f64, etab: &[f64]) -> f64 {
+/// `etab[m]` is exp(-m*delta), for m up to n1. Returns the integral check
+/// ckk if `check`, else 0: it is only for the listing.
+fn convol(
+    t1: &RV, tlast: &RV, tnext: &mut RV, n1: i32, nl: i32, nn: i32, delta: f64, etab: &[f64], check: bool,
+) -> f64 {
     let tiny = 1.0e-30f64;
     let mut ckk = 0.0f64;
     for k in 1..=nn {
@@ -2469,6 +2468,9 @@ fn convol(t1: &RV, tlast: &RV, tnext: &mut RV, n1: i32, nl: i32, nn: i32, delta:
             tk = 0.0;
         }
         tnext[k] = tk;
+        if !check {
+            continue;
+        }
         let mut cc = tk;
         let be = (k - 1) as f64 * delta;
         // etab[m] is exp(-(m*delta)): the same operations
@@ -3633,5 +3635,45 @@ fn formf(lat: i32, l1: i32, l2: i32, l3: i32) -> f64 {
     } else {
         // (formf is not set in the Fortran)
         0.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::kernels::check;
+    use super::*;
+
+    #[test]
+    fn bessel_and_statistics_as_the_fortran() {
+        let mut c = Ctx::new(crate::fio::Io::detached());
+        check("leapr.besk1", |i, r| r.put(besk1(i.mag(-12, 6))));
+        check("leapr.bfact", |i, r| {
+            let (x, dwc, betai) = (i.mag(-12, 5), i.mag(-6, 2), i.mag(-4, 3));
+            let (mut zero, mut plus, mut minus) = (0.0, [0.0; 51], [0.0; 51]);
+            bfact(x, &mut zero, &mut plus, &mut minus, dwc, betai);
+            r.put(zero);
+            r.puts(&plus[1..]);
+            r.puts(&minus[1..]);
+        });
+        check("leapr.terps", |i, r| {
+            let l = i.pick(2, 100);
+            let mut sd = RV::new(100);
+            sd.0[..l as usize].fill_with(|| i.mag(-40, 2));
+            let a = i.mag(-8, -2);
+            let b = i.flat(0.0, 1.1) * (a * l as f64);
+            r.put(terps(&sd, l, a, b));
+        });
+        check("leapr.bt", |i, r| {
+            let j = i.pick(0, 6);
+            r.put(bt(j, i.mag(-6, 3)));
+        });
+        check("leapr.sumh", |i, r| {
+            let (j, k) = (i.pick(0, 6), i.pick(0, 6));
+            r.put(sumh(&mut c, j, k, i.mag(-10, 3)));
+        });
+        check("leapr.formf", |i, r| {
+            let (j, k, l) = (i.pick(1, 5), i.pick(0, 9), i.pick(0, 9));
+            r.put(formf(j, k, l, i.pick(0, 20)));
+        });
     }
 }

@@ -31,8 +31,8 @@ gfortran on Linux x86-64). The
 [README](https://github.com/nuclidahq/rustjoy#readme) tells how this is
 checked, with the results for each module.
 
-`NJOY_THREADS=n` sets the number of threads (default: the number of CPUs).
-The output is the same for each number.
+`NJOY_THREADS=n` sets the number of threads (default: 1). More threads can
+be faster, but each needs more memory. The output is the same for each number.
 
 `rustjoy --version` (or `-V`) prints the version of rustjoy and of the
 NJOY2016 it ports.

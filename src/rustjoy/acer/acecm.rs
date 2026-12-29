@@ -276,7 +276,7 @@ fn zero_pad(v: i32, w: usize) -> String {
 /// The saved variables of `typen` (`save hl,i`).
 #[derive(Default)]
 pub struct Typen {
-    hl: [String; 4],
+    hl: [ffmt::Text; 4],
     i: i32,
 }
 
@@ -287,7 +287,7 @@ impl Acer {
     pub fn typen(&mut self, c: &mut Ctx, xss: &RV, l: i32, nout: i32, iflag: i32) {
         let t = &mut self.typen;
         if iflag == 3 && nout > 1 && t.i < 4 {
-            c.io.write_line(nout, &t.hl[..t.i.max(0) as usize].concat());
+            c.io.write_line(nout, &t.hl[..t.i.max(0) as usize].iter().cloned().collect::<String>());
         } else {
             // mod(l-1,4): the sign of l-1, as Rust %
             t.i = (l - 1) % 4 + 1;
@@ -305,7 +305,7 @@ impl Acer {
                 t.hl[k] = ffmt::e1p(xss[l], 20, 11);
             }
             if t.i == 4 {
-                c.io.write_line(nout, &t.hl.concat());
+                c.io.write_line_args(nout, format_args!("{}{}{}{}", t.hl[0], t.hl[1], t.hl[2], t.hl[3]));
             }
         }
     }
@@ -951,4 +951,25 @@ pub fn ptitle(iverf: i32, mt: i32, izai: i32) -> String {
         }
     }
     String::from_utf8_lossy(&b).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::kernels::{PARTICLES, TARGETS};
+    use crate::kernels::check;
+    use super::*;
+
+    #[test]
+    fn kalbach_as_the_fortran() {
+        let mut c = Ctx::new(crate::fio::Io::detached());
+        check("acecm.bachaa", |i, r| {
+            let (j, k, l) = (i.one_of(PARTICLES), i.one_of(PARTICLES), i.one_of(TARGETS));
+            let e = i.mag(16, 23);
+            r.put(bachaa(&mut c, j, k, l, e, i.mag(12, 22)));
+        });
+        check("acecm.eavl", |i, r| {
+            let (a, b, c, d) = (i.mag(-12, 3), i.mag(-3, 3), i.mag(-3, 3), i.flat(-1.0, 1.0));
+            r.put(eavl(a, 1.0, b, c, d, (1 - 2 * i.pick(0, 1)) as f64));
+        });
+    }
 }

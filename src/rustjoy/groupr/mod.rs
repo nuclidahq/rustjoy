@@ -61,7 +61,7 @@ fn a11(s: &str) -> String {
 /// given fields, as libgfortran writes them: a full first or inner group
 /// is followed by the slash of the group (an empty record when no field
 /// is left), and format reversion starts one more record.
-fn rev_lines(head: &str, f: &[String], n1: usize, cont: &str, n2: usize) -> String {
+fn rev_lines(head: &str, f: &[ffmt::Text], n1: usize, cont: &str, n2: usize) -> String {
     let mut s = String::from(head);
     let k1 = f.len().min(n1);
     for x in &f[..k1] {

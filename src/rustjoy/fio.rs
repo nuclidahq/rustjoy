@@ -14,7 +14,7 @@ use std::io::{BufRead, Write};
 use std::sync::Arc;
 
 use crate::ffmt;
-use crate::records::FileRest;
+use crate::disk::FileTape;
 use crate::tape::{Mode, RecordBuf, Records, TapeStore};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -26,12 +26,81 @@ pub enum Status {
 
 pub struct Unit {
     pub formatted: bool,
-    pub recs: Records,
-    /// what is not read yet of the tape's file
-    rest: Option<FileRest>,
+    body: Body,
     pub pos: usize,
     pub path: Option<String>,
     pub dirty: bool,
+}
+
+/// Where the records of a unit are.
+enum Body {
+    /// in memory, for a run in a program
+    Memory(Records),
+    /// in a file, for the `rustjoy` command
+    File(FileTape),
+    /// with [`Io::copy_rec`], which uses them
+    Away,
+}
+
+/// An error of a read or write of a file, which stops the program.
+fn file_error(e: std::io::Error) -> ! {
+    let text = e.to_string();
+    fatal_runtime(&format!("Fortran runtime error: {}", text.split(" (os error").next().unwrap()))
+}
+
+impl Body {
+    /// Record `i`, if there is one. The records before it were read or
+    /// written.
+    fn get(&mut self, i: usize) -> Option<&[u8]> {
+        match self {
+            Body::Memory(r) => r.get(i),
+            Body::File(f) => f.get(i).unwrap_or_else(|e| file_error(e)),
+            Body::Away => unreachable!(),
+        }
+    }
+
+    /// Write record `i`, which is the last one then: a write ends the tape
+    /// after the record that it writes.
+    fn write(&mut self, i: usize, rec: Rec) {
+        match self {
+            Body::Memory(r) => {
+                // (copied first if they are shared)
+                let r = Arc::make_mut(r);
+                r.truncate(i);
+                match rec {
+                    Rec::Bytes(b) => r.push(b),
+                    Rec::Reals(head, v) => r.push_reals(head, v),
+                    Rec::From(Body::Memory(from), k) => r.push_from(from, k),
+                    Rec::From(from, k) => r.push(from.get(k).unwrap()),
+                }
+            }
+            Body::File(f) => {
+                let r = match rec {
+                    Rec::Bytes(b) => f.write(i, |t| t.extend_from_slice(b)),
+                    Rec::Reals(head, v) => f.write(i, |t| {
+                        t.reserve(head.len() + 8 * v.len() + 4);
+                        t.extend_from_slice(head);
+                        real_bytes(v, |b| t.extend_from_slice(b));
+                    }),
+                    Rec::From(from, k) => {
+                        let b = from.get(k).unwrap();
+                        f.write(i, |t| t.extend_from_slice(b))
+                    }
+                };
+                r.unwrap_or_else(|e| file_error(e));
+            }
+            Body::Away => unreachable!(),
+        }
+    }
+}
+
+/// A record to write.
+enum Rec<'a> {
+    Bytes(&'a [u8]),
+    /// some bytes, then reals
+    Reals(&'a [u8], &'a [f64]),
+    /// this record of another unit
+    From(&'a mut Body, usize),
 }
 
 impl Unit {
@@ -39,39 +108,73 @@ impl Unit {
         Mode::from_formatted(self.formatted)
     }
 
-    /// The records before the position, to add a record to them: a write
-    /// ends the tape after the record that it writes.
-    fn recs_to_write(&mut self) -> &mut RecordBuf {
-        self.rest = None;
+    /// Write a record at the position.
+    fn write(&mut self, rec: Rec) {
         self.dirty = true;
-        // (copied first if they are shared)
-        let recs = Arc::make_mut(&mut self.recs);
-        recs.truncate(self.pos);
+        self.body.write(self.pos, rec);
         self.pos += 1;
-        recs
     }
 
-    /// True if there is a record at the position. Reads more of the file if
-    /// that is needed to know.
+    /// True if there is a record at the position.
     fn more(&mut self) -> bool {
-        while self.pos >= self.recs.len() {
-            let Some(rest) = &mut self.rest else { return false };
-            match rest.read_part(Arc::make_mut(&mut self.recs)) {
-                Ok(true) => {}
-                Ok(false) => self.rest = None,
-                Err(e) => fatal_runtime(&format!("Fortran runtime error: {}", e)),
-            }
+        match &mut self.body {
+            Body::File(f) => f.has(self.pos).unwrap_or_else(|e| file_error(e)),
+            b => b.get(self.pos).is_some(),
         }
-        true
     }
 
-    /// The number of the record at the position, which is read now.
-    fn next(&mut self, nun: i32) -> usize {
-        if !self.more() {
+    /// The record at the position, which is read now.
+    fn next(&mut self, nun: i32) -> &[u8] {
+        let Some(r) = self.body.get(self.pos) else {
             fatal_runtime(&format!("Fortran runtime error: End of file (unit {})", nun));
-        }
+        };
         self.pos += 1;
-        self.pos - 1
+        r
+    }
+}
+
+/// A copy of a formatted record: on the stack, unless it is long.
+pub enum Line {
+    #[doc(hidden)]
+    Short([u8; 88], u8),
+    #[doc(hidden)]
+    Long(Vec<u8>),
+}
+
+impl Line {
+    #[inline]
+    fn new(s: &[u8]) -> Line {
+        let mut b = [0; 88];
+        match b.get_mut(..s.len()) {
+            Some(to) => {
+                to.copy_from_slice(s);
+                Line::Short(b, s.len() as u8)
+            }
+            None => Line::Long(s.to_vec()),
+        }
+    }
+}
+
+impl std::ops::Deref for Line {
+    type Target = [u8];
+    #[inline]
+    fn deref(&self) -> &[u8] {
+        match self {
+            Line::Short(b, n) => &b[..*n as usize],
+            Line::Long(v) => v,
+        }
+    }
+}
+
+/// Give `put` the bytes of the reals in a record, in one or more parts.
+#[inline]
+pub(crate) fn real_bytes(v: &[f64], mut put: impl FnMut(&[u8])) {
+    if cfg!(target_endian = "little") {
+        // SAFETY: a real is 8 bytes, each with a value, in the order of the
+        // record.
+        put(unsafe { std::slice::from_raw_parts(v.as_ptr().cast(), std::mem::size_of_val(v)) });
+    } else {
+        v.iter().for_each(|x| put(&x.to_le_bytes()));
     }
 }
 
@@ -98,11 +201,8 @@ impl RecW {
         self
     }
     pub fn rs(&mut self, v: &[f64]) -> &mut Self {
-        let n = self.b.len();
-        self.b.resize(n + 8 * v.len(), 0);
-        for (d, x) in self.b[n..].chunks_exact_mut(8).zip(v) {
-            d.copy_from_slice(&x.to_le_bytes());
-        }
+        self.b.reserve(8 * v.len());
+        real_bytes(v, |b| self.b.extend_from_slice(b));
         self
     }
 }
@@ -172,13 +272,20 @@ pub struct Io {
     pub units: BTreeMap<i32, Unit>,
     /// the tapes that units open and close
     pub tapes: TapeStore,
-    /// the listing (nsyso)
+    /// the listing (nsyso), or its last part if it goes to a file
     pub out: Vec<u8>,
+    /// the file for the listing, and the bytes that are in it
+    listing: Option<(&'static str, Option<std::fs::File>, usize)>,
     pub input: ListInput,
     /// worker mode (see `detached`): nothing is written anywhere
     pub quiet: bool,
     /// set in worker mode when anything tried to write
     pub touched: bool,
+    /// the process is only for this run (the `rustjoy` program): an error of
+    /// NJOY ends it at once, see `cli::run_program`
+    pub(crate) ends_process: bool,
+    /// the buffer of `with_text`
+    text: String,
     /// the terminal output (nsyse), when it is kept here; None: it goes to
     /// standard output
     pub term: Option<Vec<u8>>,
@@ -203,8 +310,11 @@ impl Io {
             units: BTreeMap::new(),
             tapes,
             out: Vec::new(),
+            listing: None,
             input,
             quiet: false,
+            ends_process: false,
+            text: String::new(),
             touched: false,
             term: None,
         })
@@ -220,8 +330,11 @@ impl Io {
             units: BTreeMap::new(),
             tapes: TapeStore::new(),
             out: Vec::new(),
+            listing: None,
             input: ListInput::new(Vec::new()),
             quiet: true,
+            ends_process: false,
+            text: String::new(),
             touched: false,
             term: None,
         })
@@ -236,6 +349,38 @@ impl Io {
         }
         self.out.extend_from_slice(s.as_bytes());
         self.out.push(b'\n');
+        self.listed();
+    }
+
+    /// The listing goes to the file `name`, a part at a time, and is not
+    /// kept.
+    pub(crate) fn list_to(&mut self, name: &'static str) {
+        self.listing = Some((name, None, 0));
+    }
+
+    fn listed(&mut self) {
+        if self.listing.is_some() && self.out.len() >= 1 << 14 {
+            self.flush_listing();
+        }
+    }
+
+    /// Write the listing up to here to its file.
+    pub(crate) fn flush_listing(&mut self) {
+        if let Some((name, file, n)) = &mut self.listing {
+            if file.is_none() {
+                *file = std::fs::File::create(*name).ok();
+            }
+            if let Some(f) = file {
+                let _ = f.write_all(&self.out);
+            }
+            *n += self.out.len();
+            self.out.clear();
+        }
+    }
+
+    /// The number of bytes in the listing.
+    pub fn listing_len(&self) -> usize {
+        self.out.len() + self.listing.as_ref().map_or(0, |l| l.2)
     }
 
     /// As [`Io::so`], but each `char` of `s` (up to U+00FF) is one byte.
@@ -246,6 +391,7 @@ impl Io {
         }
         self.out.extend(s.chars().map(|c| c as u32 as u8));
         self.out.push(b'\n');
+        self.listed();
     }
 
     /// Write to the terminal (nsyse).
@@ -265,39 +411,72 @@ impl Io {
         let _ = h.write_all(b"\n");
     }
 
-    /// Give the records of every changed unit to the tape store (as the end
-    /// of the program writes the files of the units that are still open).
-    /// The units stay open.
+    /// Give the records of every changed unit to the tape store, or complete
+    /// its file (as the end of the program writes the files of the units that
+    /// are still open). The units stay open.
     pub fn flush_all(&mut self) {
         if self.quiet {
             return;
         }
-        for (_, u) in self.units.iter_mut() {
-            if u.dirty {
-                if let Some(p) = &u.path {
-                    // the store gets a copy of the Arc, so trim the records
-                    // here: a stored tape needs no room to grow
-                    if let Some(r) = Arc::get_mut(&mut u.recs) {
-                        r.shrink_to_fit();
+        for u in self.units.values_mut().filter(|u| u.dirty) {
+            let mode = u.mode();
+            if let Some(p) = &u.path {
+                match &mut u.body {
+                    Body::Memory(recs) => {
+                        // the store gets a copy of the Arc, so trim the records
+                        // here: a stored tape needs no room to grow
+                        if let Some(r) = Arc::get_mut(recs) {
+                            r.shrink_to_fit();
+                        }
+                        self.tapes.write(p, mode, Arc::clone(recs));
                     }
-                    self.tapes.write(p, Mode::from_formatted(u.formatted), Arc::clone(&u.recs));
+                    Body::File(f) => {
+                        // (no error here: this can be after one)
+                        if let Err(e) = f.finish() {
+                            eprintln!("cannot write {p}: {e}");
+                        }
+                    }
+                    Body::Away => {}
                 }
-                u.dirty = false;
             }
+            u.dirty = false;
         }
         let _ = std::io::stdout().flush();
     }
 
-    /// The records of a tape that a unit opens, or None if there is no such
-    /// tape.
-    fn open_tape(&self, path: &str, mode: Mode) -> Option<(Records, Option<FileRest>)> {
+    /// The tape that a unit opens, or None if there is no such tape.
+    fn open_tape(&self, path: &str, mode: Mode) -> Option<Body> {
         if self.tapes.is_freed(path) {
             // NJOY2016 would read the tape here: do not go on without it
             fatal_runtime(&format!(
                 "{path} is needed again, but it was freed: no card after its last use names it. Add {path} to the tapes to keep"
             ));
         }
-        self.tapes.open(path, mode)
+        if self.tapes.is_file(path) {
+            match FileTape::open(path, mode) {
+                Ok(f) => return Some(Body::File(f)),
+                Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {}
+                Err(_) => return None,
+            }
+        }
+        self.tapes.read(path, mode).map(Body::Memory)
+    }
+
+    /// A new tape for a unit (without a path: a scratch tape).
+    fn new_tape(&mut self, path: Option<&str>, mode: Mode) -> Body {
+        if self.tapes.has_files() {
+            match path {
+                None => return Body::File(FileTape::scratch(mode)),
+                Some(p) => {
+                    if let Ok(f) = FileTape::create(p, mode) {
+                        self.tapes.made_file(p);
+                        return Body::File(f);
+                    }
+                    // the end of the run reports the error
+                }
+            }
+        }
+        Body::Memory(Records::new(RecordBuf::for_mode(mode)))
     }
 
     pub fn open(&mut self, nun: i32, formatted: bool, status: Status, path: Option<&str>) {
@@ -309,27 +488,18 @@ impl Io {
             }
             self.close(nun, false);
         }
-        let mut recs = Records::new(RecordBuf::for_mode(Mode::from_formatted(formatted)));
-        let mut rest = None;
-        let mut dirty = false;
-        match status {
-            Status::Old => {
-                let p = path.unwrap();
-                match self.open_tape(p, Mode::from_formatted(formatted)) {
-                    Some(r) => (recs, rest) = r,
-                    None => fatal_runtime(&format!(
-                        "Fortran runtime error: Cannot open file '{}': No such file or directory",
-                        p
-                    )),
-                }
-            }
-            Status::New => {
-                dirty = true;
-            }
-            Status::Scratch => {}
-        }
-        let path = if status == Status::Scratch { None } else { path.map(|s| s.to_string()) };
-        self.units.insert(nun, Unit { formatted, recs, rest, pos: 0, path, dirty });
+        let mode = Mode::from_formatted(formatted);
+        let path = if status == Status::Scratch { None } else { path };
+        let body = if status == Status::Old {
+            let p = path.unwrap();
+            self.open_tape(p, mode).unwrap_or_else(|| {
+                fatal_runtime(&format!("Fortran runtime error: Cannot open file '{}': No such file or directory", p))
+            })
+        } else {
+            self.new_tape(path, mode)
+        };
+        let path = path.map(|s| s.to_string());
+        self.units.insert(nun, Unit { formatted, body, pos: 0, path, dirty: status == Status::New });
     }
 
     fn unit(&mut self, nun: i32, formatted: bool) -> &mut Unit {
@@ -338,11 +508,11 @@ impl Io {
             // implicit open, as gfortran does with fort.N
             // (gfortran creates the file when it does not exist)
             let path = format!("fort.{}", nun);
-            let old = self.open_tape(&path, Mode::from_formatted(formatted));
+            let mode = Mode::from_formatted(formatted);
+            let old = self.open_tape(&path, mode);
             let dirty = old.is_none();
-            let new = || Records::new(RecordBuf::for_mode(Mode::from_formatted(formatted)));
-            let (recs, rest) = old.unwrap_or_else(|| (new(), None));
-            self.units.insert(nun, Unit { formatted, recs, rest, pos: 0, path: Some(path), dirty });
+            let body = old.unwrap_or_else(|| self.new_tape(Some(&path), mode));
+            self.units.insert(nun, Unit { formatted, body, pos: 0, path: Some(path), dirty });
         }
         let u = self.units.get_mut(&nun).unwrap();
         if u.formatted != formatted {
@@ -378,9 +548,12 @@ impl Io {
 
     pub fn close(&mut self, nun: i32, _delete: bool) {
         if let Some(u) = self.units.remove(&nun) {
-            if u.dirty {
-                if let Some(p) = &u.path {
-                    self.tapes.write(p, u.mode(), u.recs);
+            let mode = u.mode();
+            if let Some(p) = u.path.filter(|_| u.dirty) {
+                match u.body {
+                    Body::Memory(recs) => self.tapes.write(&p, mode, recs),
+                    Body::File(mut f) => f.finish().unwrap_or_else(|e| file_error(e)),
+                    Body::Away => {}
                 }
             }
         }
@@ -391,34 +564,69 @@ impl Io {
     }
 
     /// Read one formatted record.
-    pub fn read_line(&mut self, nun: i32) -> Vec<u8> {
-        let u = self.unit(nun, true);
-        let p = u.next(nun);
-        u.recs[p].to_vec()
+    pub fn read_line(&mut self, nun: i32) -> Line {
+        Line::new(self.unit(nun, true).next(nun))
     }
 
     /// Write one formatted record.
     /// `write_line` of an ASCII byte string.
     pub fn write_line_bytes(&mut self, nun: i32, s: &[u8]) {
-        self.unit(nun, true).recs_to_write().push(s);
+        self.unit(nun, true).write(Rec::Bytes(s));
     }
 
     pub fn write_line(&mut self, nun: i32, s: &str) {
-        self.unit(nun, true).recs_to_write().push(s.as_bytes());
+        self.write_line_bytes(nun, s.as_bytes());
+    }
+
+    /// `write_line` of `format_args!`: the text is made in a buffer that
+    /// stays, for the lines that a module writes many of.
+    pub fn write_line_args(&mut self, nun: i32, args: std::fmt::Arguments) {
+        self.with_text(args, |io, s| io.write_line(nun, s));
+    }
+
+    /// `so` of `format_args!`.
+    pub fn so_args(&mut self, args: std::fmt::Arguments) {
+        self.with_text(args, |io, s| io.so(s));
+    }
+
+    fn with_text(&mut self, args: std::fmt::Arguments, put: impl FnOnce(&mut Io, &str)) {
+        let mut text = std::mem::take(&mut self.text);
+        text.clear();
+        std::fmt::Write::write_fmt(&mut text, args).unwrap();
+        put(self, &text);
+        self.text = text;
+    }
+
+    /// The records of unit nun from its start, for list-directed reads. The
+    /// unit itself does not move.
+    pub(crate) fn list_input_of(&mut self, nun: i32) -> ListInput {
+        let u = self.unit(nun, true);
+        let copy = match (&mut u.body, &u.path) {
+            (Body::Memory(r), _) => Some(Body::Memory(Arc::clone(r))),
+            (Body::File(f), Some(p)) => {
+                f.finish().unwrap_or_else(|e| file_error(e));
+                FileTape::open(p, Mode::Text).ok().map(Body::File)
+            }
+            _ => None,
+        };
+        let copy = copy.unwrap_or_else(|| {
+            let mut r = RecordBuf::for_mode(Mode::Text);
+            while let Some(b) = u.body.get(r.len()) {
+                r.push(b);
+            }
+            Body::Memory(Records::new(r))
+        });
+        ListInput::from_source(Box::new(TapeLines(copy, 0)))
     }
 
     /// Read one unformatted record; the caller decodes it.
     pub fn read_rec(&mut self, nun: i32) -> Vec<u8> {
-        let u = self.unit(nun, false);
-        let p = u.next(nun);
-        u.recs[p].to_vec()
+        self.unit(nun, false).next(nun).to_vec()
     }
 
     /// Like read_rec but returns a borrowed record (avoids a copy).
     pub fn read_rec_with<T>(&mut self, nun: i32, f: impl FnOnce(&mut RecR) -> T) -> T {
-        let u = self.unit(nun, false);
-        let p = u.next(nun);
-        let mut rr = RecR { b: &u.recs[p], off: 0 };
+        let mut rr = RecR { b: self.unit(nun, false).next(nun), off: 0 };
         f(&mut rr)
     }
 
@@ -426,30 +634,31 @@ impl Io {
     /// bytes to each unit of `to` (0: no unit).
     pub fn copy_rec(&mut self, nun: i32, to: [i32; 2], n: impl FnOnce(&[u8]) -> usize) {
         let u = self.unit(nun, false);
-        let p = u.next(nun);
-        let len = n(&u.recs[p]);
+        let p = u.pos;
+        let rec = u.next(nun);
+        let (len, whole) = (n(rec), rec.len());
         if to.contains(&nun) {
-            let rec = u.recs[p][..len].to_vec();
+            let rec = rec[..len].to_vec();
             to.into_iter().filter(|&t| t != 0).for_each(|t| self.write_bytes(t, &rec));
             return;
         }
         // the records leave their unit while they are read
-        let from = std::mem::take(&mut u.recs);
+        let mut from = std::mem::replace(&mut u.body, Body::Away);
         for t in to.into_iter().filter(|&t| t != 0) {
-            if len == from[p].len() {
-                self.write_rec_with(t, |recs| recs.push_from(&from, p));
+            if len == whole {
+                self.unit(t, false).write(Rec::From(&mut from, p));
             } else {
-                self.write_bytes(t, &from[p][..len]);
+                self.write_bytes(t, &from.get(p).unwrap()[..len]);
             }
         }
         if let Some(u) = self.units.get_mut(&nun) {
-            u.recs = from;
+            u.body = from;
         }
     }
 
     /// Record i (from 0) of unit nun, which has been read.
-    pub fn record(&self, nun: i32, i: usize) -> &[u8] {
-        &self.units[&nun].recs[i]
+    pub fn record(&mut self, nun: i32, i: usize) -> &[u8] {
+        self.units.get_mut(&nun).unwrap().body.get(i).unwrap()
     }
 
     /// True when the next unformatted read of unit nun would hit the end
@@ -472,16 +681,18 @@ impl Io {
 
     /// `write_rec` for the bytes of a record.
     pub fn write_bytes(&mut self, nun: i32, rec: &[u8]) {
-        self.write_rec_with(nun, |recs| recs.push(rec));
+        self.unit(nun, false).write(Rec::Bytes(rec));
     }
 
     /// `write_rec` for a record that has only reals.
     pub fn write_reals(&mut self, nun: i32, v: &[f64]) {
-        self.write_rec_with(nun, |recs| recs.push_reals(v));
+        self.unit(nun, false).write(Rec::Reals(&[], v));
     }
 
-    fn write_rec_with(&mut self, nun: i32, push: impl FnOnce(&mut RecordBuf)) {
-        push(self.unit(nun, false).recs_to_write());
+    /// `write_rec` for a record of integers, then reals.
+    pub(crate) fn write_ints_reals<const N: usize>(&mut self, nun: i32, ints: [i32; N], v: &[f64]) {
+        let ints = ints.map(i32::to_le_bytes);
+        self.unit(nun, false).write(Rec::Reals(ints.as_flattened(), v));
     }
 }
 
@@ -588,11 +799,47 @@ pub struct ListInput {
     lines: Vec<Vec<u8>>,
     rec: usize,
     /// where the records after `lines` come from; None: `lines` is all
-    source: Option<Box<dyn BufRead + Send>>,
+    source: Option<Box<dyn Lines>>,
+    /// the number of the first record in `lines`: with a source, the records
+    /// that were read are not kept
+    first: usize,
+}
+
+/// Something that gives records one at a time, and None at the end.
+trait Lines: Send {
+    fn next_line(&mut self) -> Option<Vec<u8>>;
+}
+
+struct Reader(Box<dyn BufRead + Send>);
+
+impl Lines for Reader {
+    fn next_line(&mut self) -> Option<Vec<u8>> {
+        let mut buf = Vec::new();
+        match self.0.read_until(b'\n', &mut buf) {
+            Ok(0) => None,
+            Ok(_) => {
+                if buf.last() == Some(&b'\n') {
+                    buf.pop();
+                }
+                Some(buf)
+            }
+            Err(e) => panic!("reading standard input: {}", e),
+        }
+    }
+}
+
+/// The records of a tape from a position.
+struct TapeLines(Body, usize);
+
+impl Lines for TapeLines {
+    fn next_line(&mut self) -> Option<Vec<u8>> {
+        self.1 += 1;
+        self.0.get(self.1 - 1).map(<[u8]>::to_vec)
+    }
 }
 
 enum Tok {
-    Value(Vec<u8>, bool), // text, quoted
+    Value(Line, bool), // text, quoted
     Null,
     Slash,
 }
@@ -610,7 +857,7 @@ impl ListInput {
         if start < text.len() {
             lines.push(text[start..].to_vec());
         }
-        ListInput { lines, rec: 0, source: None }
+        ListInput { lines, rec: 0, source: None, first: 0 }
     }
 
     /// Input that reads its records from `reader` only when a READ needs
@@ -618,28 +865,28 @@ impl ListInput {
     /// way, so a program that writes the deck to a pipe and keeps the pipe
     /// open (OpenMC's `openmc.data.njoy`) gets its run, as with NJOY2016.
     pub fn from_reader(reader: Box<dyn BufRead + Send>) -> Self {
-        ListInput { lines: Vec::new(), rec: 0, source: Some(reader) }
+        ListInput::from_source(Box::new(Reader(reader)))
+    }
+
+    fn from_source(source: Box<dyn Lines>) -> Self {
+        ListInput { lines: Vec::new(), rec: 0, source: Some(source), first: 0 }
+    }
+
+    /// Record `i`, which exists.
+    fn line(&self, i: usize) -> &[u8] {
+        &self.lines[i - self.first]
     }
 
     /// Whether record `i` exists: records up to `i` are read from the
     /// source if they are not read yet.
     fn has_line(&mut self, i: usize) -> bool {
-        while i >= self.lines.len() {
+        while i >= self.first + self.lines.len() {
             let Some(src) = self.source.as_mut() else { return false };
-            let mut buf = Vec::new();
-            match src.read_until(b'\n', &mut buf) {
-                Ok(0) => {
-                    self.source = None;
-                    return false;
-                }
-                Ok(_) => {
-                    if buf.last() == Some(&b'\n') {
-                        buf.pop();
-                    }
-                    self.lines.push(buf);
-                }
-                Err(e) => panic!("reading standard input: {}", e),
-            }
+            let Some(l) = src.next_line() else {
+                self.source = None;
+                return false;
+            };
+            self.lines.push(l);
         }
         true
     }
@@ -731,22 +978,27 @@ impl ListInput {
         }
         let _ = done;
         // the rest of the current record is skipped
+        if self.source.is_some() {
+            let read = (line + 1 - self.first).min(self.lines.len());
+            self.lines.drain(..read);
+            self.first += read;
+        }
         self.rec = line + 1;
         out
     }
 
     fn convert(t: &[u8], quoted: bool, k: Kind) -> Val {
-        let s = String::from_utf8_lossy(t).to_string();
+        let s = || String::from_utf8_lossy(t);
         match k {
             Kind::Int => {
                 if quoted {
                     fatal_runtime("Fortran runtime error: Bad integer for item in list input");
                 }
                 match ffmt::read_i(t) {
-                    Ok(v) if !s.contains('.') => Val::Int(v),
+                    Ok(v) if !t.contains(&b'.') => Val::Int(v),
                     _ => fatal_runtime(&format!(
                         "Fortran runtime error: Bad integer for item in list input: '{}'",
-                        s
+                        s()
                     )),
                 }
             }
@@ -755,11 +1007,11 @@ impl ListInput {
                     fatal_runtime("Fortran runtime error: Bad real number in item of list input");
                 }
                 match ffmt::read_f(t, 0) {
-                    Ok(v) if k == Kind::Real4 => Val::Real(f64::from(real4(&s, v))),
+                    Ok(v) if k == Kind::Real4 => Val::Real(f64::from(real4(&s(), v))),
                     Ok(v) => Val::Real(v),
                     Err(_) => fatal_runtime(&format!(
                         "Fortran runtime error: Bad real number in item of list input: '{}'",
-                        s
+                        s()
                     )),
                 }
             }
@@ -787,7 +1039,7 @@ impl ListInput {
             if !self.has_line(*line) {
                 fatal_runtime("Fortran runtime error: End of file (standard input)");
             }
-            let l = &self.lines[*line];
+            let l = self.line(*line);
             // skip blanks
             while *p < l.len() && (l[*p] == b' ' || l[*p] == b'\t' || l[*p] == b'\r') {
                 *p += 1;
@@ -821,7 +1073,7 @@ impl ListInput {
                 *p += 1;
                 let mut s = Vec::new();
                 loop {
-                    let l = &self.lines[*line];
+                    let l = self.line(*line);
                     if *p >= l.len() {
                         *line += 1;
                         *p = 0;
@@ -844,10 +1096,10 @@ impl ListInput {
                     *p += 1;
                 }
                 self.after_value(line, p, after_comma);
-                return Tok::Value(s, true);
+                return Tok::Value(Line::new(&s), true);
             }
             // unquoted value: up to blank, comma, slash or end of record
-            let l = &self.lines[*line];
+            let l = self.line(*line);
             let start = *p;
             while *p < l.len() {
                 let ch = l[*p];
@@ -868,7 +1120,7 @@ impl ListInput {
                 }
                 *p += 1;
             }
-            let t = l[start..*p].to_vec();
+            let t = Line::new(&l[start..*p]);
             self.after_value(line, p, after_comma);
             return Tok::Value(t, false);
         }
@@ -876,7 +1128,7 @@ impl ListInput {
 
     /// Consume a value separator after a value: blanks and at most one comma.
     fn after_value(&mut self, line: &mut usize, p: &mut usize, after_comma: &mut bool) {
-        let l = &self.lines[*line];
+        let l = self.line(*line);
         while *p < l.len() && (l[*p] == b' ' || l[*p] == b'\t' || l[*p] == b'\r') {
             *p += 1;
         }

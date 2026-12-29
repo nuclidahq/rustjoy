@@ -1,8 +1,13 @@
 # Build and test on each push and pull request.
 #
 # linux: the example decks against the stored NJOY2016 results (made on
-#   Linux x86-64), with the default threads and with one thread, and the
+#   Linux x86-64), with one thread (the default) and with 4 threads, and the
 #   check of the fast number routines against the old ones.
+# checked: the unit tests and the example decks with a program that checks
+#   its own short cuts while it runs (the profile `checked` in Cargo.toml).
+# limits: each module call of the example decks must be faster than optimised
+#   NJOY2016 on the same machine (0.5 ms more is accepted, for the start), and
+#   must use less memory (tools/limits.py).
 # macos: Apple silicon. NJOY2016 is built here with gfortran, and the port
 #   is compared with it directly (macOS libm can change the last bit of
 #   some results, so the Linux checksums do not apply).
@@ -58,12 +63,55 @@ jobs:
         run: cargo build --release --locked --features powr-cards
       - name: Examples against the stored NJOY2016 results
         run: cargo test --release --locked
-      - name: Examples with one thread
-        run: NJOY_THREADS=1 cargo test --release --locked --test examples
+      - name: Examples with 4 threads
+        run: NJOY_THREADS=4 cargo test --release --locked --test examples
       - name: Fast number routines against the old ones
         run: |
           cargo build --release --locked --example ffmt_check
           ./target/release/examples/ffmt_check
+
+  checked:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Tests with the program that checks itself
+        run: cargo test --profile checked --locked --lib --test examples
+
+  limits:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: gfortran
+        run: |
+          command -v gfortran || { sudo apt-get update -q && sudo apt-get install -y -q gfortran; }
+          echo "GFORTRAN=$(gfortran -dumpfullversion)" >> "$GITHUB_ENV"
+      - name: Stored build of NJOY2016
+        id: stored
+        uses: actions/cache@v4
+        with:
+          path: njoy-build
+          key: njoy-O3-${{ env.NJOY2016_COMMIT }}-gfortran-${{ env.GFORTRAN }}
+      - uses: actions/checkout@v4
+        if: steps.stored.outputs.cache-hit != 'true'
+        with:
+          repository: njoy/NJOY2016
+          ref: ${{ env.NJOY2016_COMMIT }}
+          path: njoy2016
+      - name: Build NJOY2016 (optimised)
+        if: steps.stored.outputs.cache-hit != 'true'
+        run: |
+          cmake -S njoy2016 -B njoy-build -DCMAKE_BUILD_TYPE=Release > cmake.log || { cat cmake.log; exit 1; }
+          cmake --build njoy-build --target njoy_executable -j "$(nproc)" > make.log || { tail -50 make.log; exit 1; }
+      - name: Build
+        run: cargo build --release --locked
+      - name: Faster than NJOY2016, with less memory
+        run: python3 tools/limits.py njoy-build/njoy target/release/rustjoy "$RUNNER_TEMP/limits"
 
   macos:
     runs-on: macos-15
@@ -91,8 +139,8 @@ jobs:
         run: cargo build --release --locked
       - name: Examples against NJOY2016 built here
         run: NJOY=$PWD/njoy-build/njoy RUSTJOY_LIVE_ONLY=1 cargo test --release --locked --test examples
-      - name: Examples with one thread
-        run: NJOY_THREADS=1 NJOY=$PWD/njoy-build/njoy RUSTJOY_LIVE_ONLY=1 cargo test --release --locked --test examples
+      - name: Examples with 4 threads
+        run: NJOY_THREADS=4 NJOY=$PWD/njoy-build/njoy RUSTJOY_LIVE_ONLY=1 cargo test --release --locked --test examples
       - name: Fast number routines against the old ones
         run: |
           cargo build --release --locked --example ffmt_check
@@ -117,5 +165,5 @@ jobs:
         run: rustup toolchain install stable --profile minimal && rustup default stable
       - name: Tests and examples against the stored pure-libm results
         run: cargo test --release --locked --features pure-libm
-      - name: Examples with one thread
-        run: NJOY_THREADS=1 cargo test --release --locked --features pure-libm --test examples
+      - name: Examples with 4 threads
+        run: NJOY_THREADS=4 cargo test --release --locked --features pure-libm --test examples

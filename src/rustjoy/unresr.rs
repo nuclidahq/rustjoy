@@ -1912,3 +1912,26 @@ fn uw(rez: f64, aim1: f64) -> (f64, f64) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::kernels::check;
+    use super::*;
+
+    #[test]
+    fn resonance_routines_as_the_fortran() {
+        check("unresr.uunfac", |i, r| {
+            let l = i.pick(0, 2);
+            let rho = i.mag(-12, 3);
+            let rhoc = rho * i.flat(0.5, 2.0);
+            let (mut v, mut p) = (0.0, 0.0);
+            uunfac(l, rho, rhoc, i.pick(1, 2) as f64, &mut v, &mut p);
+            r.puts(&[v, p]);
+        });
+        check("unresr.uw", |i, r| {
+            let a = i.flat(-12.0, 12.0);
+            let (re, im) = uw(a, i.mag(-20, 3));
+            r.puts(&[re, im]);
+        });
+    }
+}

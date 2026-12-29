@@ -10,7 +10,7 @@
 
 use std::alloc::{alloc, dealloc, handle_alloc_error, realloc, Layout};
 use std::fs::File;
-use std::io::{Seek, Write};
+use std::io::Write;
 use std::ops::{Deref, DerefMut};
 use std::path::Path;
 use std::ptr::NonNull;
@@ -230,17 +230,11 @@ impl RecordBuf {
         self.push_with(record.len(), |b| b.extend(record));
     }
 
-    /// Add a record of reals at the end.
-    pub fn push_reals(&mut self, v: &[f64]) {
-        self.push_with(8 * v.len(), |b| {
-            // a piece at a time: `extend` copies bytes
-            for v in v.chunks(64) {
-                let mut piece = [0u8; 512];
-                for (d, x) in piece.chunks_exact_mut(8).zip(v) {
-                    d.copy_from_slice(&x.to_le_bytes());
-                }
-                b.extend(&piece[..8 * v.len()]);
-            }
+    /// Add a record at the end: the bytes `head`, then reals.
+    pub fn push_reals(&mut self, head: &[u8], v: &[f64]) {
+        self.push_with(head.len() + 8 * v.len(), |b| {
+            b.extend(head);
+            crate::fio::real_bytes(v, |part| b.extend(part));
         });
     }
 
@@ -365,7 +359,7 @@ impl RecordBuf {
     /// Give back the memory that the records do not use, if it is much.
     pub fn shrink_to_fit(&mut self) {
         self.truncate_blocks();
-        let kept: usize = self.blocks.iter().filter(|b| b.mapped.is_none()).map(|b| b.len()).sum();
+        let kept: usize = self.blocks.iter().map(|b| b.len()).sum();
         if kept > 2 * self.bytes() + (LARGE >> 1) {
             // a small part of large blocks: a copy, and not the blocks
             *self = self.copied();
@@ -377,42 +371,12 @@ impl RecordBuf {
     }
 
     /// These records in memory that nothing else uses.
-    pub(crate) fn copied(&self) -> RecordBuf {
+    fn copied(&self) -> RecordBuf {
         let mut b = RecordBuf::for_mode(self.mode);
         for r in self.iter() {
             b.push(r);
         }
         b
-    }
-
-    /// The files that these records are mapped from.
-    pub(crate) fn mapped_files(&self) -> impl Iterator<Item = FileId> + '_ {
-        self.blocks.iter().filter_map(|b| b.mapped)
-    }
-
-    /// Add the records of a mapped binary file that start at `from` and
-    /// before `to`, up to one that is not whole. Gives the place after them.
-    fn add_mapped(&mut self, b: &Arc<Block>, from: usize, to: usize) -> usize {
-        let marker = |at: usize| b.get(at..at + 4).map(|m| i32::from_le_bytes(m.try_into().unwrap()));
-        let mut at = from;
-        while at < to {
-            // (the block is not changed, so both markers must be right)
-            let Some(n) = marker(at).filter(|&n| n >= 0) else { break };
-            let end = at + 4 + n as usize;
-            if marker(end) != Some(n) {
-                break;
-            }
-            if at == from && !self.runs.last().is_some_and(|r| r.end == at && Arc::ptr_eq(&self.blocks[r.block], b)) {
-                self.blocks.push(Arc::clone(b));
-                self.runs.push(Run { block: self.blocks.len() - 1, start: at, end: at });
-            }
-            self.ends.push(End::new(self.runs.len() - 1, end));
-            at = end + 4;
-        }
-        if at > from {
-            self.runs.last_mut().unwrap().end = at;
-        }
-        at
     }
 
     /// Drop the blocks at the end that no run uses.
@@ -466,29 +430,18 @@ pub struct FileRest {
     start: Vec<u8>,
     /// the bytes left in the file by its size
     left: u64,
-    /// the file in memory, and the place of the next record in it
-    map: Option<(Arc<Block>, usize)>,
     /// the number of parts that were read: the first ones are smaller
     parts: usize,
 }
 
-/// The device and the number of a file.
-pub(crate) type FileId = (u64, u64);
-
 impl FileRest {
     /// Open a file and read its first records. The rest is None if that is
     /// the whole file.
-    ///
-    /// `map`: a binary file can be mapped, so that its bytes are not copied.
-    /// Then nothing may write into the file or shorten it as long as the
-    /// records are in use ([`RecordBuf::mapped_files`]); to delete it does no
-    /// harm.
-    pub(crate) fn open(path: &Path, mode: Mode, map: bool) -> std::io::Result<(RecordBuf, Option<FileRest>)> {
+    pub(crate) fn open(path: &Path, mode: Mode) -> std::io::Result<(RecordBuf, Option<FileRest>)> {
         let file = File::open(path)?;
         let left = file.metadata().map_or(0, |m| m.len());
-        let map = if map && mode == Mode::Binary { Block::map(&file) } else { None };
         let mut records = RecordBuf::for_mode(mode);
-        let mut rest = FileRest { file, start: Vec::new(), left, map: map.map(|b| (Arc::new(b), 0)), parts: 0 };
+        let mut rest = FileRest { file, start: Vec::new(), left, parts: 0 };
         let more = rest.read_part(&mut records)?;
         Ok((records, more.then_some(rest)))
     }
@@ -496,19 +449,6 @@ impl FileRest {
     /// Read the next part of the file (at least one record, if there is one)
     /// and add its records. False at the end of the file.
     pub(crate) fn read_part(&mut self, records: &mut RecordBuf) -> std::io::Result<bool> {
-        if let Some((b, at)) = &mut self.map {
-            let part = if *at == 0 { FIRST_PART } else { FILE_BLOCK };
-            let to = (*at + part).min(b.len());
-            b.will_read(*at, to);
-            let from = std::mem::replace(at, records.add_mapped(b, *at, to));
-            if *at >= to && *at < b.len() && *at > from {
-                return Ok(true);
-            }
-            // the end, or a record that is not whole: read from there
-            self.left = (b.len() - *at) as u64;
-            self.file.seek(std::io::SeekFrom::Start(*at as u64))?;
-            self.map = None;
-        }
         // one more than the size: the read that finds the end needs room
         let left = usize::try_from(self.left).unwrap_or(usize::MAX).saturating_add(self.start.len() + 1);
         let part = match self.parts {
@@ -622,6 +562,12 @@ impl Newlines {
     }
 }
 
+/// The place of the first newline.
+#[inline]
+pub(crate) fn newline_at(bytes: &[u8]) -> Option<usize> {
+    Newlines::default().next(bytes)
+}
+
 /// A bit for each byte that is a newline, the lowest for the first.
 #[inline]
 fn newline_bits(b: &[u8; 64]) -> u64 {
@@ -652,8 +598,6 @@ pub(crate) struct Block {
     at: NonNull<u8>,
     len: usize,
     capacity: usize,
-    /// a file that is mapped (such a block is only read)
-    mapped: Option<FileId>,
 }
 
 /// The size of a large page.
@@ -669,51 +613,10 @@ mod map {
     use std::ffi::c_void;
     extern "C" {
         pub fn madvise(addr: *mut c_void, length: usize, advice: i32) -> i32;
-        pub fn mmap64(addr: *mut c_void, length: usize, prot: i32, flags: i32, fd: i32, offset: i64) -> *mut c_void;
-        pub fn munmap(addr: *mut c_void, length: usize) -> i32;
     }
 }
 
 impl Block {
-    /// The bytes of a file in the memory of the system, without a copy. None
-    /// for a small file, for one that is not a plain file, or if the system
-    /// refuses.
-    #[cfg(target_os = "linux")]
-    fn map(file: &File) -> Option<Block> {
-        use std::os::{fd::AsRawFd, unix::fs::MetadataExt};
-        const PROT_READ: i32 = 1;
-        const MAP_PRIVATE: i32 = 2;
-        let m = file.metadata().ok()?;
-        let len = usize::try_from(m.len()).ok()?;
-        if !m.is_file() || len < 1 << 16 {
-            return None;
-        }
-        // SAFETY: a new mapping at a place that the system chooses.
-        let at = unsafe { map::mmap64(std::ptr::null_mut(), len, PROT_READ, MAP_PRIVATE, file.as_raw_fd(), 0) };
-        if at as isize == -1 {
-            return None;
-        }
-        Some(Block { at: NonNull::new(at.cast())?, len, capacity: len, mapped: Some((m.dev(), m.ino())) })
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    fn map(_: &File) -> Option<Block> {
-        None
-    }
-
-    /// Ask for these bytes of a mapped file in one call, and not page by page.
-    fn will_read(&self, from: usize, to: usize) {
-        #[cfg(target_os = "linux")]
-        {
-            const MADV_POPULATE_READ: i32 = 22;
-            let from = from & !0xffff;
-            // SAFETY: the range is in this mapping, and the advice does not
-            // change it. After an error each page comes on its first use.
-            unsafe { map::madvise(self.at.as_ptr().add(from).cast(), to - from, MADV_POPULATE_READ) };
-        }
-        let _ = (from, to);
-    }
-
     /// The layout of a block of this capacity: `with_capacity` and
     /// `reserve_exact` give only capacities that `rounded` returns, and a
     /// small block may have come from a `Vec`.
@@ -734,7 +637,7 @@ impl Block {
     fn with_capacity(capacity: usize) -> Block {
         let capacity = Block::rounded(capacity);
         if capacity == 0 {
-            return Block { at: NonNull::dangling(), len: 0, capacity, mapped: None };
+            return Block { at: NonNull::dangling(), len: 0, capacity };
         }
         let layout = Block::layout(capacity);
         // SAFETY: the size is not 0.
@@ -746,7 +649,7 @@ impl Block {
             // what the memory holds. After an error the pages are small.
             unsafe { map::madvise(at.as_ptr().cast(), capacity, MADV_HUGEPAGE) };
         }
-        Block { at, len: 0, capacity, mapped: None }
+        Block { at, len: 0, capacity }
     }
 
     fn capacity(&self) -> usize {
@@ -829,12 +732,6 @@ impl Block {
 
 impl Drop for Block {
     fn drop(&mut self) {
-        #[cfg(target_os = "linux")]
-        if self.mapped.is_some() {
-            // SAFETY: the memory is this mapping.
-            unsafe { map::munmap(self.at.as_ptr().cast(), self.capacity) };
-            return;
-        }
         if self.capacity > 0 {
             // SAFETY: the memory is from this allocator with this layout.
             unsafe { dealloc(self.at.as_ptr(), Block::layout(self.capacity)) };
@@ -851,7 +748,7 @@ impl From<Vec<u8>> for Block {
             return b;
         }
         let mut v = std::mem::ManuallyDrop::new(v);
-        Block { at: NonNull::new(v.as_mut_ptr()).unwrap(), len: v.len(), capacity: v.capacity(), mapped: None }
+        Block { at: NonNull::new(v.as_mut_ptr()).unwrap(), len: v.len(), capacity: v.capacity() }
     }
 }
 
@@ -971,7 +868,7 @@ mod tests {
         for n in [0, 1, 63, 64, 65, 1000] {
             let v: Vec<f64> = (0..n).map(|i| i as f64 / 7.0).collect();
             let mut b = RecordBuf::for_mode(Mode::Binary);
-            b.push_reals(&v);
+            b.push_reals(&[], &v);
             check(&b, &[v.iter().flat_map(|x| x.to_le_bytes()).collect()]);
         }
     }
@@ -1025,8 +922,8 @@ mod tests {
     #[test]
     fn a_file_is_read_in_parts() {
         let p = std::env::temp_dir().join(format!("rustjoy-records-{}", std::process::id()));
-        let read = |mode, map| {
-            let (mut r, mut rest) = FileRest::open(&p, mode, map).unwrap();
+        let read = |mode| {
+            let (mut r, mut rest) = FileRest::open(&p, mode).unwrap();
             let mut parts = 1;
             while let Some(f) = &mut rest {
                 let n = r.len();
@@ -1051,13 +948,10 @@ mod tests {
                     // without the end: the last newline or marker is missing
                     let bytes = &bytes[..bytes.len().saturating_sub(cut)];
                     std::fs::write(&p, bytes).unwrap();
-                    let (r, parts) = read(mode, false);
+                    let (r, parts) = read(mode);
                     let all = RecordBuf::from_file_bytes(mode, Block::from(bytes.to_vec()));
                     assert!(r == all);
-                    let (m, _) = read(mode, true);
-                    let mapped = cfg!(target_os = "linux") && mode == Mode::Binary && bytes.len() >= 1 << 16;
-                    assert!(m == all && (m.mapped_files().count() == 1) == mapped);
-                    assert!(m.copied() == all && m.copied().mapped_files().count() == 0);
+                    assert!(r.copied() == all);
                     assert!(parts <= bytes.len() / FILE_BLOCK + 3 && (parts > 1) == (bytes.len() >= FIRST_PART));
                     if cut == 0 {
                         check(&r, &want);
@@ -1066,7 +960,7 @@ mod tests {
             }
             let crlf: Vec<u8> = want.iter().flat_map(|r| [&r[..], b"\r\n"].concat()).collect();
             std::fs::write(&p, crlf).unwrap();
-            check(&read(Mode::Text, true).0, &want);
+            check(&read(Mode::Text).0, &want);
         }
         // markers that are not equal or are negative, as gfortran reads them
         let want: Vec<Vec<u8>> = (0..30_000).map(|i| vec![i as u8; i % 171]).collect();
@@ -1076,15 +970,15 @@ mod tests {
                 let at = want[..k].iter().map(|r| r.len() + 8).sum::<usize>() + after;
                 bytes[at..at + 4].copy_from_slice(&marker.to_le_bytes());
                 std::fs::write(&p, &bytes).unwrap();
-                check(&read(Mode::Binary, true).0, &want);
+                check(&read(Mode::Binary).0, &want);
             }
         }
         std::fs::remove_file(&p).unwrap();
-        assert!(FileRest::open(&p, Mode::Text, true).is_err());
-        assert!(FileRest::open(&std::env::temp_dir(), Mode::Text, true).is_err());
+        assert!(FileRest::open(&p, Mode::Text).is_err());
+        assert!(FileRest::open(&std::env::temp_dir(), Mode::Text).is_err());
         // a file with no size that has bytes
         #[cfg(target_os = "linux")]
-        assert!(!FileRest::open(Path::new("/proc/self/status"), Mode::Text, true).unwrap().0.is_empty());
+        assert!(!FileRest::open(Path::new("/proc/self/status"), Mode::Text).unwrap().0.is_empty());
     }
 
     #[test]

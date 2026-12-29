@@ -9,7 +9,7 @@
 
 use crate::farr::F;
 use crate::ffmt;
-use crate::fio::{Io, RecW};
+use crate::fio::Io;
 use crate::fmath::{exp, log, log10, nint, int, powi, pow, sqrt};
 use crate::util::{int_log10, ten_to};
 
@@ -44,8 +44,8 @@ pub struct Ctx {
     g1: GetySave,
     g2: GetySave,
     pub t0: std::time::Instant,
-    /// number of threads for the work that runs ahead in parallel (1: none,
-    /// 0: one for each CPU); the results do not depend on it
+    /// number of threads for the work that runs ahead in parallel (1:
+    /// none); the results do not depend on it
     pub threads: usize,
 }
 
@@ -99,6 +99,22 @@ fn tail_into(dst: &mut [u8], math: i32, mfh: i32, mth: i32, ns: i32) {
 
 fn tail(math: i32, mfh: i32, mth: i32, ns: i32) -> String {
     format!("{}{}{}{}", ffmt::i(math, 4), ffmt::i(mfh, 2), ffmt::i(mth, 3), ffmt::i(ns, 5))
+}
+
+/// A record of an ENDF tape: the text of the columns 1-66 (blanks after it),
+/// then `tail`.
+fn card(text: &[u8], mat: i32, mf: i32, mt: i32, ns: i32) -> [u8; 80] {
+    let mut line = [b' '; 80];
+    line[..text.len()].copy_from_slice(text);
+    tail_into(&mut line[66..], mat, mf, mt, ns);
+    line
+}
+
+/// The four integers of the columns 23-66 of a record.
+fn put_ints(line: &mut [u8; 66], v: [i32; 4]) {
+    for (k, v) in v.into_iter().enumerate() {
+        ffmt::i_into(v, &mut line[22 + 11 * k..33 + 11 * k]);
+    }
 }
 
 fn bstr(b: &[u8]) -> String {
@@ -283,34 +299,34 @@ pub fn a11_ref(x: f64, hx: &mut [u8; 11]) {
         }
         // label 150
         if n <= 0 {
-            set(hx, ffmt::f(f, 11, 8));
+            set(hx, ffmt::f_ref(f, 11, 8));
         }
         if n == 1 {
-            set(hx, ffmt::fp(f, 11, 7, 1));
+            set(hx, ffmt::fp_ref(f, 11, 7, 1));
         }
         if n == 2 {
-            set(hx, ffmt::fp(f, 11, 6, 2));
+            set(hx, ffmt::fp_ref(f, 11, 6, 2));
         }
         if n == 3 {
-            set(hx, ffmt::fp(f, 11, 5, 3));
+            set(hx, ffmt::fp_ref(f, 11, 5, 3));
         }
         if n == 4 {
-            set(hx, ffmt::fp(f, 11, 4, 4));
+            set(hx, ffmt::fp_ref(f, 11, 4, 4));
         }
         if n == 5 {
-            set(hx, ffmt::fp(f, 11, 3, 5));
+            set(hx, ffmt::fp_ref(f, 11, 3, 5));
         }
         if n == 6 {
-            set(hx, ffmt::fp(f, 11, 2, 6));
+            set(hx, ffmt::fp_ref(f, 11, 2, 6));
         }
         if n == -1 {
             n = 1;
         }
         if f > onem && &hx[9..11] == b"00" {
-            set(hx, format!("{}{}{}", ffmt::f(f, 9, 6), s, ffmt::i(n, 1)));
+            set(hx, format!("{}{}{}", ffmt::f_ref(f, 9, 6), s, ffmt::i_ref(n, 1)));
         }
         if f > tenth && f < onem && hx[10] == b'0' {
-            set(hx, format!("{}{}{}", ffmt::fp(f, 9, 6, 1), s, ffmt::i(n, 1)));
+            set(hx, format!("{}{}{}", ffmt::fp_ref(f, 9, 6, 1), s, ffmt::i_ref(n, 1)));
         }
         return;
     } else {
@@ -352,11 +368,11 @@ pub fn a11_ref(x: f64, hx: &mut [u8; 11]) {
     }
     // label 160
     if n.abs() < 10 {
-        set(hx, format!("{}{}{}", ffmt::f(f, 9, 6), s, ffmt::i(n, 1)));
+        set(hx, format!("{}{}{}", ffmt::f_ref(f, 9, 6), s, ffmt::i_ref(n, 1)));
     } else if n.abs() < 100 {
-        set(hx, format!("{}{}{}", ffmt::f(f, 8, 5), s, ffmt::i(n, 2)));
+        set(hx, format!("{}{}{}", ffmt::f_ref(f, 8, 5), s, ffmt::i_ref(n, 2)));
     } else {
-        set(hx, format!("{}{}{}", ffmt::f(f, 7, 4), s, ffmt::i(n, 3)));
+        set(hx, format!("{}{}{}", ffmt::f_ref(f, 7, 4), s, ffmt::i_ref(n, 3)));
     }
 }
 
@@ -368,15 +384,6 @@ pub fn a11s(x: f64) -> String {
 }
 
 impl Ctx {
-    /// [`Ctx::threads`] as a number of threads. (To count the CPUs, Linux
-    /// reads some files, so only a module that needs the number does it.)
-    pub fn threads(&self) -> usize {
-        match self.threads {
-            0 => crate::util::default_threads(),
-            n => n,
-        }
-    }
-
     pub fn new(io: Box<Io>) -> Self {
         Ctx {
             io,
@@ -420,9 +427,7 @@ impl Ctx {
     // ------------------------------------------------------------ helpers
     fn wbin(&mut self, unit: i32, nb: i32, nw: i32, a: &F, n: i32) {
         let v = &a.0[..n.max(0) as usize];
-        let mut r = RecW::with_len(20 + 8 * v.len());
-        r.i(self.math).i(self.mfh).i(self.mth).i(nb).i(nw).rs(v);
-        self.io.write_rec(unit, r);
+        self.io.write_ints_reals(unit, [self.math, self.mfh, self.mth, nb, nw], v);
     }
 
     /// Binary read of `math,mfh,mth,nb,nw,(a(i),i=1,cnt(nw))`.
@@ -508,26 +513,21 @@ impl Ctx {
         a11(self.c1h, &mut f1);
         a11(self.c2h, &mut f2);
         self.cfield = [f1, f2];
-        let body = format!(
-            "{}{}{}{}{}{}",
-            bstr(&f1),
-            bstr(&f2),
-            ffmt::i(self.l1h, 11),
-            ffmt::i(self.l2h, 11),
-            ffmt::i(self.n1h, 11),
-            ffmt::i(self.n2h, 11)
-        );
+        let mut body = [b' '; 66];
+        body[..11].copy_from_slice(&f1);
+        body[11..22].copy_from_slice(&f2);
+        put_ints(&mut body, [self.l1h, self.l2h, self.n1h, self.n2h]);
         if nscr > 0 {
-            let s = format!("{}{}", body, tail(self.math, self.mfh, self.mth, self.nsc));
-            self.io.write_line(nscr, &s);
+            let s = card(&body, self.math, self.mfh, self.mth, self.nsc);
+            self.io.write_line_bytes(nscr, &s);
             self.nsc += 1;
             if self.nsc > 99999 {
                 self.nsc = 1;
             }
         }
         if nout > 0 {
-            let s = format!("{}{}", body, tail(self.math, self.mfh, self.mth, self.nsh));
-            self.io.write_line(nout, &s);
+            let s = card(&body, self.math, self.mfh, self.mth, self.nsh);
+            self.io.write_line_bytes(nout, &s);
             self.nsh += 1;
             if self.nsh > 99999 {
                 self.nsh = 1;
@@ -932,9 +932,8 @@ impl Ctx {
             *nw = w;
         } else if nin > 0 {
             let line = self.io.read_line(nin);
-            let mut text = ffmt::field(&line, 0, 66);
-            text.push(b' ');
-            text.push(b' ');
+            let mut text = [b' '; 68];
+            text[..66].copy_from_slice(&ffmt::fieldx(&line, 0, 66));
             let (m1, m2, m3, _) = hrec_fields(&line);
             self.math = m1;
             self.mfh = m2;
@@ -964,15 +963,15 @@ impl Ctx {
             rb[(i - 1) as usize] = a[i];
         }
         let t = crate::farr::unpack_text(&rb);
-        let text = bstr(&t[..66]);
+        let text = &t[..66];
         if nout > 0 {
-            let s = format!("{}{}", text, tail(self.math, self.mfh, self.mth, self.nsh));
-            self.io.write_line(nout, &s);
+            let s = card(&text, self.math, self.mfh, self.mth, self.nsh);
+            self.io.write_line_bytes(nout, &s);
             self.nsh += 1;
         }
         if nscr > 0 {
-            let s = format!("{}{}", text, tail(self.math, self.mfh, self.mth, self.nsc));
-            self.io.write_line(nscr, &s);
+            let s = card(&text, self.math, self.mfh, self.mth, self.nsc);
+            self.io.write_line_bytes(nscr, &s);
             self.nsc += 1;
         }
     }
@@ -1097,21 +1096,15 @@ impl Ctx {
             a[k + 4] = self.l2h as f64;
             a[k + 5] = self.n1h as f64;
             a[k + 6] = self.n2h as f64;
-            let body = format!(
-                "{}{}{}{}{}",
-                " ".repeat(22),
-                ffmt::i(self.l1h, 11),
-                ffmt::i(self.l2h, 11),
-                ffmt::i(self.n1h, 11),
-                ffmt::i(self.n2h, 11)
-            );
+            let mut body = [b' '; 66];
+            put_ints(&mut body, [self.l1h, self.l2h, self.n1h, self.n2h]);
             if nout < 0 {
                 let sub = a.at(k + 1);
                 self.wbin(inout, *nb, n, &sub, n);
             }
             if nout > 0 {
-                let s = format!("{}{}", body, tail(self.math, self.mfh, self.mth, self.nsh));
-                self.io.write_line(nout, &s);
+                let s = card(&body, self.math, self.mfh, self.mth, self.nsh);
+                self.io.write_line_bytes(nout, &s);
                 self.nsh += 1;
                 if self.nsh > 99999 {
                     self.nsh = 1;
@@ -1122,8 +1115,8 @@ impl Ctx {
                 self.wbin(inscr, *nb, n, &sub, n);
             }
             if nscr > 0 {
-                let s = format!("{}{}", body, tail(self.math, self.mfh, self.mth, self.nsc));
-                self.io.write_line(nscr, &s);
+                let s = card(&body, self.math, self.mfh, self.mth, self.nsc);
+                self.io.write_line_bytes(nscr, &s);
                 self.nsc += 1;
                 if self.nsc > 99999 {
                     self.nsc = 1;
@@ -1188,7 +1181,6 @@ impl Ctx {
             if ip2 > self.nr {
                 ipend = self.nr;
             }
-            let nterm = ipend - i + 1;
             if nin != 0 {
                 let line = self.io.read_line(nin);
                 let mut c = 0usize;
@@ -1208,23 +1200,22 @@ impl Ctx {
                 self.nsp = ns;
             }
             if nout != 0 || nscr != 0 {
-                let mut body = String::new();
-                for j in i..=ipend {
-                    body.push_str(&ffmt::i(self.nbt[j as usize], 11));
-                    body.push_str(&ffmt::i(self.jnt[j as usize], 11));
+                let mut body = [b' '; 66];
+                for (to, j) in body.chunks_exact_mut(22).zip(i..=ipend) {
+                    ffmt::i_into(self.nbt[j as usize], &mut to[..11]);
+                    ffmt::i_into(self.jnt[j as usize], &mut to[11..]);
                 }
-                body.push_str(&" ".repeat((22 * (3 - nterm)) as usize));
                 if nout != 0 {
-                    let s = format!("{}{}", body, tail(self.math, self.mfh, self.mth, self.nsh));
-                    self.io.write_line(nout, &s);
+                    let s = card(&body, self.math, self.mfh, self.mth, self.nsh);
+                    self.io.write_line_bytes(nout, &s);
                     self.nsh += 1;
                     if self.nsh > 99999 {
                         self.nsh = 1;
                     }
                 }
                 if nscr != 0 {
-                    let s = format!("{}{}", body, tail(self.math, self.mfh, self.mth, self.nsc));
-                    self.io.write_line(nscr, &s);
+                    let s = card(&body, self.math, self.mfh, self.mth, self.nsc);
+                    self.io.write_line_bytes(nscr, &s);
                     self.nsc += 1;
                     if self.nsc > 99999 {
                         self.nsc = 1;
@@ -1239,8 +1230,7 @@ impl Ctx {
     fn hollio(&mut self, nin: i32, nout: i32, nscr: i32) {
         if nin != 0 {
             let line = self.io.read_line(nin);
-            let t = ffmt::field(&line, 0, 66);
-            self.rhol[..66].copy_from_slice(&t);
+            self.rhol[..66].copy_from_slice(&ffmt::fieldx(&line, 0, 66));
             self.rhol[66] = b' ';
             self.rhol[67] = b' ';
             let (m1, m2, m3, ns) = hrec_fields(&line);
@@ -1249,18 +1239,18 @@ impl Ctx {
             self.mth = m3;
             self.nsp = ns;
         }
-        let text = bstr(&self.rhol[..66]);
+        let text: [u8; 66] = self.rhol[..66].try_into().unwrap();
         if nout != 0 {
-            let s = format!("{}{}", text, tail(self.math, self.mfh, self.mth, self.nsh));
-            self.io.write_line(nout, &s);
+            let s = card(&text, self.math, self.mfh, self.mth, self.nsh);
+            self.io.write_line_bytes(nout, &s);
             if self.nsh > 99999 {
                 self.nsh = 1;
             }
             self.nsh += 1;
         }
         if nscr != 0 {
-            let s = format!("{}{}", text, tail(self.math, self.mfh, self.mth, self.nsc));
-            self.io.write_line(nscr, &s);
+            let s = card(&text, self.math, self.mfh, self.mth, self.nsc);
+            self.io.write_line_bytes(nscr, &s);
             if self.nsc > 99999 {
                 self.nsc = 1;
             }
@@ -1284,22 +1274,22 @@ impl Ctx {
             let (mat, mf, mt);
             if nin > 0 {
                 let line = self.io.read_line(nin);
-                let text = bstr(&ffmt::field(&line, 0, 66));
+                let text = ffmt::fieldx(&line, 0, 66);
                 let (m1, m2, m3, _ns) = hrec_fields(&line);
                 mat = m1;
                 mf = m2;
                 mt = m3;
                 if nscr != 0 {
-                    let s = format!("{}{}", text, tail(mat, mf, mt, self.nsc));
-                    self.io.write_line(nscr, &s);
+                    let s = card(&text, mat, mf, mt, self.nsc);
+                    self.io.write_line_bytes(nscr, &s);
                     self.nsc += 1;
                     if self.nsc > 99999 {
                         self.nsc = 1;
                     }
                 }
                 if nout != 0 {
-                    let s = format!("{}{}", text, tail(mat, mf, mt, self.nsh));
-                    self.io.write_line(nout, &s);
+                    let s = card(&text, mat, mf, mt, self.nsh);
+                    self.io.write_line_bytes(nout, &s);
                     self.nsh += 1;
                     if self.nsh > 99999 {
                         self.nsh = 1;
@@ -1489,20 +1479,15 @@ impl Ctx {
     }
 
     fn zrec(&mut self, unit: i32) {
-        let mut r = RecW::new();
-        r.i(self.math).i(self.mfh).i(self.mth).i(0).i(6);
-        for _ in 0..6 {
-            r.r(0.0);
-        }
-        self.io.write_rec(unit, r);
+        self.io.write_ints_reals(unit, [self.math, self.mfh, self.mth, 0, 6], &[0.0; 6]);
     }
 
     pub fn asend(&mut self, nout: i32, nscr: i32) {
         self.mth = 0;
         if nout > 0 {
             self.nsh = 99999;
-            let s = format!("{}{}", " ".repeat(66), tail(self.math, self.mfh, self.mth, self.nsh));
-            self.io.write_line(nout, &s);
+            let s = card(&[], self.math, self.mfh, self.mth, self.nsh);
+            self.io.write_line_bytes(nout, &s);
             self.nsh = 1;
         }
         if nout < 0 {
@@ -1510,8 +1495,8 @@ impl Ctx {
         }
         if nscr > 0 {
             self.nsc = 99999;
-            let s = format!("{}{}", " ".repeat(66), tail(self.math, self.mfh, self.mth, self.nsc));
-            self.io.write_line(nscr, &s);
+            let s = card(&[], self.math, self.mfh, self.mth, self.nsc);
+            self.io.write_line_bytes(nscr, &s);
             self.nsc = 1;
         }
         if nscr < 0 {
@@ -1522,8 +1507,8 @@ impl Ctx {
     fn end_common(&mut self, nout: i32, nscr: i32) {
         if nout > 0 {
             self.nsh = 0;
-            let s = format!("{}{}", " ".repeat(66), tail(self.math, self.mfh, self.mth, self.nsh));
-            self.io.write_line(nout, &s);
+            let s = card(&[], self.math, self.mfh, self.mth, self.nsh);
+            self.io.write_line_bytes(nout, &s);
             self.nsh += 1;
         }
         if nout < 0 {
@@ -1531,8 +1516,8 @@ impl Ctx {
         }
         if nscr > 0 {
             self.nsc = 0;
-            let s = format!("{}{}", " ".repeat(66), tail(self.math, self.mfh, self.mth, self.nsc));
-            self.io.write_line(nscr, &s);
+            let s = card(&[], self.math, self.mfh, self.mth, self.nsc);
+            self.io.write_line_bytes(nscr, &s);
             self.nsc += 1;
         }
         if nscr < 0 {
@@ -2250,5 +2235,33 @@ pub fn terp1(x1: f64, y1: f64, x2: f64, y2: f64, x: f64, y: &mut f64, i: i32, th
             let a = exp(b / t) * x1 * y1;
             *y = (a / x) * exp(-b / sqrt(x - thr6));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::kernels::check;
+    use super::*;
+
+    #[test]
+    fn interpolation_as_the_fortran() {
+        check("endf.terp1", |i, r| {
+            let x1 = i.mag(-10, 20);
+            let x2 = x1 * i.flat(1.0, 3.0);
+            let (y1, y2) = (i.mag(-20, 10), i.mag(-20, 10));
+            let x = i.flat(x1, x2);
+            let mut y = 0.0;
+            terp1(x1, y1, x2, y2, x, &mut y, i.pick(1, 5), 0.0);
+            r.put(y);
+        });
+        let mut c = Ctx::new(Io::detached());
+        check("endf.gral", |i, r| {
+            let x1 = i.mag(-10, 20);
+            let x2 = x1 * i.flat(1.0, 3.0);
+            let (y1, y2) = (i.mag(-20, 10), i.mag(-20, 10));
+            let a = i.flat(x1, x2);
+            let b = i.flat(a, x2);
+            r.put(c.gral(x1, y1, x2, y2, a, b, i.pick(1, 5)));
+        });
     }
 }

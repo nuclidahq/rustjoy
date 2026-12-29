@@ -729,3 +729,28 @@ fn d9lgic(c: &mut Ctx, a: f64, x: f64, alx: f64) -> f64 {
     }
     a * alx - x + log(s / xpa)
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::kernels::check;
+    use super::*;
+
+    #[test]
+    fn as_the_fortran() {
+        let mut c = Ctx::new(crate::fio::Io::detached());
+        check("mathm.legndr", |i, r| {
+            let m = i.pick(0, 20);
+            let x = i.flat(-1.0, 1.0);
+            let mut p = [0.0; 22];
+            legndr(x, &mut p, m);
+            r.puts(&p[..=m as usize]);
+        });
+        check("mathm.e1", |i, r| r.put(e1(&mut c, i.mag(-12, 6))));
+        check("mathm.gami", |i, r| {
+            let a = i.flat(0.5, 3.0);
+            let x = i.mag(-8, 5);
+            r.put(gami(&mut c, a, x));
+        });
+        check("mathm.erfc", |i, r| r.put(erfc(i.flat(-7.0, 27.0))));
+    }
+}
