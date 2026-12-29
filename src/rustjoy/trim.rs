@@ -1,6 +1,7 @@
 //! Memory that the `rustjoy` command gives back between two modules, and in a
 //! long one.
 
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -16,8 +17,12 @@ fn trim() {
     linux::trim();
 }
 
-/// When the next [`trim`] in a module can be. None in a program that uses the
-/// library: its memory is not ours to change.
+/// If [`between_steps`] does its work: only in the `rustjoy` command, and on a
+/// system where [`trim`] does something. In a program that uses the library, the
+/// memory is not ours to change.
+static ON: AtomicBool = AtomicBool::new(false);
+
+/// When the next [`trim`] in a module can be.
 static NEXT: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// The first [`trim`] in a module: its start uses code that is not used later.
@@ -28,15 +33,21 @@ const THEN: Duration = Duration::from_millis(50);
 
 /// [`trim`] between two modules of the `rustjoy` command.
 pub(crate) fn between_modules() {
-    trim();
-    *NEXT.lock().unwrap() = Some(Instant::now() + FIRST);
+    if ON.load(Relaxed) {
+        trim();
+        *NEXT.lock().unwrap() = Some(Instant::now() + FIRST);
+    }
 }
 
 /// [`trim`] in a long module, which does not use the code of its last step
 /// again. A tape calls this when it reads or writes its buffer, and so do the
 /// steps that need the most memory. A short run does not do this.
 pub(crate) fn between_steps() {
-    let mut next = NEXT.lock().unwrap();
+    if !ON.load(Relaxed) {
+        return;
+    }
+    // (if another thread does this now, there is nothing to do)
+    let Ok(mut next) = NEXT.try_lock() else { return };
     if next.is_some_and(|t| Instant::now() >= t) {
         trim();
         *next = Some(Instant::now() + THEN);
@@ -44,12 +55,16 @@ pub(crate) fn between_steps() {
 }
 
 /// Give back the pages that the start of the program used, if it has shared
-/// libraries: the loader reads their tables. For the start.
+/// libraries: the loader reads their tables. For the start. The other steps
+/// ([`between_modules`], [`between_steps`]) work from here on.
 pub(crate) fn trim_loader() {
-    *NEXT.lock().unwrap() = Some(Instant::now() + FIRST);
     #[cfg(all(target_os = "linux", target_env = "gnu", target_pointer_width = "64"))]
-    if linux::has_loader() {
-        linux::trim();
+    {
+        *NEXT.lock().unwrap() = Some(Instant::now() + FIRST);
+        ON.store(true, Relaxed);
+        if linux::has_loader() {
+            linux::trim();
+        }
     }
 }
 

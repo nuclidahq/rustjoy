@@ -104,6 +104,7 @@ fn run_deck(args: impl IntoIterator<Item = OsString>, ends_process: bool) -> i32
             if ends_process {
                 std::process::exit(101);
             }
+            drop(ManuallyDrop::into_inner(deck));
             resume_unwind(p);
         }
     };

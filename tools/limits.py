@@ -13,7 +13,7 @@ Each deck in examples/ is cut into its module calls, and each call is one run
 of each program from the same tapes, so that a slow module cannot hide behind
 a fast one. The two programs run in turns, on one processor and one thread:
 a slow period of the machine is the same for both. The time is the best run.
-A call where rustjoy is clearly faster needs few runs; a close one runs again
+A call clearly in the limit needs few runs; a close one runs again
 until it is clear, up to LIMITS_SECONDS (default 10, about 2 minutes for all).
 A call that is over a limit after that is measured again from the start, up to
 two times: noise does not give the same result three times. For the memory, the
@@ -34,7 +34,7 @@ sys.path.insert(0, HERE)
 from split_check import blocks  # noqa: E402
 
 EXAMPLES = os.path.join(HERE, "..", "examples")
-# rustjoy is clearly faster below this part of the time of NJOY2016
+# a call is clear if rustjoy needs less than this part of the time limit
 CLEAR = 0.9
 FEWEST = 5
 LONG = 3
@@ -97,7 +97,7 @@ def once(programs, measure, start, deck, cpu, seconds):
         if njoy.status != rust.status or len(rust.status) != 1:
             return f"exit status {sorted(rust.status)}, NJOY2016 {sorted(njoy.status)}"
         spent = sum(njoy.times) + sum(rust.times)
-        clear = min(rust.times) < CLEAR * min(njoy.times)
+        clear = min(rust.times) < CLEAR * (min(njoy.times) + START)
         # (a long call has less scatter)
         if clear and (turn >= FEWEST or turn > 1 and spent > LONG):
             break
