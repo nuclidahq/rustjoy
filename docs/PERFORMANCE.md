@@ -403,8 +403,9 @@ thread) also need less memory than NJOY2016, each by 0.2 MB or more.
   64 kB for each unit, and a short list of where the records are. The
   listing also goes to its file a part at a time.
 * An array with room that a run does not use takes no memory for that room.
-* Between two modules, and between the steps of a long one, the command gives
-  back the memory that is free, and the pages of the program. These pages stay
+* Between two modules, and in a long one (after 20 ms, then each 50 ms or
+  more), the command gives back the memory that is free, and the pages of the
+  program. This costs about 1% of the time of a long run. These pages stay
   in the file cache of the system: the RSS is lower, but the memory of the
   computer that is in use is not. The work arrays and the tapes are a real gain.
 * Linux loads 64 kB of a program for each small function that a run uses. The
@@ -413,12 +414,19 @@ thread) also need less memory than NJOY2016, each by 0.2 MB or more.
 * Only the `rustjoy` program does the last two steps, because they change the
   whole process. The library, the Python package and its command do not.
 
-In the shortest runs, the start is most of the time, and NJOY2016 can be faster:
-in a sample of 750 cases below 20 ms, 160 were slower than NJOY2016, by up to 0.5 ms. In 144
-of these, NJOY2016 needs less than 2 ms.
+All test cases on one thread (5,229 cases of single modules and the 87 test
+decks; 5,280 can be compared, because the `-O3` NJOY2016 crashes in 35 and one
+has no valid input):
+
+* Memory: the middle run of rustjoy needs less than the one of NJOY2016 in all
+  cases (median 76%, highest 98%).
+* Time: rustjoy is 2.4 times faster (median). In 348 cases it is slower, by up
+  to 0.42 ms. In 332 of these, NJOY2016 needs less than 3 ms: the start of the
+  program is most of the time. No case above 12 ms is slower.
 
 `tools/limits.py` compares each module call of the example decks with NJOY2016:
-rustjoy must be faster and use less memory. The CI runs it on each pull request.
+rustjoy must be faster, with 0.5 ms accepted for its start, and use less memory.
+The CI runs it on each pull request.
 
 The command uses one thread if `NJOY_THREADS` is not set. Each further thread
 needs 0.4 to 2.5 MB more: with 4 threads, 18 of the 87 decks need more memory

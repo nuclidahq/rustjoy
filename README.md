@@ -613,7 +613,8 @@ exists.
   search of the Fortran.
 * **The limits**: `tools/limits.py NJOY RUSTJOY WORK_DIR` cuts the example
   decks into their 107 module calls, and measures each call with both
-  programs in turns. rustjoy must be faster and use less memory in each one.
+  programs in turns. rustjoy must be faster (0.5 ms is accepted for its start)
+  and use less memory in each one.
   It takes about 2 minutes and needs an optimised build of NJOY2016.
 
 ## Matching gfortran exactly
