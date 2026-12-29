@@ -403,8 +403,9 @@ thread) also need less memory than NJOY2016, each by 0.2 MB or more.
   64 kB for each unit, and a short list of where the records are. The
   listing also goes to its file a part at a time.
 * An array with room that a run does not use takes no memory for that room.
-* Between two modules, and between the steps of a long one, the command gives
-  back the memory that is free, and the pages of the program. These pages stay
+* Between two modules, and in a long one (after 20 ms, then each 50 ms or
+  more), the command gives back the memory that is free, and the pages of the
+  program. This costs about 1% of the time of a long run. These pages stay
   in the file cache of the system: the RSS is lower, but the memory of the
   computer that is in use is not. The work arrays and the tapes are a real gain.
 * Linux loads 64 kB of a program for each small function that a run uses. The

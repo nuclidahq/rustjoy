@@ -16,6 +16,7 @@ use std::path::PathBuf;
 
 use crate::records::newline_at;
 use crate::tape::Mode;
+use crate::trim::between_steps;
 
 /// The size of the buffer.
 const WINDOW: usize = 64 << 10;
@@ -366,6 +367,7 @@ impl FileTape {
             }
         }
         self.clean = self.buf.len();
+        between_steps();
         Ok(())
     }
 
@@ -454,6 +456,7 @@ impl FileTape {
         write_at(self.file.as_mut().unwrap(), &self.buf[self.clean..], at)?;
         self.clean = self.buf.len();
         self.file_len = self.file_len.max(self.at + self.clean as u64);
+        between_steps();
         Ok(())
     }
 
