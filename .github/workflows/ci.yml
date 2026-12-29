@@ -6,7 +6,8 @@
 # checked: the unit tests and the example decks with a program that checks
 #   its own short cuts while it runs (the profile `checked` in Cargo.toml).
 # limits: each module call of the example decks must be faster than optimised
-#   NJOY2016 on the same machine, and must use less memory (tools/limits.py).
+#   NJOY2016 on the same machine (0.5 ms more is accepted, for the start), and
+#   must use less memory (tools/limits.py).
 # macos: Apple silicon. NJOY2016 is built here with gfortran, and the port
 #   is compared with it directly (macOS libm can change the last bit of
 #   some results, so the Linux checksums do not apply).

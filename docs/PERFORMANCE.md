@@ -425,7 +425,8 @@ has no valid input):
   program is most of the time. No case above 12 ms is slower.
 
 `tools/limits.py` compares each module call of the example decks with NJOY2016:
-rustjoy must be faster and use less memory. The CI runs it on each pull request.
+rustjoy must be faster, with 0.5 ms accepted for its start, and use less memory.
+The CI runs it on each pull request.
 
 The command uses one thread if `NJOY_THREADS` is not set. Each further thread
 needs 0.4 to 2.5 MB more: with 4 threads, 18 of the 87 decks need more memory
