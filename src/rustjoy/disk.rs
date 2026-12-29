@@ -414,7 +414,7 @@ impl FileTape {
             from = (have - at) as usize;
         }
         self.at = at;
-        let size = ((n.max(WINDOW) as u64).min(self.len - at) as usize).max(from);
+        let size = ((n.max(WINDOW) as u64).min(self.len.saturating_sub(at)) as usize).max(from);
         self.buf.truncate(from);
         if n <= WINDOW {
             self.buf.shrink_to(WINDOW);
@@ -456,7 +456,10 @@ impl FileTape {
         }
         put(&mut self.buf);
         match self.mode {
-            Mode::Text => self.buf.push(b'\n'),
+            Mode::Text => {
+                debug_assert!(!self.buf[from..].contains(&b'\n'), "one record has more than one line");
+                self.buf.push(b'\n');
+            }
             Mode::Binary => {
                 let n = ((self.buf.len() - from - 4) as i32).to_le_bytes();
                 self.buf[from..from + 4].copy_from_slice(&n);
@@ -609,6 +612,9 @@ fn scratch_file() -> Option<File> {
         let path = std::env::temp_dir().join(name);
         let mut o = OpenOptions::new();
         o.read(true).write(true).create_new(true);
+        // (it has a name for a moment)
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
         #[cfg(windows)]
         {
             const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
@@ -659,6 +665,31 @@ mod tests {
                     assert!(f.share().unwrap() == *Tape::from_bytes(other, &a).records);
                 }
             }
+        }
+    }
+
+    /// If another program makes the file shorter, each read past its end is
+    /// an error.
+    #[test]
+    fn a_file_that_becomes_shorter() {
+        for (name, mode) in [("text", Mode::Text), ("binary", Mode::Binary)] {
+            let p = std::env::temp_dir().join(format!("rustjoy-short-{name}-{}", std::process::id()));
+            let path = p.to_str().unwrap();
+            let mut t = FileTape::create(path, mode).unwrap();
+            for i in 0..10_000 {
+                t.write(i, |b| b.extend([b'x'; 80])).unwrap();
+            }
+            t.finish().unwrap();
+            let mut t = FileTape::open(path, mode).unwrap();
+            for i in 0..10_000 {
+                assert!(t.has(i).unwrap() && t.get(i).unwrap().is_some());
+            }
+            t.get(0).unwrap();
+            OpenOptions::new().write(true).open(&p).unwrap().set_len(1000).unwrap();
+            for i in [9000, 9000, 5000, 9999] {
+                assert!(t.get(i).is_err(), "{name} {i}");
+            }
+            let _ = std::fs::remove_file(&p);
         }
     }
 

@@ -238,7 +238,7 @@ What changed (none of it changes a floating-point operation or its order):
   case). State that a call leaves behind is rebuilt before the next real
   call. BROADR's "broadening truncated" message is repeated from the stored
   value. So the output cannot depend on the thread count or timing; the
-  check in `run_all.sh` compares 1 thread with the default, byte for byte,
+  check in `run_all.sh` compares 1 thread with 4 threads, byte for byte,
   for every case. The prefetch is used for SLBW, MLBW (0 K), Reich-Moore and
   materials without resolved resonances; the other formats (MLBW with
   temperature, which keeps state between calls; Adler-Adler; hybrid;

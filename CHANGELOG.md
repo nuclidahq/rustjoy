@@ -53,6 +53,8 @@ The next version is thus 0.8.0.
 * `fio::Io::read_line` gives a `fio::Line` and not a `Vec<u8>`.
 * `ffmt::Fixed` is an enum that can borrow the record.
 * `util::threads_from_env` gives a `usize`: 1 if `NJOY_THREADS` is not set.
+* The field `recs` of `fio::Unit` is gone, because the records can be in a file:
+  `fio::Io::record` gives one. `fio::Io::units` is a `BTreeMap`.
 
 ### Changed
 
