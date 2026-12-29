@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
 
 The output of all the modules is the same as before, but for the two cases under
 "Fixed".
@@ -45,8 +45,6 @@ The output of all the modules is the same as before, but for the two cases under
 
 ### Breaking changes (Rust)
 
-The next version is thus 0.8.0.
-
 * `ffmt::i`, `f`, `fp`, `e`, `ep`, `e1p` and `util::a10` give an `ffmt::Text`,
   a short text without a heap allocation, and not a `String`. It is a `str`
   for a reader (`Deref`); `to_string()` gives the `String`.
@@ -55,6 +53,7 @@ The next version is thus 0.8.0.
 * `util::threads_from_env` gives a `usize`: 1 if `NJOY_THREADS` is not set.
 * The field `recs` of `fio::Unit` is gone, because the records can be in a file:
   `fio::Io::record` gives one. `fio::Io::units` is a `BTreeMap`.
+* The functions `coulfg`, `coulx`, `pghcou` and `pspcou` of `samm` are private.
 
 ### Changed
 

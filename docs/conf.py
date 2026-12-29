@@ -8,7 +8,7 @@ copyright = "2026, Nuclida. NJOY2016: Triad National Security, LLC"
 try:
     release = importlib.metadata.version("rustjoy")
 except importlib.metadata.PackageNotFoundError:
-    release = "0.7.0"
+    release = "0.8.0"
 version = release
 
 extensions = [
