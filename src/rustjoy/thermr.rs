@@ -735,9 +735,10 @@ fn gatef2(temp: &RV, eftmp2: &mut RV, ntemp: i32, mat: i32) {
     gat_common(&GATEF2_TABL, temp, eftmp2, ntemp, mat);
 }
 
-/// `terp`: Lagrangian interpolation of order il1 in a table (x, y).
-/// `x` and `y` are 1-based views of length nl.
-fn terp(x: &[f64], y: &[f64], nl: i32, arg: f64, il1: i32) -> f64 {
+/// `terp`: the value at `arg` by Lagrangian interpolation through `il1` points
+/// of the table (x, y), which has `nl` points with x increasing or decreasing.
+/// (`arg` is above zero: the routine compares it with a relative tolerance.)
+pub fn terp(x: &[f64], y: &[f64], nl: i32, arg: f64, il1: i32) -> f64 {
     const SMALL: f64 = 1.0e-10;
     let xx = |k: i32| x[(k - 1) as usize];
     let yy = |k: i32| y[(k - 1) as usize];

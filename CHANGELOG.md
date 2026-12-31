@@ -7,7 +7,8 @@
 * Rust: two steps of RECONR's resonance formulas are public functions of
   `rustjoy::reconr`, for use without a tape: `average_sigma` (the average cross
   sections of one (l, J) sequence of an unresolved range) and `mlbw_terms` (one
-  resonance of a multilevel Breit-Wigner range). `cwaven` is public also.
+  resonance of a multilevel Breit-Wigner range). `cwaven` is public also, and
+  `rustjoy::thermr::terp`, the interpolation of THERMR.
 
 ## 0.8.0
 
