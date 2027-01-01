@@ -65,7 +65,7 @@ fn lfx(name: &str, v: f64) -> String {
 
 /// The position of the last non-blank character (0 for a blank string).
 fn last_nonblank(s: &str) -> i32 {
-    s.trim_end_matches(' ').len() as i32
+    s.trim_end_matches(' ').chars().count() as i32
 }
 
 /// A string blank-padded (or cut) to 60 characters.

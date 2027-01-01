@@ -31,11 +31,7 @@ const EMAX: f64 = 1.0e12;
 
 /// `n` blank-padded to 66 characters and cut there.
 fn pad(s: &str, n: usize) -> String {
-    let mut t: String = s.chars().take(n).collect();
-    while t.len() < n {
-        t.push(' ');
-    }
-    t
+    format!("{:<n$}", ffmt::cut(s, n))
 }
 
 const QP2: [f64; 2] = [-1.0e0, 1.0e0];
@@ -349,7 +345,7 @@ impl Gaminr {
                 "\n processing mat {}\n {}\n {}",
                 ffmt::i(self.matb, 4),
                 "-".repeat(66),
-                String::from_utf8_lossy(&tt)
+                ffmt::text(&tt)
             ));
 
             //--write head record for this material on gamout tape.
@@ -376,7 +372,7 @@ impl Gaminr {
                     nw += 1;
                     // tt(i)=title(i); scr(nw)=rt(i)
                     let mut t = unpack_text(&rt);
-                    let ti = self.title[i as usize].as_bytes();
+                    let ti = ffmt::bytes(&self.title[i as usize]);
                     let k = 4 * (i as usize - 1);
                     for m in 0..4 {
                         t[k + m] = ti[m];
@@ -740,11 +736,11 @@ impl Gaminr {
         let v = c.io.input.read(&[Kind::Char(66)]);
         let text = getc(&v[0], 66, &" ".repeat(66));
         // read(text,'(16a4,a2)') title
-        let tb = text.as_bytes();
+        let tb = ffmt::bytes(&text);
         for i in 1..=16 {
-            self.title[i] = String::from_utf8_lossy(&tb[4 * (i - 1)..4 * i]).to_string();
+            self.title[i] = ffmt::text(&tb[4 * (i - 1)..4 * i]);
         }
-        self.title[17] = format!("{}  ", String::from_utf8_lossy(&tb[64..66]));
+        self.title[17] = format!("{}  ", ffmt::text(&tb[64..66]));
         c.io.so(&format!(
             "\n unit for endf tape ................... {}\n unit for pendf tape .................. {}\n unit for input gamout tape ........... {}\n unit for output gamout tape .......... {}",
             ffmt::i(self.nendf, 10),
@@ -764,7 +760,7 @@ impl Gaminr {
         for i in 1..=16 {
             t.push_str(&self.title[i]);
         }
-        t.push_str(&self.title[17][..2]);
+        t.push_str(ffmt::cut(&self.title[17], 2));
         c.io.so(&format!("\n run title\n {}\n      {}", "-".repeat(38), t));
         c.io.so(" ");
         if self.ngam2 > 0 {

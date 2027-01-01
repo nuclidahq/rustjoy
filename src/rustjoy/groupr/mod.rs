@@ -45,11 +45,7 @@ const SLACK: usize = 4096;
 
 /// `s` blank-padded to n characters and cut there.
 fn pad(s: &str, n: usize) -> String {
-    let mut t: Vec<u8> = s.bytes().take(n).collect();
-    while t.len() < n {
-        t.push(b' ');
-    }
-    String::from_utf8_lossy(&t).to_string()
+    format!("{:<n$}", ffmt::cut(s, n))
 }
 
 /// `a11` editing of a 10-character field: one leading blank.
@@ -714,7 +710,7 @@ impl Groupr {
                                     "\n processing mat {}\n {}\n  {}",
                                     ffmt::i(self.matb, 6),
                                     "-".repeat(38),
-                                    String::from_utf8_lossy(&tz)
+                                    ffmt::text(&tz)
                                 ));
                                 c.io.so(" ");
                                 self.stounr(c, self.matb, tempin, self.npend);
@@ -1487,7 +1483,7 @@ impl Groupr {
         let v = c.io.input.read(&[Kind::Char(66)]);
         let text = getc(&v[0], 66, &" ".repeat(66));
         // read(text,'(16a4,a2)') title; title is equivalenced with rtitle
-        let mut t68: Vec<u8> = text.as_bytes()[..66].to_vec();
+        let mut t68: Vec<u8> = ffmt::bytes(&text)[..66].to_vec();
         t68.push(b' ');
         t68.push(b' ');
         pack_text(&t68, &mut self.rtitle);
@@ -1512,7 +1508,7 @@ impl Groupr {
             c.error("ruinb", "illegal ismooth.", " ");
         }
         let tt = unpack_text(&self.rtitle);
-        c.io.so(&format!("\n run title\n {}\n      {}", "-".repeat(38), String::from_utf8_lossy(&tt[..66])));
+        c.io.so(&format!("\n run title\n {}\n      {}", "-".repeat(38), ffmt::text(&tt[..66])));
         c.io.so(" ");
         self.temp = alloc(self.ntemp);
         self.sigz = alloc(self.nsigz);
@@ -1909,7 +1905,7 @@ fn namer(c: &Ctx, izad: i32, izar: i32, lfs: i32, mfd: i32, mtd: i32) -> String 
         }
     }
     let mut reac = pad(&reac, 7);
-    if reac.trim_end() == "?" {
+    if ffmt::trim(&reac) == "?" {
         for i in 0..113 {
             if mtd == IR[i] {
                 reac = NR[i].to_string();
@@ -1929,7 +1925,7 @@ fn namer(c: &Ctx, izad: i32, izar: i32, lfs: i32, mfd: i32, mtd: i32) -> String 
             format!("{}e{}", izar, lfs)
         };
         let azam = pad(&azam, 10);
-        format!("({},{})-{}-production.", proj, reac, azam.trim_end())
+        format!("({},{})-{}-production.", proj, reac, ffmt::trim(&azam))
     } else {
         let mut part = "?       ";
         for i in 0..17 {
@@ -1956,5 +1952,5 @@ fn namer(c: &Ctx, izad: i32, izar: i32, lfs: i32, mfd: i32, mtd: i32) -> String 
         res[j - 1] = d[i];
         i += 1;
     }
-    String::from_utf8_lossy(&res).to_string()
+    ffmt::text(&res)
 }

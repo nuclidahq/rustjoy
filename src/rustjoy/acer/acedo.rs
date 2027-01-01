@@ -389,14 +389,14 @@ impl Acer {
         let hz = fix(&d.id.hz, 13);
         let (mut zaid, ht);
         if mcnpx > 0 {
-            zaid = rd_f(hz.as_bytes(), 0, 10, 0);
-            ht = rd_a(hz.as_bytes(), 10, 3);
+            zaid = rd_f(&ffmt::bytes(&hz), 0, 10, 0);
+            ht = rd_a(&ffmt::bytes(&hz), 10, 3);
         } else {
             zaid = 0.0;
-            let mut h = rd_a(hz.as_bytes(), 9, 1);
+            let mut h = rd_a(&ffmt::bytes(&hz), 9, 1);
             if !h.starts_with('t') {
-                zaid = rd_f(hz.as_bytes(), 0, 9, 0);
-                h = rd_a(hz.as_bytes(), 9, 1);
+                zaid = rd_f(&ffmt::bytes(&hz), 0, 9, 0);
+                h = rd_a(&ffmt::bytes(&hz), 9, 1);
             }
             ht = h;
         }

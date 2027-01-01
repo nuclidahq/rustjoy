@@ -97,7 +97,7 @@ impl Powr {
                         ffmt::i(idtemp, 10),
                         aname[0],
                         aname[1],
-                        &aname[2][..2]
+                        ffmt::cut(&aname[2], 2)
                     ));
                     c.io.so(&format!(
                         " transport corr. option (0 no, 1 yes) . {}\n \
@@ -424,7 +424,7 @@ impl Powr {
                         s.push_str(&ffmt::i(x, 5));
                     }
                     c.io.write_line(nout, &s);
-                    let mut s = format!("{}{}{}", aname[0], aname[1], &aname[2][..2]);
+                    let mut s = format!("{}{}{}", aname[0], aname[1], ffmt::cut(&aname[2], 2));
                     for i in 1..=6 {
                         s.push_str(&ffmt::f(self.valu[i], 10, 4));
                     }

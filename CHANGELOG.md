@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+* Text that is not ASCII (titles, names, and the descriptive text of ENDF
+  tapes) is now byte for byte the same as in NJOY2016, in all the modules.
+  Before, Latin-1 letters, and UTF-8 letters that the end of a field cuts, had
+  wrong bytes in the tapes and the listing. Such letters in a plot title
+  stopped VIEWR with a panic. 417 new cases check this.
+* A carriage return in quoted text of the input is dropped, as gfortran does.
+
+### Breaking changes (Rust)
+
+* `fio::Io::so`, `se` and `write_line` write one byte for each `char`.
+  `ffmt::text` makes such a text from bytes. `fio::Io::so_latin1` and
+  `fio::Kind::Bytes` are gone: `so` and `Kind::Char` do this now.
+
 ## 0.8.0
 
 The output of all the modules is the same as before, but for the two cases under

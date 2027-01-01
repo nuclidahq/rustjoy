@@ -138,6 +138,10 @@ CAC="$W/corpus-acer"
 python3 "$R/tools/build_corpus.py" "$N" "$CAC" --module acer
 CACV="$W/corpus-acer-var"
 python3 "$R/tools/make_variants_acer.py" "$N" "$CAC" "$CACV"
+CTX="$W/corpus-text"
+python3 "$R/tools/make_variants_text.py" "$CTX" "$C" "$CB" "$CV" "$CH" "$CHV" "$CM" "$CMV" "$CT" "$CTV" \
+  "$CU" "$CUV" "$CG" "$CGV" "$CP" "$CPV" "$CL" "$CLV" "$CXV" "$CRV" "$CMX" "$CMXV" "$CWI" "$CWIV" "$CCC" "$CCCV" \
+  "$CD" "$CDV" "$CGM" "$CGMV" "$CGR" "$CGRV" "$CPWV" "$CE" "$CEV" "$CC" "$CCV" "$CW" "$CWV" "$CPL" "$CPLV" "$CAC" "$CACV"
 
 echo "== compare Fortran and Rust, byte for byte"
 echo "   reconr:"
@@ -224,6 +228,8 @@ echo "   acer:"
 python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CAC" "$W/compare-acer" | tail -1
 echo "   acer variants:"
 python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CACV" "$W/compare-acer-var" | tail -1
+echo "   text that is not ASCII, all modules:"
+python3 "$R/tools/compare.py" "$W/njoy-ref/njoy" "$RUST" "$CTX" "$W/compare-text" | tail -1
 echo "   powr lib=3 with the card-5 patch (patched Fortran, port with --features powr-cards):"
 python3 "$R/tools/compare.py" "$W/njoy-pfix/njoy" "$RUSTC" "$CPWK" "$W/compare-powr-cards" | tail -1
 echo "   synthetic cases against the patched Fortran:"

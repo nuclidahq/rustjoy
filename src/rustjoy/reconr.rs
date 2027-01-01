@@ -388,7 +388,7 @@ struct MlPair {
 }
 
 fn txt(b: &[u8]) -> String {
-    String::from_utf8_lossy(b).to_string()
+    ffmt::text(b)
 }
 
 /// Write 4-character items with format `(1x,17a4)` and format reversion.
@@ -511,7 +511,7 @@ impl Reconr {
         c.openz(npend, 1);
         let v = self.read_list(c, &[Kind::Char(66)]);
         if let Some(Val::Char(s)) = &v[0] {
-            self.sv.text66 = s.as_bytes().to_vec();
+            self.sv.text66 = ffmt::bytes(s).to_vec();
         }
         let tlabel = text_to_a4(&self.sv.text66);
         c.io.so(&format!(
@@ -828,7 +828,7 @@ impl Reconr {
                 let mut text = vec![b' '; 66];
                 let v = self.read_list(c, &[Kind::Char(66)]);
                 if let Some(Val::Char(s)) = &v[0] {
-                    text = s.as_bytes().to_vec();
+                    text = ffmt::bytes(s).to_vec();
                 }
                 self.card.extend(text_to_a4(&text));
             }

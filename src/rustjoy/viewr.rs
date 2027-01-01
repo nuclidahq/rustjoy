@@ -37,8 +37,8 @@ fn read_text(inp: &mut ListInput) -> (String, usize) {
         Some(Val::Char(s)) => s.clone(),
         _ => " ".repeat(MXC),
     };
-    let n = text.trim_end_matches(' ').len();
-    let mut t = text[..n].to_string();
+    let mut t = text.trim_end_matches(' ').to_string();
+    let n = t.chars().count();
     // character(80) variable: blank to the full length
     t.push_str(&" ".repeat(MXC - n));
     (t, n)
@@ -606,7 +606,7 @@ impl Viewr {
         //--set up subplot area for current axes
         if iplot.abs() == 1 {
             let (t1, t2) = (self.t1.clone(), self.t2.clone());
-            self.g.window(c, self.xll, self.yll, self.ww, self.wh, self.wr, t1.as_bytes(), self.n1, t2.as_bytes(), self.n2, 0);
+            self.g.window(c, self.xll, self.yll, self.ww, self.wh, self.wr, &ffmt::bytes(&t1), self.n1, &ffmt::bytes(&t2), self.n2, 0);
             if self.itype == 0 {
                 return;
             }
@@ -739,9 +739,9 @@ impl Viewr {
                 }
                 let (xl, yl) = (self.xl.clone(), self.yl.clone());
                 let (nx, ny) = (self.nx as i32, self.ny as i32);
-                self.g.axis2(c, xmin, xmax, xop, xl.as_bytes(), -nx, itic, 0, xg, zero, zero, one, zero, zero, one, 0);
+                self.g.axis2(c, xmin, xmax, xop, &ffmt::bytes(&xl), -nx, itic, 0, xg, zero, zero, one, zero, zero, one, 0);
                 self.g.axis2(c, xmin, xmax, xop, b" ", 0, -itic, 0, xg, zero, yg, one, zero, zero, one, 0);
-                self.g.axis2(c, ymin, ymax, yop, yl.as_bytes(), ny, -itic, 0, yg, zero, zero, zero, one, -one, zero, 1);
+                self.g.axis2(c, ymin, ymax, yop, &ffmt::bytes(&yl), ny, -itic, 0, yg, zero, zero, zero, one, -one, zero, 1);
                 self.g.axis2(c, ymin, ymax, yop, b" ", 0, itic, 0, yg, xg, zero, zero, one, -one, zero, 1);
                 if self.igrid == 1 {
                     self.g.grid2(c, 1, 1);
@@ -756,7 +756,7 @@ impl Viewr {
                 }
                 let rl = self.rl.clone();
                 let nr = self.nr as i32;
-                self.g.axis2(c, ymin, ymax, rop, rl.as_bytes(), -nr, -itic, 0, yg, xg, zero, zero, one, -one, zero, 1);
+                self.g.axis2(c, ymin, ymax, rop, &ffmt::bytes(&rl), -nr, -itic, 0, yg, xg, zero, zero, one, -one, zero, 1);
                 self.g.axis2(c, ymin, ymax, rop, b" ", 0, itic, 0, yg, zero, zero, zero, one, -one, zero, 1);
             }
 
@@ -840,7 +840,7 @@ impl Viewr {
         let wt = self.wline;
         let hleg = self.hleg;
         let aleg = self.aleg.clone();
-        let al = aleg.as_bytes();
+        let al = &ffmt::bytes(&aleg);
         let box5 = |xta: f64, yta: f64, wleg: f64, lo: f64, hi: f64| -> ([f64; 5], [f64; 5]) {
             let x1 = xta - 2.0 * hleg / 10.0;
             let x2 = xta + wleg + 7.0 * one / 10.0 + 4.0 * hleg / 10.0;
@@ -901,7 +901,7 @@ impl Viewr {
         let ytp = self.g.yscale(self.ytag);
         let (xta, yta) = self.g.trans3(xtp, ytp, zero);
         let aleg = self.aleg.clone();
-        let al = aleg.as_bytes();
+        let al = &ffmt::bytes(&aleg);
         let wleg = self.g.txtlen(al, self.nleg, self.istyle, hleg);
         let x1 = xta - 2.0 * hleg / 10.0;
         let x2 = xta + wleg + 4.0 * hleg / 10.0;
@@ -941,7 +941,7 @@ impl Viewr {
             self.g.initp(c, self.lori, self.xpage, self.ypage, self.istyle, self.hlab, self.wline, 0, self.ipcol);
         }
         let (t1, t2) = (self.t1.clone(), self.t2.clone());
-        self.g.window(c, self.xll, self.yll, self.ww, self.wh, self.wr, t1.as_bytes(), self.n1, t2.as_bytes(), self.n2, 0);
+        self.g.window(c, self.xll, self.yll, self.ww, self.wh, self.wr, &ffmt::bytes(&t1), self.n1, &ffmt::bytes(&t2), self.n2, 0);
         self.g.init3(self.x3, self.y3, self.z3, self.xv, self.yv, self.zv, self.iwcol);
 
         let (mut xlo, mut xhi, mut ylo, mut yhi, mut zlo, mut zhi) = (big, -big, big, -big, big, -big);
@@ -1026,13 +1026,13 @@ impl Viewr {
             zop = 0.0;
         }
         let xz = if x3 > zero { zero } else { x3 };
-        g.axis3(c, zmin, zmax, zop, rl.as_bytes(), nr, 1, 1, z3, xz, zero, zero, zero, zero, one, zero, -one, zero, 1);
+        g.axis3(c, zmin, zmax, zop, &ffmt::bytes(&rl), nr, 1, 1, z3, xz, zero, zero, zero, zero, one, zero, -one, zero, 1);
 
         let mut xop = self.xstp;
         if self.itype == 3 || self.itype == 4 {
             xop = 0.0;
         }
-        g.axis3(c, xmin, xmax, xop, xl.as_bytes(), -nx, -1, 0, x3, zero, zero, zero, one, zero, zero, zero, one, zero, 0);
+        g.axis3(c, xmin, xmax, xop, &ffmt::bytes(&xl), -nx, -1, 0, x3, zero, zero, zero, one, zero, zero, zero, one, zero, 0);
 
         let mut yop = self.ystp;
         if self.itype == 2 || self.itype == 4 {
@@ -1040,7 +1040,7 @@ impl Viewr {
         }
         // xa: x3 when x3 > 0, else 0; xb: the other one
         let (xa, xb) = if x3 > zero { (x3, zero) } else { (zero, x3) };
-        g.axis3(c, ymin, ymax, yop, yl.as_bytes(), -ny, -1, 0, y3, xa, zero, zero, zero, one, zero, -one, zero, zero, 0);
+        g.axis3(c, ymin, ymax, yop, &ffmt::bytes(&yl), -ny, -1, 0, y3, xa, zero, zero, zero, one, zero, -one, zero, zero, 0);
         g.axis3(c, ymin, ymax, yop, b" ", 0, 0, 0, y3, xb, zero, zero, zero, one, zero, -one, zero, zero, 0);
         g.axis3(c, ymin, ymax, yop, b" ", 0, 0, 0, y3, xb, zero, z3, zero, one, zero, -one, zero, zero, 0);
         g.axis3(c, zmin, zmax, zop, b" ", 0, 0, 0, z3, xb, y3, zero, zero, zero, one, zero, -one, zero, 0);
@@ -1275,5 +1275,9 @@ mod tests {
         assert!(t.starts_with("<a>bc d "));
         let (t, n) = read_text(&mut inp);
         assert_eq!((t.trim(), n), ("", 0));
+        // the length is in bytes
+        let mut inp = ListInput::new("'<a>\u{e9}'/\n".into());
+        let (t, n) = read_text(&mut inp);
+        assert_eq!((n, ffmt::bytes(&t).len()), (5, MXC));
     }
 }

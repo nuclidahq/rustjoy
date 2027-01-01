@@ -335,8 +335,8 @@ impl Ctx {
             self.io.touched = true;
             std::panic::resume_unwind(Box::new(crate::fio::WorkerAbort));
         }
-        let m1 = mess1.trim_end();
-        let m2 = mess2.trim_end();
+        let m1 = ffmt::trim(mess1);
+        let m2 = ffmt::trim(mess2);
         self.io.so(&format!("\n ***error in {}***{}", from, m1));
         if !m2.is_empty() {
             self.io.so(&format!("{}{}", " ".repeat(22), m2));
@@ -355,15 +355,17 @@ impl Ctx {
         let reason = if m2.is_empty() {
             format!("***error in {}***{}", from, m1)
         } else {
-            format!("***error in {}***{} {}", from, m1, m2.trim_start())
+            format!("***error in {}***{} {}", from, m1, m2.trim_start_matches(' '))
         };
+        // (`reason` is for the caller: UTF-8 text, not one `char` for each byte)
+        let reason = ffmt::utf8(&reason);
         std::panic::resume_unwind(Box::new(crate::fio::Exit { code: 77, message: "STOP 77".to_string(), reason }));
     }
 
     /// `mess`: print a message and continue.
     pub fn mess(&mut self, from: &str, mess1: &str, mess2: &str) {
-        let m1 = mess1.trim_end();
-        let m2 = mess2.trim_end();
+        let m1 = ffmt::trim(mess1);
+        let m2 = ffmt::trim(mess2);
         self.io.so(&format!("\n ---message from {}---{}", from, m1));
         if !m2.is_empty() {
             self.io.so(&format!("{}{}", " ".repeat(26), m2));

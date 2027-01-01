@@ -26,6 +26,11 @@ use crate::trim::between_steps;
 
 /// The size of the buffer.
 const WINDOW: usize = 64 << 10;
+
+/// The buffer of a tape that is written has room for `WINDOW` bytes, and these
+/// for its last record, when the tape has more than these bytes.
+const SMALL: usize = 4 << 10;
+
 /// The most bytes of a [`Run`] of records of different sizes, if it has more than
 /// one record. (Much less than the buffer: some modules go back one record at a
 /// time.)
@@ -477,6 +482,11 @@ impl FileTape {
         }
         let at = self.cut(i)?;
         let from = self.buf.len();
+        // (all the room at once: growth copies the bytes and leaves holes in
+        // the heap, and a page that is not used needs no memory)
+        if from >= SMALL && self.buf.capacity() < WINDOW + SMALL {
+            self.buf.reserve_exact(WINDOW + SMALL - from);
+        }
         if self.mode == Mode::Binary {
             self.buf.extend([0; 4]);
         }

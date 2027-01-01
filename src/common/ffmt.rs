@@ -356,6 +356,43 @@ pub fn i0(v: i32) -> String {
     v.to_string()
 }
 
+/// Characters as a `String` with one `char` (up to U+00FF) for each byte. A
+/// Fortran character is a byte, and text does not have to be UTF-8: with this
+/// the lengths, the cuts and the bytes are those of the Fortran. [`bytes`]
+/// gives the bytes again.
+pub fn text(b: &[u8]) -> String {
+    match std::str::from_utf8(b) {
+        Ok(s) if b.is_ascii() => s.to_string(),
+        _ => b.iter().map(|&c| char::from(c)).collect(),
+    }
+}
+
+/// The bytes of a string from [`text`]: one for each `char`.
+pub fn bytes(s: &str) -> std::borrow::Cow<'_, [u8]> {
+    if s.is_ascii() {
+        s.as_bytes().into()
+    } else {
+        s.chars().map(|c| c as u32 as u8).collect()
+    }
+}
+
+/// Such a text for the caller: UTF-8, with U+FFFD for bytes that are not.
+pub fn utf8(s: &str) -> String {
+    String::from_utf8_lossy(&bytes(s)).into_owned()
+}
+
+/// Fortran `trim`: `s` without the blanks at its end, and only the blanks
+/// (`str::trim_end` also removes U+00A0 and U+0085, which are bytes of text
+/// here).
+pub fn trim(s: &str) -> &str {
+    s.trim_end_matches(' ')
+}
+
+/// The first `n` characters of `s`.
+pub fn cut(s: &str, n: usize) -> &str {
+    s.char_indices().nth(n).map_or(s, |(i, _)| &s[..i])
+}
+
 /// `Aw` output of a string (Fortran semantics: if the string is longer than w,
 /// the leftmost w characters are written; if shorter, it is right-justified).
 pub fn a(s: &str, w: usize) -> String {
@@ -748,8 +785,8 @@ pub fn i0_ref(v: i32) -> String {
 /// `Aw` output of a string (Fortran semantics: if the string is longer than w,
 /// the leftmost w characters are written; if shorter, it is right-justified).
 pub fn a_ref(s: &str, w: usize) -> String {
-    if s.len() >= w {
-        s[..w].to_string()
+    if s.chars().count() >= w {
+        cut(s, w).to_string()
     } else {
         format!("{:>w$}", s, w = w)
     }

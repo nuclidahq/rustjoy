@@ -174,6 +174,27 @@ fn unknown_module_gives_err() {
     assert!(e.message.contains("illegal module name---nomodl"), "{}", e.message);
 }
 
+/// A module name that is not ASCII is an error with the bytes of the name, as
+/// in NJOY2016. (Unicode has the bytes A0, the last one of `à`, and 85 as
+/// white space.)
+#[test]
+fn unknown_module_keeps_its_bytes() {
+    let ends = |e: &NjoyError, name: &[u8]| {
+        let line = [b"***error in njoy***illegal module name---", name, b"\n"].concat();
+        e.listing.windows(line.len()).any(|w| w == line) && e.terminal.windows(line.len()).any(|w| w == line)
+    };
+    let e = error_of(run_deck("abcà\n", Vec::new(), &opts(1)));
+    assert_eq!((e.module.as_str(), e.exit_code), ("abcà", 77));
+    assert!(e.message.ends_with("name---abcà"), "{}", e.message);
+    assert!(ends(&e, b"abc\xc3\xa0"), "{:?}", String::from_utf8_lossy(&e.listing));
+    let e = error_of(run_module("abcà", "", Vec::new(), &opts(1)));
+    assert_eq!((e.module.as_str(), e.exit_code), ("abcà", 77));
+    assert!(ends(&e, b"abc\xc3\xa0"), "{:?}", String::from_utf8_lossy(&e.listing));
+    // the field cuts the name after 6 bytes
+    let e = error_of(run_deck("stop à\nstop\n", Vec::new(), &opts(1)));
+    assert_eq!((e.module.as_str(), e.exit_code), ("stop ", 77));
+}
+
 /// The `sn119-heatr` example deck in one call: the tapes are those NJOY2016
 /// wrote for the deck, as the `rustjoy` command writes them.
 #[test]

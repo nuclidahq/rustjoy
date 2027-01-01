@@ -16,7 +16,7 @@
 
 use crate::endf::Ctx;
 use crate::farr::{IV, R3, RV};
-use crate::ffmt::{a, e, e1p, f, i};
+use crate::ffmt::{self, a, e, e1p, f, i};
 use crate::fio::{Kind, RecW, Val};
 use crate::fmath::{cos, exp, int, ipow, log, nint, powc, powi, sin, sqrt};
 use crate::util::physics::{AMASSN, AMU, BK, EV, HBAR, PI};
@@ -1906,11 +1906,11 @@ impl Leapr {
             if let Some(Val::Char(s)) = &v[0] {
                 text = s.clone();
             }
-            if text.trim_end() == "$" {
+            if ffmt::trim(&text) == "$" {
                 idone = 1;
             } else {
                 nc = nc + 1;
-                let mut t68: Vec<u8> = text.as_bytes().to_vec();
+                let mut t68: Vec<u8> = ffmt::bytes(&text).to_vec();
                 t68.resize(66, b' ');
                 t68.extend_from_slice(b"  ");
                 crate::farr::pack_text(&t68, &mut self.hz);

@@ -1224,7 +1224,7 @@ impl Errorr {
             self.grpav4(c, mprint);
         }
 
-        let idt = String::from_utf8_lossy(&id).to_string();
+        let idt = ffmt::text(&id);
         let s = format!("\n processing mat  {}\n ---------------------\n {}", ffmt::i(self.matd, 4), idt);
         c.io.so(&s);
         c.io.se(&s);
@@ -1409,7 +1409,7 @@ fn covadd(c: &mut Ctx, iadd: usize, imt: &[i32; 6], ntape: i32, nout: i32) {
     let tail = |mat: i32, mf: i32, mt: i32, ii: i32| {
         format!("{}{}{}{}", ffmt::i(mat, 4), ffmt::i(mf, 2), ffmt::i(mt, 3), ffmt::i(ii, 5))
     };
-    let txt = |l: &[u8], a: usize, w: usize| String::from_utf8_lossy(&ffmt::fieldx(l, a, w)).to_string();
+    let txt = |l: &[u8], a: usize, w: usize| ffmt::text(&ffmt::fieldx(l, a, w));
     let ints = |l: &[u8], a: usize| {
         (
             rd_i(&ffmt::fieldx(l, a, 4)),

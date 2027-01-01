@@ -118,7 +118,7 @@ fn put_ints(line: &mut [u8; 66], v: [i32; 4]) {
 }
 
 fn bstr(b: &[u8]) -> String {
-    String::from_utf8_lossy(b).to_string()
+    ffmt::text(b)
 }
 
 /// `a11`: 11-character ENDF representation of a real. `hx` is in/out because

@@ -360,13 +360,14 @@ impl Io {
     }
 
     /// Write one or more records to the listing (nsyso). `s` may contain '\n'
-    /// for Fortran '/' record breaks; a final newline is added.
+    /// for Fortran '/' record breaks; a final newline is added. Each `char` is
+    /// one byte ([`ffmt::bytes`]).
     pub fn so(&mut self, s: &str) {
         if self.quiet {
             self.touched = true;
             return;
         }
-        self.out.extend_from_slice(s.as_bytes());
+        self.out.extend_from_slice(&ffmt::bytes(s));
         self.out.push(b'\n');
         self.listed();
     }
@@ -402,31 +403,20 @@ impl Io {
         self.out.len() + self.listing.as_ref().map_or(0, |l| l.2)
     }
 
-    /// As [`Io::so`], but each `char` of `s` (up to U+00FF) is one byte.
-    pub fn so_latin1(&mut self, s: &str) {
-        if self.quiet {
-            self.touched = true;
-            return;
-        }
-        self.out.extend(s.chars().map(|c| c as u32 as u8));
-        self.out.push(b'\n');
-        self.listed();
-    }
-
-    /// Write to the terminal (nsyse).
+    /// Write to the terminal (nsyse). Each `char` is one byte.
     pub fn se(&mut self, s: &str) {
         if self.quiet {
             self.touched = true;
             return;
         }
         if let Some(t) = &mut self.term {
-            t.extend_from_slice(s.as_bytes());
+            t.extend_from_slice(&ffmt::bytes(s));
             t.push(b'\n');
             return;
         }
         let stdout = std::io::stdout();
         let mut h = stdout.lock();
-        let _ = h.write_all(s.as_bytes());
+        let _ = h.write_all(&ffmt::bytes(s));
         let _ = h.write_all(b"\n");
     }
 
@@ -595,14 +585,14 @@ impl Io {
         Line::new(self.unit(nun, true).next(nun))
     }
 
-    /// Write one formatted record.
-    /// `write_line` of an ASCII byte string.
+    /// `write_line` of a byte string.
     pub fn write_line_bytes(&mut self, nun: i32, s: &[u8]) {
         self.unit(nun, true).write(Rec::Bytes(s));
     }
 
+    /// Write one formatted record. Each `char` of `s` is one byte.
     pub fn write_line(&mut self, nun: i32, s: &str) {
-        self.write_line_bytes(nun, s.as_bytes());
+        self.write_line_bytes(nun, &ffmt::bytes(s));
     }
 
     /// `write_line` of `format_args!`: the text is made in a buffer that
@@ -736,10 +726,8 @@ pub enum Kind {
     Real,
     /// `real(4)`: the text is rounded one time only, to 4 bytes.
     Real4,
+    /// text: the value has one `char` for each byte ([`ffmt::text`])
     Char(usize),
-    /// As `Char`, but the value keeps the bytes of the input as they are,
-    /// also if they are not UTF-8.
-    Bytes(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -747,7 +735,6 @@ pub enum Val {
     Int(i32),
     Real(f64),
     Char(String),
-    Bytes(Vec<u8>),
 }
 
 impl Val {
@@ -801,12 +788,12 @@ pub fn getc(v: &Option<Val>, n: usize, d: &str) -> String {
     }
 }
 
-/// The value of a list-directed character item that was read with
-/// [`Kind::Bytes`]; blanks when the input gives none.
+/// The bytes of a list-directed character item; blanks when the input gives
+/// none.
 pub fn getb<const N: usize>(v: &Option<Val>) -> [u8; N] {
     let mut b = [b' '; N];
-    if let Some(Val::Bytes(s)) = v {
-        for (d, s) in b.iter_mut().zip(s) {
+    if let Some(Val::Char(s)) = v {
+        for (d, s) in b.iter_mut().zip(ffmt::bytes(s).iter()) {
             *d = *s;
         }
     }
@@ -993,7 +980,7 @@ impl ListInput {
                                     None
                                 } else {
                                     let (rt, rq) = if rest[0] == b'\'' || rest[0] == b'"' {
-                                        (rest[1..rest.len() - 1].to_vec(), true)
+                                        (rest[1..rest.len() - 1].iter().copied().filter(|&b| b != b'\r').collect(), true)
                                     } else {
                                         (rest.to_vec(), false)
                                     };
@@ -1047,14 +1034,10 @@ impl ListInput {
                     )),
                 }
             }
-            Kind::Char(n) | Kind::Bytes(n) => {
+            Kind::Char(n) => {
                 let mut v: Vec<u8> = t.to_vec();
                 v.resize(n, b' ');
-                if matches!(k, Kind::Bytes(_)) {
-                    Val::Bytes(v)
-                } else {
-                    Val::Char(String::from_utf8_lossy(&v).to_string())
-                }
+                Val::Char(ffmt::text(&v))
             }
         }
     }
@@ -1124,7 +1107,10 @@ impl ListInput {
                         *p += 1;
                         break;
                     }
-                    s.push(ch);
+                    // (gfortran drops a carriage return in quoted text)
+                    if ch != b'\r' {
+                        s.push(ch);
+                    }
                     *p += 1;
                 }
                 self.after_value(line, p, after_comma);
@@ -1170,5 +1156,46 @@ impl ListInput {
         } else {
             *after_comma = false;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Text that is not ASCII (UTF-8, cut in a letter, and Latin-1) has the
+    /// same bytes in all outputs as in the input.
+    #[test]
+    fn text_keeps_its_bytes() {
+        let deck = b"'abcde\xc3\xa9' 'abcd\xc3\xa9' '\xfcran'\n".to_vec();
+        let mut io = Io::new(deck, TapeStore::new());
+        io.term = Some(Vec::new());
+        let v = io.input.read(&[Kind::Char(6); 3]);
+        let want: [&[u8; 6]; 3] = [b"abcde\xc3", b"abcd\xc3\xa9", b"\xfcran  "];
+        io.open(20, true, Status::New, Some("tape20"));
+        for (i, (v, w)) in v.iter().zip(want).enumerate() {
+            assert_eq!(&getb::<6>(v), w);
+            let s = getc(v, 6, "");
+            assert_eq!(s.chars().count(), 6);
+            io.so(&s);
+            io.se(&s);
+            io.write_line(20, &s);
+            assert_eq!(io.record(20, i), w);
+        }
+        let all = [&want[0][..], want[1], want[2], b""].join(&b'\n');
+        assert_eq!(io.out, all);
+        assert_eq!(io.term.unwrap(), all);
+    }
+
+    /// gfortran drops a carriage return in quoted text, also at the end of a
+    /// record in the text (a deck with CR LF).
+    #[test]
+    fn quoted_text_has_no_carriage_return() {
+        let mut inp = ListInput::new(b"'$\r'/\n'te\rxt' \"\ra\"\r\n'ab\r\ncd'/\r\n2*'x\ry'/\n".to_vec());
+        let mut next = |n| inp.read(&vec![Kind::Char(4); n]).iter().map(|v| getc(v, 4, "")).collect::<Vec<_>>();
+        assert_eq!(next(1), ["$   "]);
+        assert_eq!(next(2), ["text", "a   "]);
+        assert_eq!(next(1), ["abcd"]);
+        assert_eq!(next(2), ["xy  ", "xy  "]);
     }
 }
