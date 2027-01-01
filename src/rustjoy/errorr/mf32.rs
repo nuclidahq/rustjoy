@@ -30,7 +30,7 @@ fn gi(j: i32, k: i32) -> usize {
 }
 
 /// Fortran `i1`, `i3`, ... in a message.
-fn fi(v: i32, w: usize) -> String {
+fn fi(v: i32, w: usize) -> ffmt::Text {
     ffmt::i(v, w)
 }
 
@@ -1591,7 +1591,7 @@ impl Errorr {
             // the last energy of the grid does.
             let lens = sums.iter().map(|s| s.len()).chain(lists.iter().map(|s| s.len()));
             let work = lens.map(|n| n + 20).sum::<usize>() * grid.len();
-            let parts = if work < 100_000 { 1 } else { c.threads().min(work / 50_000).min(32) };
+            let parts = if work < 100_000 { 1 } else { c.threads.min(work / 50_000).min(32) };
             let size = grid.len().div_ceil(parts);
             let (start, lrf) = (self.rm_vars(), self.lrf);
             let run = |grid: &[f64], rows: &mut [[f64; 5]]| {

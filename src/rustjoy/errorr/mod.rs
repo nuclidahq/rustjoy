@@ -1291,9 +1291,9 @@ impl Errorr {
             let mt;
             if self.ngout > 0 {
                 let line = c.io.read_line(self.ngout);
-                mat = rd_i(&ffmt::field(&line, 66, 4));
-                mf = rd_i(&ffmt::field(&line, 70, 2));
-                mt = rd_i(&ffmt::field(&line, 72, 3));
+                mat = rd_i(&ffmt::fieldx(&line, 66, 4));
+                mf = rd_i(&ffmt::fieldx(&line, 70, 2));
+                mt = rd_i(&ffmt::fieldx(&line, 72, 3));
             } else {
                 let (a, b2, c2) = c.io.read_rec_with(-self.ngout, |r| (r.i(), r.i(), r.i()));
                 mat = a;
@@ -1409,13 +1409,13 @@ fn covadd(c: &mut Ctx, iadd: usize, imt: &[i32; 6], ntape: i32, nout: i32) {
     let tail = |mat: i32, mf: i32, mt: i32, ii: i32| {
         format!("{}{}{}{}", ffmt::i(mat, 4), ffmt::i(mf, 2), ffmt::i(mt, 3), ffmt::i(ii, 5))
     };
-    let txt = |l: &[u8], a: usize, w: usize| ffmt::text(&ffmt::field(l, a, w));
+    let txt = |l: &[u8], a: usize, w: usize| ffmt::text(&ffmt::fieldx(l, a, w));
     let ints = |l: &[u8], a: usize| {
         (
-            rd_i(&ffmt::field(l, a, 4)),
-            rd_i(&ffmt::field(l, a + 4, 2)),
-            rd_i(&ffmt::field(l, a + 6, 3)),
-            rd_i(&ffmt::field(l, a + 9, 5)),
+            rd_i(&ffmt::fieldx(l, a, 4)),
+            rd_i(&ffmt::fieldx(l, a + 4, 2)),
+            rd_i(&ffmt::fieldx(l, a + 6, 3)),
+            rd_i(&ffmt::fieldx(l, a + 9, 5)),
         )
     };
     let mut czaawr = String::new();
@@ -1434,8 +1434,8 @@ fn covadd(c: &mut Ctx, iadd: usize, imt: &[i32; 6], ntape: i32, nout: i32) {
 
     let l = c.io.read_line(ntape);
     let dat2 = txt(&l, 0, 44);
-    let i1 = rd_i(&ffmt::field(&l, 44, 11));
-    let i2 = rd_i(&ffmt::field(&l, 55, 11));
+    let i1 = rd_i(&ffmt::fieldx(&l, 44, 11));
+    let i2 = rd_i(&ffmt::fieldx(&l, 55, 11));
     let (mut mat, mut mf, mut mt, mut ii) = ints(&l, 66);
     c.io.write_line(
         nout,

@@ -105,8 +105,15 @@ impl Tape {
     #[staticmethod]
     #[pyo3(signature = (path, mode=None))]
     fn from_file(path: std::path::PathBuf, mode: Option<&str>) -> PyResult<Tape> {
-        let bytes = std::fs::read(&path)?;
-        Tape::read(&bytes, mode)
+        let mode = match mode {
+            Some(m) => parse_mode(m)?,
+            None => {
+                let mut start = Vec::new();
+                std::io::Read::read_to_end(&mut std::io::Read::take(std::fs::File::open(&path)?, 1 << 20), &mut start)?;
+                guess_mode(&start)
+            }
+        };
+        Ok(Tape::new(tape::Tape::from_file(&path, mode)?))
     }
 
     /// A tape from the bytes of a tape file. `mode` is "text" or "binary";
@@ -151,7 +158,11 @@ impl Tape {
     fn materials(&self) -> Vec<i32> {
         let mut mats: Vec<i32> = Vec::new();
         // the first record is the tape label
-        for r in self.tape.records.iter().skip(1) {
+        let mut label = true;
+        self.tape.for_each_record(|r| {
+            if std::mem::take(&mut label) {
+                return;
+            }
             let mat = match self.tape.mode {
                 // columns 67 to 70
                 Mode::Text => r.get(66..70).and_then(|f| std::str::from_utf8(f).ok()?.trim().parse().ok()),
@@ -163,7 +174,7 @@ impl Tape {
                     mats.push(m);
                 }
             }
-        }
+        });
         mats
     }
 
@@ -183,6 +194,21 @@ impl Tape {
     fn __repr__(&self) -> String {
         format!("<rustjoy.njoy.Tape {} records={}>", mode_name(self.tape.mode), self.tape.records.len())
     }
+}
+
+// ---------------------------------------------------------------------------
+// The memory of the tapes
+
+/// The most memory for the tapes of this process, in bytes (None: no limit).
+#[pyfunction]
+fn _set_max_memory(size: Option<usize>) {
+    tape::set_max_memory(size);
+}
+
+/// The limit of `rustjoy.set_max_memory` in bytes, or None.
+#[pyfunction]
+fn max_memory() -> Option<usize> {
+    tape::max_memory()
 }
 
 // ---------------------------------------------------------------------------
@@ -1801,6 +1827,15 @@ fn acer_edit<'py>(
 
 // ---------------------------------------------------------------------------
 
+/// Run the ``rustjoy`` command with the arguments ``args`` (without the
+/// program name) and return its exit status. For ``rustjoy._cli`` only.
+#[pyfunction]
+fn _cli(py: Python<'_>, args: Vec<std::ffi::OsString>) -> i32 {
+    // A panic is a bug. Its message is on standard error; the status is that
+    // of a Rust program.
+    py.detach(|| std::panic::catch_unwind(|| njoy::cli::run(args)).unwrap_or(101))
+}
+
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Tape>()?;
@@ -1837,6 +1872,9 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(acer_photoatomic, m)?)?;
     m.add_function(wrap_pyfunction!(acer_photonuclear, m)?)?;
     m.add_function(wrap_pyfunction!(acer_edit, m)?)?;
+    m.add_function(wrap_pyfunction!(_cli, m)?)?;
+    m.add_function(wrap_pyfunction!(_set_max_memory, m)?)?;
+    m.add_function(wrap_pyfunction!(max_memory, m)?)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add("PURE_LIBM", cfg!(feature = "pure-libm"))?;
     Ok(())

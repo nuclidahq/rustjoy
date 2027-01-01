@@ -10,6 +10,11 @@ from .njoy import Tape as Tape
 __version__: str
 PURE_LIBM: bool
 
+def _cli(args: Sequence[str]) -> int: ...
+def _set_max_memory(size: Optional[int]) -> None: ...
+def max_memory() -> Optional[int]:
+    """The limit of ``set_max_memory`` in bytes, or None."""
+
 _Path = Union[str, os.PathLike[str]]
 
 class _Material:

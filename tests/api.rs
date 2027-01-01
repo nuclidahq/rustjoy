@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 mod common;
 use common::{mask_tape, mask_text, sha256_hex};
 
-use rustjoy::deck::{run_deck, run_module, NjoyError, Options, Output};
+use rustjoy::deck::{run_deck, run_deck_keep, run_module, NjoyError, Options, Output};
 use rustjoy::tape::{Mode, Tape};
 
 fn examples_dir() -> PathBuf {
@@ -211,6 +211,39 @@ fn whole_deck_gives_the_reference_tapes() {
         assert_eq!(b.len(), *len, "{}: length", file);
         assert_eq!(&sha256_hex(&b), hash, "{}: checksum", file);
     }
+}
+
+/// `run_deck_keep` gives only the tapes asked for, with the same bytes.
+#[test]
+fn a_deck_gives_only_the_tapes_to_keep() {
+    let cards = std::fs::read_to_string(examples_dir().join("sn119-heatr").join("input")).unwrap();
+    let tapes = || vec![("tape20".to_string(), endf("n-050_Sn_119-ENDF8.0.endf"))];
+    let all = run_deck(&cards, tapes(), &opts(2)).unwrap();
+    for name in all.tapes.keys() {
+        let one = run_deck_keep(&cards, tapes(), &[name], &opts(2)).unwrap();
+        assert_eq!(one.tapes.keys().collect::<Vec<_>>(), [name]);
+        assert_eq!(mask_tape(&one.tapes[name].to_bytes()), mask_tape(&all.tapes[name].to_bytes()), "{}", name);
+    }
+    assert!(run_deck_keep(&cards, tapes(), &[], &opts(2)).unwrap().tapes.is_empty());
+}
+
+/// A freed tape that a card needs without naming it is an error that says so,
+/// and `keep` helps.
+#[test]
+fn a_freed_tape_that_is_needed_again_gives_err() {
+    let h2 = || vec![("tape20".to_string(), endf("n-001_H_002-ENDF8.0.endf"))];
+    // the second HEATR leaves out its units: they are the ones of the first
+    let heatr = "128 0 0 0 0 0/\n";
+    let cards = format!(
+        "reconr\n20 21\n'x' /\n128 /\n0.01 /\n0 /\nheatr\n20 21 22 /\n{heatr}moder\n22 -23\nheatr\n/\n{heatr}stop\n"
+    );
+    let all = run_deck(&cards, h2(), &opts(1)).unwrap();
+    let e = error_of(run_deck_keep(&cards, h2(), &["tape22"], &opts(1)));
+    assert_eq!((e.module.as_str(), e.exit_code), ("heatr", 2));
+    assert!(e.message.contains("tape20 is needed again, but it was freed"), "{}", e.message);
+    let kept = run_deck_keep(&cards, h2(), &["tape20", "tape21", "tape22"], &opts(1)).unwrap();
+    assert_eq!(kept.tapes.keys().collect::<Vec<_>>(), ["tape21", "tape22"]);
+    assert_eq!(mask_tape(&kept.tapes["tape22"].to_bytes()), mask_tape(&all.tapes["tape22"].to_bytes()));
 }
 
 /// An error in a module stops the deck: the error names the module, and the

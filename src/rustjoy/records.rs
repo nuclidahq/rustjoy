@@ -10,13 +10,39 @@
 
 use std::alloc::{alloc, dealloc, handle_alloc_error, realloc, Layout};
 use std::fs::File;
-use std::io::{Seek, Write};
+use std::io::Write;
 use std::ops::{Deref, DerefMut};
 use std::path::Path;
 use std::ptr::NonNull;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::{Arc, OnceLock};
 
+use crate::disk::FileTape;
 use crate::tape::Mode;
+
+/// The memory of all the blocks of the process, and the limit for it (see
+/// [`crate::tape::set_max_memory`]).
+static USED: AtomicUsize = AtomicUsize::new(0);
+static LIMIT: AtomicUsize = AtomicUsize::new(crate::tape::DEFAULT_MAX_MEMORY);
+const NO_LIMIT: usize = usize::MAX;
+
+pub(crate) fn set_limit(bytes: Option<usize>) {
+    LIMIT.store(bytes.map_or(NO_LIMIT, |n| n.min(NO_LIMIT - 1)), Relaxed);
+}
+
+pub(crate) fn limit() -> Option<usize> {
+    Some(LIMIT.load(Relaxed)).filter(|&n| n != NO_LIMIT)
+}
+
+/// True if the tapes in memory, with `more` bytes, are over the limit.
+#[inline]
+pub(crate) fn over_limit(more: usize) -> bool {
+    let limit = LIMIT.load(Relaxed);
+    limit != NO_LIMIT && USED.load(Relaxed).saturating_add(more) > limit
+}
+
+/// The least size of a tape that goes to a hidden file.
+pub(crate) const LEAST_IN_FILE: usize = 128 << 10;
 
 /// Records one after another in blocks of memory, with where each ends.
 ///
@@ -42,6 +68,40 @@ pub struct RecordBuf {
     ends: Vec<End>,
     /// the number of the block that takes new records
     own: Option<usize>,
+    /// the records are in a hidden file, and the fields before this one (but
+    /// for the mode) are not used
+    file: Option<Arc<InFile>>,
+}
+
+/// Records in a hidden file.
+struct InFile {
+    file: Arc<File>,
+    size: u64,
+    records: usize,
+    /// the same records in memory, for a caller that needs them there
+    memory: OnceLock<RecordBuf>,
+}
+
+/// The records of a tape one at a time, also when they are in a hidden file:
+/// then only a small part of them is in memory.
+pub(crate) enum Cursor<'a> {
+    Memory(&'a RecordBuf, usize),
+    File(Box<FileTape>, usize),
+}
+
+impl Cursor<'_> {
+    pub(crate) fn next(&mut self) -> Option<&[u8]> {
+        let (r, i) = match self {
+            Cursor::Memory(r, i) => (r.get(*i), i),
+            Cursor::File(f, i) => (f.get(*i).unwrap_or_else(|e| hidden_file_error(e)), i),
+        };
+        *i += r.is_some() as usize;
+        r
+    }
+}
+
+fn hidden_file_error(e: std::io::Error) -> ! {
+    panic!("cannot read a tape in a temporary file: {e}")
 }
 
 /// Records of the tape that are one after another in one block.
@@ -102,7 +162,70 @@ impl RecordBuf {
     /// No records, to be kept in the layout of a file of this mode. Any tape
     /// can hold them; a tape of this mode is written faster.
     pub fn for_mode(mode: Mode) -> RecordBuf {
-        RecordBuf { mode, blocks: Vec::new(), runs: Vec::new(), ends: Vec::new(), own: None }
+        RecordBuf { mode, blocks: Vec::new(), runs: Vec::new(), ends: Vec::new(), own: None, file: None }
+    }
+
+    /// Records in a hidden file of `size` bytes, which does not change.
+    pub(crate) fn in_file(mode: Mode, file: Arc<File>, size: u64, records: usize) -> RecordBuf {
+        let mut r = RecordBuf::for_mode(mode);
+        r.file = Some(Arc::new(InFile { file, size, records, memory: OnceLock::new() }));
+        r
+    }
+
+    /// The tape in the hidden file, read in the given mode, if there is one.
+    pub(crate) fn file_tape(&self, mode: Mode) -> Option<FileTape> {
+        self.file.as_ref().map(|f| FileTape::shared(mode, &f.file, f.size))
+    }
+
+    pub(crate) fn is_in_file(&self) -> bool {
+        self.file.is_some()
+    }
+
+    /// The records one at a time.
+    pub(crate) fn cursor(&self) -> Cursor<'_> {
+        match self.file_tape(self.mode) {
+            Some(f) => Cursor::File(Box::new(f), 0),
+            None => Cursor::Memory(self, 0),
+        }
+    }
+
+    /// These records in memory: a caller has the bytes of a record for as
+    /// long as it has the tape, so those of a hidden file are all read.
+    #[inline]
+    fn memory(&self) -> &RecordBuf {
+        match &self.file {
+            None => self,
+            Some(f) => f.memory.get_or_init(|| {
+                let mut r = RecordBuf::for_mode(self.mode);
+                let mut from = self.cursor();
+                while let Some(b) = from.next() {
+                    r.push(b);
+                }
+                r
+            }),
+        }
+    }
+
+    /// Before a change: the records are in memory, and are these only.
+    #[inline]
+    fn to_memory(&mut self) {
+        if self.file.is_some() {
+            *self = self.memory().clone();
+        }
+    }
+
+    /// The same records in a hidden file. None if they are few, or in a file
+    /// already. An error if they must stay in memory: there can be no file, or
+    /// it would not give the same records.
+    pub(crate) fn moved_to_file(&self, mode: Mode) -> std::io::Result<Option<FileTape>> {
+        if self.file.is_some() || self.bytes() < LEAST_IN_FILE {
+            return Ok(None);
+        }
+        let mut f = FileTape::hidden(mode)?;
+        for r in self.iter() {
+            f.add_record(r)?;
+        }
+        Ok(Some(f))
     }
 
     /// The records of a file's bytes, read in the given mode, as gfortran
@@ -186,11 +309,11 @@ impl RecordBuf {
 
     /// The number of records.
     pub fn len(&self) -> usize {
-        self.ends.len()
+        self.file.as_ref().map_or(self.ends.len(), |f| f.records)
     }
 
     pub fn is_empty(&self) -> bool {
-        self.ends.is_empty()
+        self.len() == 0
     }
 
     /// The run of record `i`, which exists, and where the bytes of the
@@ -213,7 +336,8 @@ impl RecordBuf {
 
     /// Record `i` (from 0).
     pub fn get(&self, i: usize) -> Option<&[u8]> {
-        (i < self.len()).then(|| self.record(i))
+        let r = self.memory();
+        (i < r.ends.len()).then(|| r.record(i))
     }
 
     pub fn first(&self) -> Option<&[u8]> {
@@ -222,7 +346,8 @@ impl RecordBuf {
 
     /// The records in order.
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &[u8]> + ExactSizeIterator + Clone + '_ {
-        (0..self.len()).map(move |i| self.record(i))
+        let r = self.memory();
+        (0..r.ends.len()).map(move |i| r.record(i))
     }
 
     /// Add a record at the end.
@@ -230,22 +355,18 @@ impl RecordBuf {
         self.push_with(record.len(), |b| b.extend(record));
     }
 
-    /// Add a record of reals at the end.
-    pub fn push_reals(&mut self, v: &[f64]) {
-        self.push_with(8 * v.len(), |b| {
-            // a piece at a time: `extend` copies bytes
-            for v in v.chunks(64) {
-                let mut piece = [0u8; 512];
-                for (d, x) in piece.chunks_exact_mut(8).zip(v) {
-                    d.copy_from_slice(&x.to_le_bytes());
-                }
-                b.extend(&piece[..8 * v.len()]);
-            }
+    /// Add a record at the end: the bytes `head`, then reals.
+    pub fn push_reals(&mut self, head: &[u8], v: &[f64]) {
+        self.push_with(head.len() + 8 * v.len(), |b| {
+            b.extend(head);
+            crate::fio::real_bytes(v, |part| b.extend(part));
         });
     }
 
     /// Add record `i` of another tape at the end.
     pub(crate) fn push_from(&mut self, from: &RecordBuf, i: usize) {
+        self.to_memory();
+        let from = from.memory();
         let (before, after) = around(self.mode);
         let (run, bytes) = from.place(i);
         let block = &from.blocks[run.block];
@@ -273,6 +394,7 @@ impl RecordBuf {
 
     /// Add a record of `len` bytes, which `put` adds to the block.
     fn push_with(&mut self, len: usize, put: impl FnOnce(&mut Block)) {
+        self.to_memory();
         let (before, after) = around(self.mode);
         let marker = (len as i32).to_le_bytes();
         let text = self.mode == Mode::Text;
@@ -314,6 +436,10 @@ impl RecordBuf {
             }
             if self.blocks[k].len() + len > FIRST_BLOCK {
                 size = (self.bytes() / 4).max(NEXT_BLOCK);
+                // (the room in a block counts for the limit)
+                if over_limit(size) {
+                    size = FIRST_BLOCK;
+                }
             }
         }
         self.blocks.push(Arc::new(Block::with_capacity(size.max(len))));
@@ -327,6 +453,7 @@ impl RecordBuf {
         if n >= self.len() {
             return;
         }
+        self.to_memory();
         self.ends.truncate(n);
         let after = around(self.mode).1;
         self.runs.truncate(self.ends.last().map_or(0, |e| e.run() + 1));
@@ -359,13 +486,19 @@ impl RecordBuf {
 
     /// The bytes of the tape's file, if it has the mode of these records.
     fn bytes(&self) -> usize {
+        if let Some(f) = &self.file {
+            return f.size as usize;
+        }
         self.runs.iter().map(|r| r.end - r.start).sum()
     }
 
     /// Give back the memory that the records do not use, if it is much.
     pub fn shrink_to_fit(&mut self) {
+        if self.file.is_some() {
+            return;
+        }
         self.truncate_blocks();
-        let kept: usize = self.blocks.iter().filter(|b| b.mapped.is_none()).map(|b| b.len()).sum();
+        let kept: usize = self.blocks.iter().map(|b| b.len()).sum();
         if kept > 2 * self.bytes() + (LARGE >> 1) {
             // a small part of large blocks: a copy, and not the blocks
             *self = self.copied();
@@ -377,42 +510,12 @@ impl RecordBuf {
     }
 
     /// These records in memory that nothing else uses.
-    pub(crate) fn copied(&self) -> RecordBuf {
+    fn copied(&self) -> RecordBuf {
         let mut b = RecordBuf::for_mode(self.mode);
         for r in self.iter() {
             b.push(r);
         }
         b
-    }
-
-    /// The files that these records are mapped from.
-    pub(crate) fn mapped_files(&self) -> impl Iterator<Item = FileId> + '_ {
-        self.blocks.iter().filter_map(|b| b.mapped)
-    }
-
-    /// Add the records of a mapped binary file that start at `from` and
-    /// before `to`, up to one that is not whole. Gives the place after them.
-    fn add_mapped(&mut self, b: &Arc<Block>, from: usize, to: usize) -> usize {
-        let marker = |at: usize| b.get(at..at + 4).map(|m| i32::from_le_bytes(m.try_into().unwrap()));
-        let mut at = from;
-        while at < to {
-            // (the block is not changed, so both markers must be right)
-            let Some(n) = marker(at).filter(|&n| n >= 0) else { break };
-            let end = at + 4 + n as usize;
-            if marker(end) != Some(n) {
-                break;
-            }
-            if at == from && !self.runs.last().is_some_and(|r| r.end == at && Arc::ptr_eq(&self.blocks[r.block], b)) {
-                self.blocks.push(Arc::clone(b));
-                self.runs.push(Run { block: self.blocks.len() - 1, start: at, end: at });
-            }
-            self.ends.push(End::new(self.runs.len() - 1, end));
-            at = end + 4;
-        }
-        if at > from {
-            self.runs.last_mut().unwrap().end = at;
-        }
-        at
     }
 
     /// Drop the blocks at the end that no run uses.
@@ -427,23 +530,32 @@ impl RecordBuf {
         self.iter().map(<[u8]>::to_vec).collect()
     }
 
-    /// The number of bytes in a file of this mode.
+    /// The number of bytes in a file of this mode. (For a hidden file that
+    /// does not end with a whole record, it can be some bytes less.)
     pub(crate) fn file_size(&self, mode: Mode) -> usize {
+        if mode == self.mode {
+            return self.bytes();
+        }
         let (kept, wanted) = (around(self.mode), around(mode));
-        self.bytes() - self.len() * (kept.0 + kept.1) + self.len() * (wanted.0 + wanted.1)
+        self.bytes().saturating_sub(self.len() * (kept.0 + kept.1)) + self.len() * (wanted.0 + wanted.1)
     }
 
     /// Write the bytes that gfortran would write in a file of this mode.
     pub(crate) fn write_to(&self, mode: Mode, w: &mut impl Write) -> std::io::Result<()> {
         // (a long run is written from its block)
         let mut w = std::io::BufWriter::with_capacity(1 << 16, w);
+        if let Some(mut f) = self.file_tape(self.mode).filter(|_| mode == self.mode) {
+            f.copy_to(&mut w)?;
+            return w.flush();
+        }
         if mode == self.mode {
             for r in &self.runs {
                 w.write_all(&self.blocks[r.block][r.start..r.end])?;
             }
             return w.flush();
         }
-        for r in self.iter() {
+        let mut from = self.cursor();
+        while let Some(r) = from.next() {
             let n = (r.len() as i32).to_le_bytes();
             let (before, after): (&[u8], &[u8]) = match mode {
                 Mode::Text => (b"", b"\n"),
@@ -466,29 +578,18 @@ pub struct FileRest {
     start: Vec<u8>,
     /// the bytes left in the file by its size
     left: u64,
-    /// the file in memory, and the place of the next record in it
-    map: Option<(Arc<Block>, usize)>,
     /// the number of parts that were read: the first ones are smaller
     parts: usize,
 }
 
-/// The device and the number of a file.
-pub(crate) type FileId = (u64, u64);
-
 impl FileRest {
     /// Open a file and read its first records. The rest is None if that is
     /// the whole file.
-    ///
-    /// `map`: a binary file can be mapped, so that its bytes are not copied.
-    /// Then nothing may write into the file or shorten it as long as the
-    /// records are in use ([`RecordBuf::mapped_files`]); to delete it does no
-    /// harm.
-    pub(crate) fn open(path: &Path, mode: Mode, map: bool) -> std::io::Result<(RecordBuf, Option<FileRest>)> {
+    pub(crate) fn open(path: &Path, mode: Mode) -> std::io::Result<(RecordBuf, Option<FileRest>)> {
         let file = File::open(path)?;
         let left = file.metadata().map_or(0, |m| m.len());
-        let map = if map && mode == Mode::Binary { Block::map(&file) } else { None };
         let mut records = RecordBuf::for_mode(mode);
-        let mut rest = FileRest { file, start: Vec::new(), left, map: map.map(|b| (Arc::new(b), 0)), parts: 0 };
+        let mut rest = FileRest { file, start: Vec::new(), left, parts: 0 };
         let more = rest.read_part(&mut records)?;
         Ok((records, more.then_some(rest)))
     }
@@ -496,19 +597,6 @@ impl FileRest {
     /// Read the next part of the file (at least one record, if there is one)
     /// and add its records. False at the end of the file.
     pub(crate) fn read_part(&mut self, records: &mut RecordBuf) -> std::io::Result<bool> {
-        if let Some((b, at)) = &mut self.map {
-            let part = if *at == 0 { FIRST_PART } else { FILE_BLOCK };
-            let to = (*at + part).min(b.len());
-            b.will_read(*at, to);
-            let from = std::mem::replace(at, records.add_mapped(b, *at, to));
-            if *at >= to && *at < b.len() && *at > from {
-                return Ok(true);
-            }
-            // the end, or a record that is not whole: read from there
-            self.left = (b.len() - *at) as u64;
-            self.file.seek(std::io::SeekFrom::Start(*at as u64))?;
-            self.map = None;
-        }
         // one more than the size: the read that finds the end needs room
         let left = usize::try_from(self.left).unwrap_or(usize::MAX).saturating_add(self.start.len() + 1);
         let part = match self.parts {
@@ -551,7 +639,14 @@ impl Default for RecordBuf {
 
 impl PartialEq for RecordBuf {
     fn eq(&self, o: &RecordBuf) -> bool {
-        self.len() == o.len() && self.iter().eq(o.iter())
+        if self.file.is_none() && o.file.is_none() {
+            return self.len() == o.len() && self.iter().eq(o.iter());
+        }
+        if self.len() != o.len() {
+            return false;
+        }
+        let (mut a, mut b) = (self.cursor(), o.cursor());
+        (0..self.len()).all(|_| a.next() == b.next())
     }
 }
 
@@ -622,6 +717,12 @@ impl Newlines {
     }
 }
 
+/// The place of the first newline.
+#[inline]
+pub(crate) fn newline_at(bytes: &[u8]) -> Option<usize> {
+    Newlines::default().next(bytes)
+}
+
 /// A bit for each byte that is a newline, the lowest for the first.
 #[inline]
 fn newline_bits(b: &[u8; 64]) -> u64 {
@@ -652,8 +753,6 @@ pub(crate) struct Block {
     at: NonNull<u8>,
     len: usize,
     capacity: usize,
-    /// a file that is mapped (such a block is only read)
-    mapped: Option<FileId>,
 }
 
 /// The size of a large page.
@@ -669,51 +768,10 @@ mod map {
     use std::ffi::c_void;
     extern "C" {
         pub fn madvise(addr: *mut c_void, length: usize, advice: i32) -> i32;
-        pub fn mmap64(addr: *mut c_void, length: usize, prot: i32, flags: i32, fd: i32, offset: i64) -> *mut c_void;
-        pub fn munmap(addr: *mut c_void, length: usize) -> i32;
     }
 }
 
 impl Block {
-    /// The bytes of a file in the memory of the system, without a copy. None
-    /// for a small file, for one that is not a plain file, or if the system
-    /// refuses.
-    #[cfg(target_os = "linux")]
-    fn map(file: &File) -> Option<Block> {
-        use std::os::{fd::AsRawFd, unix::fs::MetadataExt};
-        const PROT_READ: i32 = 1;
-        const MAP_PRIVATE: i32 = 2;
-        let m = file.metadata().ok()?;
-        let len = usize::try_from(m.len()).ok()?;
-        if !m.is_file() || len < 1 << 16 {
-            return None;
-        }
-        // SAFETY: a new mapping at a place that the system chooses.
-        let at = unsafe { map::mmap64(std::ptr::null_mut(), len, PROT_READ, MAP_PRIVATE, file.as_raw_fd(), 0) };
-        if at as isize == -1 {
-            return None;
-        }
-        Some(Block { at: NonNull::new(at.cast())?, len, capacity: len, mapped: Some((m.dev(), m.ino())) })
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    fn map(_: &File) -> Option<Block> {
-        None
-    }
-
-    /// Ask for these bytes of a mapped file in one call, and not page by page.
-    fn will_read(&self, from: usize, to: usize) {
-        #[cfg(target_os = "linux")]
-        {
-            const MADV_POPULATE_READ: i32 = 22;
-            let from = from & !0xffff;
-            // SAFETY: the range is in this mapping, and the advice does not
-            // change it. After an error each page comes on its first use.
-            unsafe { map::madvise(self.at.as_ptr().add(from).cast(), to - from, MADV_POPULATE_READ) };
-        }
-        let _ = (from, to);
-    }
-
     /// The layout of a block of this capacity: `with_capacity` and
     /// `reserve_exact` give only capacities that `rounded` returns, and a
     /// small block may have come from a `Vec`.
@@ -734,11 +792,12 @@ impl Block {
     fn with_capacity(capacity: usize) -> Block {
         let capacity = Block::rounded(capacity);
         if capacity == 0 {
-            return Block { at: NonNull::dangling(), len: 0, capacity, mapped: None };
+            return Block { at: NonNull::dangling(), len: 0, capacity };
         }
         let layout = Block::layout(capacity);
         // SAFETY: the size is not 0.
         let at = NonNull::new(unsafe { alloc(layout) }).unwrap_or_else(|| handle_alloc_error(layout));
+        USED.fetch_add(capacity, Relaxed);
         #[cfg(target_os = "linux")]
         if capacity >= LARGE {
             const MADV_HUGEPAGE: i32 = 14;
@@ -746,7 +805,7 @@ impl Block {
             // what the memory holds. After an error the pages are small.
             unsafe { map::madvise(at.as_ptr().cast(), capacity, MADV_HUGEPAGE) };
         }
-        Block { at, len: 0, capacity, mapped: None }
+        Block { at, len: 0, capacity }
     }
 
     fn capacity(&self) -> usize {
@@ -770,6 +829,8 @@ impl Block {
             // the new size is not 0.
             let at = unsafe { realloc(self.at.as_ptr(), old, capacity) };
             self.at = NonNull::new(at).unwrap_or_else(|| handle_alloc_error(Block::layout(capacity)));
+            USED.fetch_add(capacity, Relaxed);
+            USED.fetch_sub(self.capacity, Relaxed);
             self.capacity = capacity;
         } else {
             let mut b = Block::with_capacity(capacity);
@@ -829,15 +890,10 @@ impl Block {
 
 impl Drop for Block {
     fn drop(&mut self) {
-        #[cfg(target_os = "linux")]
-        if self.mapped.is_some() {
-            // SAFETY: the memory is this mapping.
-            unsafe { map::munmap(self.at.as_ptr().cast(), self.capacity) };
-            return;
-        }
         if self.capacity > 0 {
             // SAFETY: the memory is from this allocator with this layout.
             unsafe { dealloc(self.at.as_ptr(), Block::layout(self.capacity)) };
+            USED.fetch_sub(self.capacity, Relaxed);
         }
     }
 }
@@ -850,8 +906,9 @@ impl From<Vec<u8>> for Block {
             b.extend(&v);
             return b;
         }
+        USED.fetch_add(v.capacity(), Relaxed);
         let mut v = std::mem::ManuallyDrop::new(v);
-        Block { at: NonNull::new(v.as_mut_ptr()).unwrap(), len: v.len(), capacity: v.capacity(), mapped: None }
+        Block { at: NonNull::new(v.as_mut_ptr()).unwrap(), len: v.len(), capacity: v.capacity() }
     }
 }
 
@@ -896,6 +953,26 @@ mod tests {
             assert!(f == file(mode, want) && f.len() == b.file_size(mode));
         }
         assert!(b.clone() == *b);
+    }
+
+    /// The size of a hidden file that ends in the middle of a record.
+    #[test]
+    fn size_of_a_file_that_is_cut() {
+        let name = std::env::temp_dir().join(format!("rustjoy-cut-{}", std::process::id()));
+        for (mode, bytes) in [(Mode::Text, &b"a"[..]), (Mode::Text, b"\n\nb"), (Mode::Binary, b"\x04\0\0\0ab")] {
+            std::fs::write(&name, bytes).unwrap();
+            let mut f = FileTape::open(&name, mode).unwrap();
+            let mut n = 0;
+            while f.get(n).unwrap().is_some() {
+                n += 1;
+            }
+            let r = RecordBuf::in_file(mode, std::sync::Arc::new(File::open(&name).unwrap()), bytes.len() as u64, n);
+            assert_eq!(r.file_size(mode), bytes.len());
+            for other in [Mode::Text, Mode::Binary] {
+                assert!(r.file_size(other) <= bytes.len() + 8 * n);
+            }
+        }
+        std::fs::remove_file(&name).unwrap();
     }
 
     #[test]
@@ -971,7 +1048,7 @@ mod tests {
         for n in [0, 1, 63, 64, 65, 1000] {
             let v: Vec<f64> = (0..n).map(|i| i as f64 / 7.0).collect();
             let mut b = RecordBuf::for_mode(Mode::Binary);
-            b.push_reals(&v);
+            b.push_reals(&[], &v);
             check(&b, &[v.iter().flat_map(|x| x.to_le_bytes()).collect()]);
         }
     }
@@ -1025,8 +1102,8 @@ mod tests {
     #[test]
     fn a_file_is_read_in_parts() {
         let p = std::env::temp_dir().join(format!("rustjoy-records-{}", std::process::id()));
-        let read = |mode, map| {
-            let (mut r, mut rest) = FileRest::open(&p, mode, map).unwrap();
+        let read = |mode| {
+            let (mut r, mut rest) = FileRest::open(&p, mode).unwrap();
             let mut parts = 1;
             while let Some(f) = &mut rest {
                 let n = r.len();
@@ -1051,13 +1128,10 @@ mod tests {
                     // without the end: the last newline or marker is missing
                     let bytes = &bytes[..bytes.len().saturating_sub(cut)];
                     std::fs::write(&p, bytes).unwrap();
-                    let (r, parts) = read(mode, false);
+                    let (r, parts) = read(mode);
                     let all = RecordBuf::from_file_bytes(mode, Block::from(bytes.to_vec()));
                     assert!(r == all);
-                    let (m, _) = read(mode, true);
-                    let mapped = cfg!(target_os = "linux") && mode == Mode::Binary && bytes.len() >= 1 << 16;
-                    assert!(m == all && (m.mapped_files().count() == 1) == mapped);
-                    assert!(m.copied() == all && m.copied().mapped_files().count() == 0);
+                    assert!(r.copied() == all);
                     assert!(parts <= bytes.len() / FILE_BLOCK + 3 && (parts > 1) == (bytes.len() >= FIRST_PART));
                     if cut == 0 {
                         check(&r, &want);
@@ -1066,7 +1140,7 @@ mod tests {
             }
             let crlf: Vec<u8> = want.iter().flat_map(|r| [&r[..], b"\r\n"].concat()).collect();
             std::fs::write(&p, crlf).unwrap();
-            check(&read(Mode::Text, true).0, &want);
+            check(&read(Mode::Text).0, &want);
         }
         // markers that are not equal or are negative, as gfortran reads them
         let want: Vec<Vec<u8>> = (0..30_000).map(|i| vec![i as u8; i % 171]).collect();
@@ -1076,15 +1150,15 @@ mod tests {
                 let at = want[..k].iter().map(|r| r.len() + 8).sum::<usize>() + after;
                 bytes[at..at + 4].copy_from_slice(&marker.to_le_bytes());
                 std::fs::write(&p, &bytes).unwrap();
-                check(&read(Mode::Binary, true).0, &want);
+                check(&read(Mode::Binary).0, &want);
             }
         }
         std::fs::remove_file(&p).unwrap();
-        assert!(FileRest::open(&p, Mode::Text, true).is_err());
-        assert!(FileRest::open(&std::env::temp_dir(), Mode::Text, true).is_err());
+        assert!(FileRest::open(&p, Mode::Text).is_err());
+        assert!(FileRest::open(&std::env::temp_dir(), Mode::Text).is_err());
         // a file with no size that has bytes
         #[cfg(target_os = "linux")]
-        assert!(!FileRest::open(Path::new("/proc/self/status"), Mode::Text, true).unwrap().0.is_empty());
+        assert!(!FileRest::open(Path::new("/proc/self/status"), Mode::Text).unwrap().0.is_empty());
     }
 
     #[test]

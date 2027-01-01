@@ -2,12 +2,14 @@
 //!
 //! [`run_module`] runs one module on tapes in memory and gives back the tapes
 //! that it wrote, its listing and its terminal output. It reads no files and
-//! writes no files, and each call starts from new state: the result is the
+//! writes no files (but see [`crate::tape::set_max_memory`]), and each call starts from new state: the result is the
 //! same as NJOY2016 running that module alone, and two calls with the same
 //! inputs give the same bytes. Calls on different threads at the same time
 //! do not change each other.
 //!
 //! [`run_deck`] does the same for a whole deck, up to `stop`.
+//! [`run_deck_keep`] gives back only the tapes that the caller names, and
+//! frees the others as soon as the deck does not need them.
 //!
 //! A [`DeckState`] is the state of a whole deck: the input cards, the units
 //! and tapes, the listing, the variables of the `endf` module and the saved
@@ -21,7 +23,7 @@
 //! [`NjoyError`]. A panic (a bug in rustjoy) is not caught. The error
 //! unwinds to the call, so it needs `panic = "unwind"` (the default).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
@@ -117,6 +119,33 @@ pub fn run_deck(
     opts: &Options,
 ) -> Result<Output, NjoyError> {
     run_in_memory(cards, tapes, opts, DeckState::run_deck)
+}
+
+/// [`run_deck`] for a caller that needs only the tapes `keep` (`tape26`,
+/// ...). The result has only these. After each module, the run frees every
+/// other tape whose unit number is not on a later card, so the peak memory is
+/// lower: the PENDF tapes between the modules of a deck are often most of it.
+///
+/// A module that runs twice can use a unit of its first call without naming
+/// it (a card that leaves the unit out). If that tape was freed, the run stops
+/// with an error that says so; put the tape in `keep`. When the deck stops with
+/// an error, [`NjoyError::tapes`] has the tapes that were not freed yet.
+///
+/// An input tape is also freed, but its memory is given back only if the
+/// caller has no other copy of the [`Tape`].
+pub fn run_deck_keep(
+    cards: &str,
+    tapes: impl IntoIterator<Item = (String, Tape)>,
+    keep: &[&str],
+    opts: &Options,
+) -> Result<Output, NjoyError> {
+    run_in_memory(cards, tapes, opts, |deck| {
+        deck.run_deck_with(|io| io.tapes.free(keep, &io.input.numbers_left()))?;
+        // (the text after `stop` can have numbers too)
+        deck.ctx.io.flush_all();
+        deck.ctx.io.tapes.free(keep, &BTreeSet::new());
+        Ok(())
+    })
 }
 
 /// Run `run` on a new [`DeckState`] that reads `cards` and has the tapes
@@ -259,7 +288,13 @@ impl DeckState {
     /// Run the modules that the input names, up to `stop`. The first error
     /// stops the deck and gives the module that was running.
     pub fn run_deck(&mut self) -> Result<(), (String, Exit)> {
-        loop {
+        self.run_deck_with(|_| ())
+    }
+
+    /// [`DeckState::run_deck`], with a call of `between` before each module but
+    /// the first.
+    pub(crate) fn run_deck_with(&mut self, mut between: impl FnMut(&mut Io)) -> Result<(), (String, Exit)> {
+        for n in 0.. {
             let v = catch_exit(|| self.ctx.io.input.read(&[Kind::Char(6)])).map_err(|e| ("njoy".to_string(), e))?;
             // a null value leaves the variable unchanged (blank on first read)
             let module = match &v[0] {
@@ -270,8 +305,12 @@ impl DeckState {
             if m == "stop" {
                 return Ok(());
             }
+            if n > 0 {
+                between(&mut self.ctx.io);
+            }
             self.run_name(m).map_err(|e| (ffmt::utf8(m), e))?;
         }
+        Ok(())
     }
 
     /// Run the module `name` (one `char` for each byte, see [`ffmt::text`]).

@@ -1233,10 +1233,17 @@ impl Ccccr {
         // one line: the final group (on the first line only), the initial
         // group and the values
         let mut put = |c: &mut Ctx, initial: i32, at: &[i32]| {
-            let head = if first { format!("   {}    ", ffmt::i(jk, 3)) } else { " ".repeat(10) };
+            let mut head = ffmt::Text::from("          ");
+            if first {
+                head = ffmt::Text::of(10, |b| ffmt::i_into(jk, &mut b[3..6]));
+            }
             first = false;
-            let v: String = at.iter().take(9).map(|&k| format!("{:>12}", a10(f64::from(m.a(k))))).collect();
-            c.io.so(&format!("{head}{}  {v}", ffmt::i(initial, 3)));
+            let mut s = String::with_capacity(128);
+            s.extend([head, ffmt::i(initial, 3), "  ".into()]);
+            for &k in at.iter().take(9) {
+                s.extend(["  ".into(), a10(f64::from(m.a(k)))]);
+            }
+            c.io.so(&s);
             if at.len() > 9 {
                 // the format starts again with the integer
                 fatal_runtime("Fortran runtime error: Expected INTEGER for item 12 in formatted transfer, got CHARACTER");

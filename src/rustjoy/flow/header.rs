@@ -145,7 +145,9 @@ pub fn blocks(tape: &Tape) -> Vec<Block> {
             }
         }
     };
-    for r in tape.records.iter().skip(1) {
+    let mut records = tape.cursor();
+    records.next();
+    while let Some(r) = records.next() {
         let rec = read_rec(tape.mode, r);
         if rec.mat <= 0 {
             // MEND, TEND (or a SEND/FEND, which keep the MAT)

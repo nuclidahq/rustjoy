@@ -148,9 +148,15 @@ out, NJOY card values) are still in `rustjoy.njoy`. To keep 0.3 code, change
 
 ### Command line: use it like `njoy`
 
-Download a binary for Linux, macOS or Windows from the
+The Python package has the `rustjoy` command, so you do not need a compiler:
+
+```bash
+pip install rustjoy
+```
+
+Or download a binary for Linux, macOS or Windows from the
 [releases page](https://github.com/nuclidahq/rustjoy/releases), or build it
-with Cargo:
+with Cargo (these two also have `prustpro`):
 
 ```bash
 cargo install rustjoy
@@ -170,11 +176,20 @@ the listing goes to `output`, and the tapes are `tapeNN` files:
 rustjoy < input
 ```
 
-`NJOY_THREADS=n` sets the number of threads (default: the number of CPUs;
-`1` turns them off). The output is the same for any value. A deck can use
-all the 23 modules of NJOY2016.
+`NJOY_THREADS=n` sets the number of threads (default: 1). More threads can
+be faster, but each needs more memory. The output is the same for any value. A
+deck can use all the 23 modules of NJOY2016.
 
-[`examples/`](examples) has 19 ready-to-run input decks with their ENDF files.
+Programs that run NJOY by its deck can run `rustjoy` in its place, for example
+OpenMC:
+
+```python
+import openmc.data
+
+openmc.data.njoy.make_ace("n-026_Fe_056.endf", njoy_exec="rustjoy")
+```
+
+[`examples/`](examples) has 20 ready-to-run input decks with their ENDF files.
 
 ### Rust library
 
@@ -402,7 +417,7 @@ The library has its own tests, in three groups:
 * **Integration tests** run the operations on real ENDF files
   (`tests/flow.rs` and `python/tests/integration/`).
 * **Example tests**: `python/tests/examples/` has one Python file for
-  each of the 18 decks (`test_NAME.py` for `examples/NAME/input`). Each
+  each of the 20 decks (`test_NAME.py` for `examples/NAME/input`). Each
   file does the work of its deck with the Python operations and compares the
   files with the same NJOY2016 checksums. The docs page "Validation of the
   examples" tells where an operation is not byte for byte the same as an NJOY
@@ -416,7 +431,10 @@ The library has its own tests, in three groups:
 
 * `.github/workflows/ci.yml` runs on each push and pull request. On Linux
   x86-64, it builds the port, runs the examples against the stored results
-  (with the default threads and with one thread) and runs `ffmt_check`. On
+  (with one thread and with 4 threads) and runs `ffmt_check`. It also checks
+  that rustjoy is faster than optimised NJOY2016 and uses less memory
+  (`tools/limits.py`), and runs the tests with a program that checks itself
+  (`--profile checked`). On
   macOS (Apple silicon), it builds NJOY2016 with gfortran and compares the
   examples with it directly. With `--features pure-libm`, it runs all the
   tests on Linux, macOS and Windows (x86-64 and ARM) against the same stored
@@ -572,7 +590,7 @@ runs thousands of cases made from the NJOY2016 test suite.
    BROADR, `tools/numcheck_broadr.f90` and `tools/checks/numcheck_broadr.rs` do
    the same for `erfc` and `hnabb` (`numcheck_gen.py broadr`).
 7. **Threads**: `compare.py` also compares the port with `NJOY_THREADS=1`
-   against the port with the default thread count, for every case.
+   against the port with `NJOY_THREADS=4`, for every case.
 8. **Coverage** (`tools/coverage.sh`): a gcov build of NJOY runs the corpus,
    to show which Fortran lines the comparison exercises.
 
@@ -585,6 +603,24 @@ tools/run_all.sh /path/to/NJOY2016 /path/to/new-work-dir
 
 The scripts never delete anything: they stop if an output directory already
 exists.
+
+### Checks that need no large files
+
+* **Unit tests against the Fortran** (`src/rustjoy/kernels.rs`): 39 small
+  numeric routines of 14 modules get 2,000 sets of inputs each, and all bits
+  of the results must be those of the NJOY2016 routine. The Fortran results
+  are in `src/rustjoy/kernels.txt`; `tools/kernels.sh` makes them. This takes
+  less than 0.1 s, and it names the routine that is wrong.
+* **A program that checks itself**: `cargo test --profile checked`. Where
+  rustjoy leaves out work that the Fortran does, this program does the check:
+  a work array that is not cleared is filled with NaN, so that a read of an
+  old value changes the results, and a faster search is compared with the
+  search of the Fortran.
+* **The limits**: `tools/limits.py NJOY RUSTJOY WORK_DIR` cuts the example
+  decks into their 107 module calls, and measures each call with both
+  programs in turns. rustjoy must be faster (0.5 ms is accepted for its start)
+  and use less memory in each one.
+  It takes about 2 minutes and needs an optimised build of NJOY2016.
 
 ## Matching gfortran exactly
 

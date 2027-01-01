@@ -317,8 +317,7 @@ pub fn mix_with(parts: &[(&Pointwise, f64)], settings: &Mix, options: &Options) 
 /// change to ENDF text) cannot read it in a binary tape. Put a blank tape
 /// label there: the record that a blank label gives in a binary tape.
 fn with_tape_label(tape: &crate::tape::Tape) -> crate::tape::Tape {
-    let first = tape.records.first();
-    let is_fend = first.is_some_and(|r| {
+    let is_fend = tape.cursor().next().is_some_and(|r| {
         r.len() == 20 + 48
             && i32::from_le_bytes(r[0..4].try_into().unwrap()) == 1
             && r[4..16].iter().all(|&b| b == 0)
@@ -333,9 +332,7 @@ fn with_tape_label(tape: &crate::tape::Tape) -> crate::tape::Tape {
     }
     label.extend_from_slice(&[b' '; 66]);
     label.resize(20 + 136, 0);
-    let records: crate::tape::RecordBuf =
-        std::iter::once(&label[..]).chain(tape.records.iter().skip(1)).collect();
-    crate::tape::Tape::from_records(Mode::Binary, records)
+    tape.with_first(&label)
 }
 
 // ---------------------------------------------------------------------------

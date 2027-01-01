@@ -7,6 +7,19 @@ to `output` and reads and writes `tapeNN` files, as NJOY2016 does:
 rustjoy < input
 ```
 
+The command comes with the Python package (`pip install rustjoy`), with Cargo
+and in the release binaries (see {doc}`install`). `python -m rustjoy` is the
+same command.
+
+Programs that run NJOY by its deck can run `rustjoy` in its place, for example
+OpenMC:
+
+```python
+import openmc.data
+
+openmc.data.njoy.make_ace("n-026_Fe_056.endf", njoy_exec="rustjoy")
+```
+
 The modules are MODER, RECONR, BROADR, HEATR, THERMR, UNRESR, GASPR, PURR,
 LEAPR, MIXR, RESXSR, MATXSR, WIMSR, CCCCR, DTFR, GAMINR, GROUPR, POWR, ERRORR,
 COVR, PLOTR, VIEWR and ACER: all the modules of NJOY2016. Another module name
@@ -18,8 +31,8 @@ gfortran on Linux x86-64). The
 [README](https://github.com/nuclidahq/rustjoy#readme) tells how this is
 checked, with the results for each module.
 
-`NJOY_THREADS=n` sets the number of threads (default: the number of CPUs).
-The output is the same for each number.
+`NJOY_THREADS=n` sets the number of threads (default: 1). More threads can
+be faster, but each needs more memory. The output is the same for each number.
 
 `rustjoy --version` (or `-V`) prints the version of rustjoy and of the
 NJOY2016 it ports.

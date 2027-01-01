@@ -1828,7 +1828,7 @@ impl Purr {
             .map(|k| (1..=nt).map(|it| self.cth[k] * sqrt(TREF / temp[it])).collect())
             .collect();
         // (the ladders that are kept take 32 MB at most, but there is one)
-        let max = if c.threads() == 1 { 1 } else { ((1 << 22) / (3 * nt * neu).max(1)).clamp(1, 64) };
+        let max = if c.threads == 1 { 1 } else { ((1 << 22) / (3 * nt * neu).max(1)).clamp(1, 64) };
         let mut sums: Vec<Sums> = vec![Sums::new(nbin, &sig0[1..=nsig0.max(0) as usize]); nt];
         let mut iladr = 0;
         while iladr < nladr {
@@ -1876,7 +1876,7 @@ impl Purr {
             // an energy point at a temperature)
             let nres = some.first().map_or(0, |p| p.ladders.iter().map(|l| l.nr as usize).sum::<usize>());
             let work = drawn * nt * (3 * nres + neu);
-            let threads = if work < 4000 { 1 } else { c.threads().min(work / 2000) };
+            let threads = if work < 4000 { 1 } else { c.threads.min(work / 2000) };
             let me = &*self;
             let wide = wide();
             each(threads.min(drawn), some.iter_mut(), |p| {
@@ -3458,5 +3458,49 @@ fn uw2(rez: f64, aim1: f64) -> (f64, f64) {
                 lab = if kw == 1 { 390 } else { 440 };
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::kernels::check;
+    use super::*;
+
+    #[test]
+    fn resonance_routines_as_the_fortran() {
+        check("purr.unfac2", |i, r| {
+            let l = i.pick(0, 2);
+            let rho = i.mag(-12, 3);
+            let rhoc = rho * i.flat(0.5, 2.0);
+            let (mut v, mut p) = (0.0, 0.0);
+            unfac2(l, rho, rhoc, i.pick(1, 2) as f64, &mut v, &mut p);
+            r.puts(&[v, p]);
+        });
+        check("purr.uw2", |i, r| {
+            let a = i.flat(-12.0, 12.0);
+            let (re, im) = uw2(a, i.mag(-20, 3));
+            r.puts(&[re, im]);
+        });
+    }
+
+    #[test]
+    fn sort_and_search_as_the_fortran() {
+        check("purr.fsort", |i, r| {
+            let l = i.pick(1, 300);
+            let mut x = [0.0; 301];
+            x[1..=l as usize].fill_with(|| i.mag(-3, 3));
+            fsort(&mut x, l);
+            r.puts(&x[1..=l as usize]);
+        });
+        check("purr.fsrch", |i, r| {
+            let l = i.pick(2, 300) as usize;
+            let mut x = [0.0; 300];
+            x[0] = i.mag(-3, 3);
+            for j in 1..l {
+                x[j] = x[j - 1] + i.mag(-6, 2);
+            }
+            let (j, k) = fsrch(i.flat(x[0], x[l - 1]), &x, l as i32);
+            r.puts(&[j as f64, k as f64]);
+        });
     }
 }

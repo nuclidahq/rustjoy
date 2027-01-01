@@ -145,10 +145,15 @@ fn ensure_mf2_for_sigma1(pointwise: &Pointwise) -> Applied<Tape> {
     } else {
         format::in_mode(pointwise.tape(), Mode::Text)?
     };
-    let has_mf2 = text_tape.records.iter().skip(1).any(|r| record_mf(r) == Some(2));
-    if has_mf2 {
-        return Ok(text_tape);
+    let mut records = text_tape.cursor();
+    records.next();
+    while let Some(r) = records.next() {
+        if record_mf(r) == Some(2) {
+            drop(records);
+            return Ok(text_tape);
+        }
     }
+    drop(records);
     let Some(eval) = pointwise.evaluation() else {
         return Ok(text_tape);
     };
@@ -1278,12 +1283,7 @@ impl SixpakResult {
         let Some(mf9) = &self.mf9 else {
             return Ok(None);
         };
-        let has_mat = mf9.records.iter().skip(1).any(|r| {
-            r.get(66..70)
-                .and_then(|f| std::str::from_utf8(f).ok()?.trim().parse::<i32>().ok())
-                .is_some_and(|m| m > 0)
-        });
-        if !has_mat {
+        if !mf9.has_material() {
             return Ok(None);
         }
         let out = prepro::linear(mf9, opts).map_err(|e| FlowError::prepro(1, "Linear(MF9)", e))?;

@@ -25,9 +25,12 @@ on [docs.rs](https://docs.rs/rustjoy). It has no dependencies.
 
 ## The `rustjoy` command
 
-Download a binary for Linux, macOS or Windows from the
+`pip install rustjoy` also installs the `rustjoy` command. `python -m rustjoy`
+is the same command.
+
+Or download a binary for Linux, macOS or Windows from the
 [releases page](https://github.com/nuclidahq/rustjoy/releases), or install
-it with Cargo (this also installs `prustpro`):
+it with Cargo (these two also have `prustpro`):
 
 ```bash
 cargo install rustjoy

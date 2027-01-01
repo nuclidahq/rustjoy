@@ -37,6 +37,13 @@ const NSCR2: i32 = 12;
 const NSCR3: i32 = 13;
 const NSCR4: i32 = 14;
 
+/// Write the lines of `text` on a unit, each as a record.
+fn write_lines(c: &mut Ctx, nun: i32, text: &str) {
+    for line in text.split('\n') {
+        c.io.write_line(nun, line);
+    }
+}
+
 /// `vals` with `n` values per line in `1p,ew.d`, after `lead` on each line
 /// (one empty line if there are no values).
 fn lines(vals: &[f64], n: usize, w: usize, d: usize, lead: &str) -> String {
@@ -1857,7 +1864,7 @@ impl Wimsr {
 
     /// `write(nout,'(1p,5e15.8)') (scr(i),i=from,from+n-1)`.
     fn data(&self, c: &mut Ctx, from: i32, n: i32) {
-        c.io.write_line(self.nout, &lines(part(&self.scr, from, from + n - 1), 5, 15, 8, ""));
+        write_lines(c, self.nout, &lines(part(&self.scr, from, from + n - 1), 5, 15, 8, ""));
     }
 
     /// Write the WIMS-format data on nout.
@@ -1909,9 +1916,9 @@ impl Wimsr {
             }
             c.io.write_line(nout, &format!("{}{}", i15(999999999), i15(3)));
             c.io.write_line(nout, &i15(jcc));
-            let pairs: Vec<String> = (1..=jcc / 2).map(|i| e15(self.yld[i]) + &i6(self.fisp(i))).collect();
+            let pairs: Vec<String> = (1..=jcc / 2).map(|i| [e15(self.yld[i]), i6(self.fisp(i))].into_iter().collect()).collect();
             let rows: Vec<String> = pairs.chunks(3).map(|r| r.concat()).collect();
-            c.io.write_line(nout, &rows.join("\n"));
+            write_lines(c, nout, &rows.join("\n"));
             c.io.write_line(nout, &format!("{}{}", i15(999999999), i15(4)));
         }
 
@@ -1952,7 +1959,7 @@ impl Wimsr {
 
         //--write temperature-dependent data
         c.repoz(-NSCR3);
-        c.io.write_line(nout, &lines(part(&self.tempr, 1, self.ntemp), 5, 15, 8, ""));
+        write_lines(c, nout, &lines(part(&self.tempr, 1, self.ntemp), 5, 15, 8, ""));
         let nt0 = nnt + 1;
         for _ in 1..=self.ntemp {
             nw = 2 * (self.ngnd - nt0 + 1);
@@ -2012,7 +2019,7 @@ impl Wimsr {
 
         //--write fission spectrum
         if self.isof != 0 {
-            c.io.write_line(nout, &lines(part(&self.uff, 1, self.nfiss), 5, 15, 8, ""));
+            write_lines(c, nout, &lines(part(&self.uff, 1, self.nfiss), 5, 15, 8, ""));
         }
 
         //--write p1 data

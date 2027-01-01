@@ -2,11 +2,36 @@
 
 ## Unreleased
 
-The output of all the modules is the same as before, but for the cases
-under "Fixed".
+### Fixed
+
+* Text that is not ASCII (titles, names, and the descriptive text of ENDF
+  tapes) is now byte for byte the same as in NJOY2016, in all the modules.
+  Before, Latin-1 letters, and UTF-8 letters that the end of a field cuts, had
+  wrong bytes in the tapes and the listing. Such letters in a plot title
+  stopped VIEWR with a panic. 417 new cases check this.
+* A carriage return in quoted text of the input is dropped, as gfortran does.
+
+### Breaking changes (Rust)
+
+* `fio::Io::so`, `se` and `write_line` write one byte for each `char`.
+  `ffmt::text` makes such a text from bytes. `fio::Io::so_latin1` and
+  `fio::Kind::Bytes` are gone: `so` and `Kind::Char` do this now.
+
+## 0.8.0
+
+The output of all the modules is the same as before, but for the two cases under
+"Fixed".
 
 ### Added
 
+* A limit for the memory of the tapes in the Python package and the Rust
+  library: 512 MB for the process. A tape that goes over it moves to a hidden
+  temporary file. `set_max_memory("50 MB")` changes the limit (Rust:
+  `rustjoy::tape::set_max_memory`), and `set_max_memory(None)` removes it: then
+  the library writes no temporary files. See the new page "Memory" of the docs.
+* `pip install rustjoy` also installs the `rustjoy` command, which runs an
+  NJOY deck as the Cargo program does. `python -m rustjoy` is the same
+  command. Rust: `rustjoy::cli::run`.
 * MATXSR: the MATXS multigroup library for TRANSX. In decks, in Rust
   (`rustjoy::api::matxsr`) and in Python (`rustjoy.njoy.matxsr`), with the
   example `h2-matxsr`. 344 cases are byte for byte the same as NJOY2016, also where
@@ -32,9 +57,34 @@ under "Fixed".
 * The note with the operation on such an exception is now also there in a plain
   pipeline, and in `__notes__` on Python 3.10.
 * Rust: `log()` of `OperationEvent` and `RecipeEvent`.
+* Rust: `deck::run_deck_keep` runs a deck and gives back only the tapes that
+  the caller names. It frees each other tape when no later card names its unit.
+
+### Breaking changes (Rust)
+
+* `ffmt::i`, `f`, `fp`, `e`, `ep`, `e1p` and `util::a10` give an `ffmt::Text`,
+  a short text without a heap allocation, and not a `String`. It is a `str`
+  for a reader (`Deref`); `to_string()` gives the `String`.
+* `fio::Io::read_line` gives a `fio::Line` and not a `Vec<u8>`.
+* `ffmt::Fixed` is an enum that can borrow the record.
+* `util::threads_from_env` gives a `usize`: 1 if `NJOY_THREADS` is not set.
+* The field `recs` of `fio::Unit` is gone, because the records can be in a file:
+  `fio::Io::record` gives one. `fio::Io::units` is a `BTreeMap`.
+* The functions `coulfg`, `coulx`, `pghcou` and `pspcou` of `samm` are private.
 
 ### Changed
 
+* The `rustjoy` command uses less memory: it reads and writes the tapes in
+  their files with a small buffer, as NJOY2016 does, and does not hold them in
+  memory. Its peak memory is lower than that of NJOY2016 in all
+  its 87 test decks. See `docs/PERFORMANCE.md`.
+* Faster: runs that stop with an error, HEATR with File 6 data, and the R-matrix
+  limited resonances of RECONR with a background.
+* The `rustjoy` command uses one thread if `NJOY_THREADS` is not set. Before, it
+  used all the CPUs. Each thread needs memory: with `NJOY_THREADS=4`, some small
+  decks need more than NJOY2016.
+* BROADR with more than one thread uses less memory: the threads read the same
+  points, not a copy.
 * Faster: SIGMA1, RECENT, RECONR and BROADR, and the PREPRO operations that
   get binary NJOY data (for example `Select`). See `docs/PERFORMANCE.md`.
 * Faster, for the cases where an optimised NJOY2016 was faster than rustjoy:
@@ -60,12 +110,6 @@ under "Fixed".
 
 ### Fixed
 
-* Text that is not ASCII (titles, names, and the descriptive text of ENDF
-  tapes) is now byte for byte the same as in NJOY2016, in all the modules.
-  Before, Latin-1 letters, and UTF-8 letters that the end of a field cuts, had
-  wrong bytes in the tapes and the listing. Such letters in a plot title
-  stopped VIEWR with a panic. 417 new cases check this.
-* A carriage return in quoted text of the input is dropped, as gfortran does.
 * GROUPR stopped with a panic for some File 6 data (law 1 in the
   centre-of-mass system, 5 or more coefficients, first energy above zero).
 * ERRORR: the listing for a missing standards tape is now the same as that of

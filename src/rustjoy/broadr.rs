@@ -13,6 +13,7 @@ use crate::fmath::{exp, nint, powi, sqrt};
 use crate::mathm::{erfc_e, erfc_e2};
 use crate::util::physics::{BK, PI};
 use crate::util::sigfig;
+use std::sync::Arc;
 
 const NTT: usize = 160;
 const NBUF: i32 = 1000;
@@ -1602,8 +1603,24 @@ impl Broadr {
     }
 
     // ================================================================ broadn
-    #[allow(unused_assignments)]
     fn broadn(&mut self, c: &mut Ctx, j: &mut i32, inew: i32, bufn: &mut [f64], e: &mut RV, s: &mut RM) {
+        //--convert energies just loaded to velocity-like terms
+        if self.mhigh >= self.mlow {
+            for n in self.mlow..=self.mhigh {
+                e[n] = sqrt(self.alpha * e[n]);
+            }
+        }
+        // From here the points do not change: the worker threads read them
+        // too, and have no copy (the arrays are the largest of BROADR).
+        let points = (Arc::new(std::mem::take(e)), Arc::new(std::mem::take(s)));
+        self.broadn_points(c, j, inew, bufn, &points.0, &points.1);
+        // (the workers have ended, so that these are the only owners)
+        *e = Arc::try_unwrap(points.0).unwrap_or_else(|e| (*e).clone());
+        *s = Arc::try_unwrap(points.1).unwrap_or_else(|s| (*s).clone());
+    }
+
+    #[allow(unused_assignments)]
+    fn broadn_points(&mut self, c: &mut Ctx, j: &mut i32, inew: i32, bufn: &mut [f64], e: &Arc<RV>, s: &Arc<RM>) {
         let therm = 0.0253e0f64;
         let one = 1.0e0f64;
         let estp = 4.1e0f64;
@@ -1620,12 +1637,6 @@ impl Broadr {
         let nreac = self.nreac;
         let alpha = self.alpha;
 
-        //--convert energies just loaded to velocity-like terms
-        if self.mhigh >= self.mlow {
-            for n in self.mlow..=self.mhigh {
-                e[n] = sqrt(alpha * e[n]);
-            }
-        }
         let mut k = self.nlow;
         let mut klast = self.nlow - 1;
         let mut et = 0.0f64;
@@ -1671,7 +1682,7 @@ impl Broadr {
         is = 2;
         // worker threads compute bsigma values ahead (exact; see BsCache)
         if !(lbl == 110 && self.bn_es[1] > self.thnmax) {
-            self.bpf_init(e, s, k, klast, c.threads());
+            self.bpf_init(e, s, k, klast, c.threads);
         }
         let mut pidx = 0usize;
         loop {
@@ -2227,7 +2238,7 @@ impl Broadr {
     /// Set up the prefetch for the broadn loop that starts with node k,
     /// klast (the stack already holds the lower node). Panel p (from 1) is
     /// the interval between nodes p-1 and p.
-    fn bpf_init(&mut self, e: &RV, s: &RM, k: i32, klast: i32, nthr: usize) {
+    fn bpf_init(&mut self, e: &Arc<RV>, s: &Arc<RM>, k: i32, klast: i32, nthr: usize) {
         self.bpf = BpfSlot(None);
         if nthr < 2 {
             return;
@@ -2243,32 +2254,15 @@ impl Broadr {
         // node 0 is on the stack already
         let node0: (Vec<f64>, i32) = ((1..=nreac as i32).map(|i| self.bn_ss[(i, 2)]).collect(), self.bn_js[2]);
         let npan = nodes.len();
-        let nodes = std::sync::Arc::new(nodes);
-        let klasts = std::sync::Arc::new(klasts);
-        // The points that bsigma reads: klow to khigh, and one more (it looks
-        // at e(k+1) for k=khigh). The arrays have room for full pages, which
-        // is a lot to copy for a small material, so point k of the page is
-        // point k-shift for the workers.
+        let nodes = Arc::new(nodes);
+        let klasts = Arc::new(klasts);
         let klow = self.klow;
-        let shift = klow.max(1) - 1;
-        let part = |v: &[f64], n: usize| {
-            let end = ((self.khigh.max(0) as usize + 1) * n).min(v.len());
-            v[(shift as usize * n).min(end)..end].to_vec()
-        };
-        let es = std::sync::Arc::new(RV(part(&e.0, 1)));
-        let ss = std::sync::Arc::new(RM { n1: s.n1, v: part(&s.v, s.n1) });
+        let (es, ss) = (e.clone(), s.clone());
         // bsigma at each node (values, aamin) and js, computed once
         type NodeVal = (Vec<f64>, f64, i32);
-        let nv: std::sync::Arc<Vec<std::sync::OnceLock<NodeVal>>> =
-            std::sync::Arc::new((0..npan).map(|_| std::sync::OnceLock::new()).collect());
-        let mut workers = Vec::with_capacity(nthr);
-        for _ in 0..nthr {
-            let mut w = self.clone();
-            for k in [&mut w.klow, &mut w.khigh, &mut w.nlow, &mut w.nhigh] {
-                *k -= shift;
-            }
-            workers.push(w);
-        }
+        let nv: Arc<Vec<std::sync::OnceLock<NodeVal>>> =
+            Arc::new((0..npan).map(|_| std::sync::OnceLock::new()).collect());
+        let workers: Vec<Broadr> = (0..nthr).map(|_| self.clone()).collect();
         let ra = crate::prefetch::RunAhead::start(workers, 1, npan, 256 * nthr, move |w: &mut Broadr, q| {
             let (e, s) = (&*es, &*ss);
             if nodes[q].0 < klow || nodes[q - 1].0 < klow || klasts[q] < klow {
@@ -2278,11 +2272,11 @@ impl Broadr {
                 let (k, ek) = nodes[idx];
                 let xt = sqrt(alpha * ek);
                 let mut sn = RV::new(NTT);
-                let aamin = w.bsigma_core(k - shift, xt, &mut sn, e, s);
+                let aamin = w.bsigma_core(k, xt, &mut sn, e, s);
                 let v: Vec<f64> = (1..=nreac).map(|i| sn[i as i32]).collect();
                 let mut js = 0;
                 for i in 1..=nreac {
-                    let si = s[(i as i32, k - shift)];
+                    let si = s[(i as i32, k)];
                     if (v[i - 1] - si).abs() > errthn * si {
                         js = 1;
                     }
@@ -2298,7 +2292,7 @@ impl Broadr {
             let mut uv = up.0.clone();
             uv.push(up.1);
             out.push((k, sqrt(alpha * ek).to_bits(), uv));
-            w.bpf_panel(nodes[q - 1], &(lo.0, lo.2), nodes[q], &(up.0, up.2), klasts[q], shift, e, s, &mut out);
+            w.bpf_panel(nodes[q - 1], &(lo.0, lo.2), nodes[q], &(up.0, up.2), klasts[q], e, s, &mut out);
             out
         });
         self.bpf = BpfSlot(Some(Box::new(BsCache { map: Default::default(), cur: None, ra, nthr, hits: 0, misses: 0, wait: 0.0 })));
@@ -2326,7 +2320,6 @@ impl Broadr {
     /// every bsigma value computed. The last stored point before the panel
     /// (bn_tt(1)) is not known here, so the step-size test is not applied
     /// until the first point of the panel is stored, and j > 3 is assumed.
-    /// Point k is point k-shift of `e` and `s`.
     #[allow(clippy::too_many_arguments)]
     fn bpf_panel(
         &mut self,
@@ -2335,7 +2328,6 @@ impl Broadr {
         up: (i32, f64),
         upv: &(Vec<f64>, i32),
         klast: i32,
-        shift: i32,
         e: &RV,
         s: &RM,
         out: &mut Vec<(i32, u64, Vec<f64>)>,
@@ -2393,7 +2385,7 @@ impl Broadr {
                         errm = errm / 5.0;
                     }
                     let xm = sqrt(alpha * em);
-                    let aamin = self.bsigma_core(klast - shift, xm, &mut sn, e, s);
+                    let aamin = self.bsigma_core(klast, xm, &mut sn, e, s);
                     let mut v: Vec<f64> = (1..=nreac).map(|i| sn[i as i32]).collect();
                     v.push(aamin);
                     out.push((klast, xm.to_bits(), v));
@@ -2721,8 +2713,10 @@ pub fn hnabb(n: i32, aa: f64, bb: f64) -> f64 {
     let explim = 100.0e0f64;
     let zero = 0.0f64;
     let resqpi = 1.0 / sqrt(PI);
-    let mut cm = [0.0f64; 51];
-    let mut cmstar = [0.0f64; 51];
+    // (n is at most 4, so kd is at most 26)
+    debug_assert!(n <= 4);
+    let mut cm = [0.0f64; 28];
+    let mut cmstar = [0.0f64; 28];
 
     //--transform limits so that b ge a
     let mut sign = 1.0f64;
@@ -2812,3 +2806,17 @@ pub fn hnabb(n: i32, aa: f64, bb: f64) -> f64 {
     con * s * sign
 }
 
+#[cfg(test)]
+mod tests {
+    use crate::kernels::check;
+    use super::*;
+
+    #[test]
+    fn hnabb_as_the_fortran() {
+        check("broadr.hnabb", |i, r| {
+            let k = i.pick(0, 4);
+            let a = i.flat(-5.0, 5.0);
+            r.put(hnabb(k, a, a + i.mag(-30, -4)));
+        });
+    }
+}

@@ -35,6 +35,8 @@ pub struct Mem {
     isiza: i32,
     /// The number of words before the array that can be used.
     before: i32,
+    /// The words of `w` from here on are zero: nothing was written there.
+    used: usize,
 }
 
 impl Mem {
@@ -44,11 +46,17 @@ impl Mem {
     /// An array with `before` words before its first one: the Fortran does
     /// not check a pointer that is less than 1.
     pub fn with_before(isiza: i32, before: i32) -> Mem {
-        Mem { w: vec![0; (before + isiza) as usize + SLACK], isiza, before }
+        Mem { w: crate::farr::zeros((before + isiza) as usize + SLACK), isiza, before, used: 0 }
     }
     /// The position of the Fortran index `i` in `w`.
     fn k(&self, i: i32) -> usize {
         (i as isize + self.before as isize - 1) as usize
+    }
+    /// The word `k` of `w`, to write it.
+    #[inline]
+    fn word(&mut self, k: usize) -> &mut u32 {
+        self.used = self.used.max(k + 1);
+        &mut self.w[k]
     }
     /// True if the index is in the memory of this array.
     pub fn has(&self, i: i32) -> bool {
@@ -60,12 +68,12 @@ impl Mem {
     /// `a(i)=v`: rounds to 4 bytes.
     pub fn a_set(&mut self, i: i32, v: f64) {
         let k = self.k(i);
-        self.w[k] = (v as f32).to_bits();
+        *self.word(k) = (v as f32).to_bits();
     }
     /// `a(i)=v` for the result of a 4-byte operation.
     pub fn a4_set(&mut self, i: i32, v: f32) {
         let k = self.k(i);
-        self.w[k] = v.to_bits();
+        *self.word(k) = v.to_bits();
     }
     /// `a(i)=a(i)+v` with an 8-byte `v`.
     pub fn a_add(&mut self, i: i32, v: f64) {
@@ -74,12 +82,13 @@ impl Mem {
     /// `a(i)=a(j)`: the same bits, also if the word is an integer.
     pub fn copy(&mut self, i: i32, j: i32) {
         let k = self.k(i);
-        self.w[k] = self.w[self.k(j)];
+        *self.word(k) = self.w[self.k(j)];
     }
     /// Move the `n` words from `from` down to `to` (`a(to+k)=a(from+k)` in
     /// increasing order of k).
     pub fn move_words(&mut self, to: i32, from: i32, n: i32) {
         let (k, to) = (self.k(from), self.k(to));
+        self.used = self.used.max(to + n as usize);
         self.w.copy_within(k..k + n as usize, to);
     }
     pub fn ia(&self, i: i32) -> i32 {
@@ -87,7 +96,7 @@ impl Mem {
     }
     pub fn ia_set(&mut self, i: i32, v: i32) {
         let k = self.k(i);
-        self.w[k] = v as u32;
+        *self.word(k) = v as u32;
     }
     pub fn ta(&self, i: i32) -> A8 {
         let k = self.k(2 * i - 1);
@@ -98,14 +107,21 @@ impl Mem {
     }
     pub fn ta_set(&mut self, i: i32, v: &A8) {
         let k = self.k(2 * i - 1);
-        self.w[k] = u32::from_le_bytes([v[0], v[1], v[2], v[3]]);
-        self.w[k + 1] = u32::from_le_bytes([v[4], v[5], v[6], v[7]]);
+        *self.word(k) = u32::from_le_bytes([v[0], v[1], v[2], v[3]]);
+        *self.word(k + 1) = u32::from_le_bytes([v[4], v[5], v[6], v[7]]);
     }
     /// Set the words `from` to the end of the Fortran array to zero.
     pub fn clear(&mut self, from: i32) {
+        debug_assert!(self.w[self.used.min(self.w.len())..].iter().all(|w| *w == 0));
         if from <= self.isiza {
-            let (k, last) = (self.k(from), self.k(self.isiza));
-            self.w[k..=last].fill(0);
+            // (the Fortran clears all of them; most were never used)
+            let (k, end) = (self.k(from), (self.k(self.isiza) + 1).min(self.used));
+            if k < end {
+                self.w[k..end].fill(0);
+            }
+            if self.used <= self.k(self.isiza) + 1 {
+                self.used = self.used.min(k);
+            }
         }
     }
     /// Write the `n` words from `from` as one unformatted record.
@@ -130,6 +146,7 @@ impl Mem {
     pub fn read(&mut self, c: &mut Ctx, unit: i32, from: i32, n: i32) {
         let n = n.max(0) as usize;
         let k = self.k(from);
+        self.used = self.used.max(k + n);
         c.io.read_rec_with(unit, |r| {
             if r.b.len() < 4 * n {
                 fatal_runtime("Fortran runtime error: I/O past end of record on unformatted file");
@@ -166,5 +183,11 @@ mod tests {
         assert_eq!((b.ia(-3), b.ia(1), b.has(-3), b.has(-4)), (1, 0, true, false));
         m.clear(6);
         assert_eq!((m.ia(5), m.ia(6), m.ia(7)), (7, 0, 0));
+        m.ia_set(9, 3);
+        m.move_words(8, 9, 1);
+        m.clear(9);
+        assert_eq!((m.ia(5), m.ia(8), m.ia(9)), (7, 3, 0));
+        m.clear(1);
+        assert!((1..=10).all(|i| m.ia(i) == 0));
     }
 }

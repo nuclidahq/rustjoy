@@ -442,7 +442,7 @@ impl Acer {
                 x = crate::fmath::exp(x);
             }
             if x != 0.0 {
-                ffmt::e1p(x, 14, 4)
+                ffmt::e1p(x, 14, 4).into()
             } else {
                 " ".repeat(14)
             }

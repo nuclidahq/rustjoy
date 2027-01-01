@@ -299,7 +299,7 @@ impl Powr {
                     vec![self.yld[index]]
                 };
                 // '(i7,1p,10e12.4/(19x,9e12.4))'
-                let mut s = ffmt::i(identa, 7);
+                let mut s = String::from(ffmt::i(identa, 7));
                 let first = vals.len().min(10);
                 for &x in &vals[..first] {
                     s.push_str(&pe(x, 12, 4));
@@ -1625,7 +1625,7 @@ impl Powr {
                 let jg = ig + self.nfg;
                 let cv = |i0: i32, i1: i32| -> Vec<f64> { (i0..=i1).map(|i| cc[i as usize]).collect() };
                 if it == 1 {
-                    let mut s = ffmt::i(jg, 5);
+                    let mut s = String::from(ffmt::i(jg, 5));
                     if lim >= 1 {
                         s.push_str("     ");
                     }
@@ -1708,7 +1708,7 @@ impl Powr {
 /// Records of `'(<lead>,1p,<per>e..)'` (the lead is repeated on each
 /// record by reversion; one empty-but-lead record when there are no
 /// values).
-pub(super) fn rows10(v: &[f64], per: usize, lead: &str, f: impl Fn(f64) -> String) -> String {
+pub(super) fn rows10(v: &[f64], per: usize, lead: &str, f: impl Fn(f64) -> ffmt::Text) -> String {
     if v.is_empty() {
         return String::new();
     }

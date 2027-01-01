@@ -172,7 +172,7 @@ pub fn sigfig_ref(x: f64, ndig: i32, idig: i32) -> f64 {
 }
 
 /// `a10`: 10-character representation of a real.
-pub fn a10(x: f64) -> String {
+pub fn a10(x: f64) -> ffmt::Text {
     let zero = 0.0f64;
     let one = 1.0f64;
     let ten = 10.0f64;
@@ -222,14 +222,19 @@ pub fn a10(x: f64) -> String {
         }
         f = ff;
     }
-    let r = if n.abs() < 10 {
-        format!("{}{}{}", ffmt::f(f, 8, 5), s, ffmt::i(n, 1))
+    // write(hx,'(fw.d,a1,in)') f,s,n
+    let w = if n.abs() < 10 {
+        8
     } else if n.abs() < 100 {
-        format!("{}{}{}", ffmt::f(f, 7, 4), s, ffmt::i(n, 2))
+        7
     } else {
-        format!("{}{}{}", ffmt::f(f, 6, 3), s, ffmt::i(n, 3))
+        6
     };
-    format!("{:<10}", r)
+    ffmt::Text::of(10, |hx| {
+        ffmt::fp_into(f, w - 3, 0, &mut hx[..w]);
+        hx[w] = s as u8;
+        ffmt::i_into(n, &mut hx[w + 1..]);
+    })
 }
 
 #[repr(C)]
@@ -342,6 +347,9 @@ impl Ctx {
             self.io.se(&format!("{}{}", " ".repeat(22), m2));
         }
         self.io.se(" ");
+        if self.io.ends_process {
+            crate::cli::end_with_error(&mut self.io, 77, "STOP 77");
+        }
         // the program that runs the deck saves the units and the listing,
         // then writes the message and exits with the code
         let reason = if m2.is_empty() {
@@ -563,11 +571,15 @@ pub fn fv(v: &mut [f64]) -> F<'_> {
 
 /// The number of threads that the `rustjoy` command uses for the work that
 /// runs ahead in parallel (`Ctx::threads`): the environment variable
-/// `NJOY_THREADS` (1 turns it off), or None for the number of CPUs. The
-/// output does not depend on it.
-pub fn threads_from_env() -> Option<usize> {
-    let n = std::env::var("NJOY_THREADS").ok()?.trim().parse::<usize>().ok()?;
-    Some(n.max(1))
+/// `NJOY_THREADS`, or 1 (none) if it is not set or not a number: each thread
+/// needs memory, and the command must not need more than NJOY2016. The output
+/// does not depend on it.
+pub fn threads_from_env() -> usize {
+    threads_from(std::env::var("NJOY_THREADS").ok().as_deref())
+}
+
+fn threads_from(v: Option<&str>) -> usize {
+    v.and_then(|v| v.trim().parse().ok()).unwrap_or(1).max(1)
 }
 
 pub use crate::prefetch::threads;
@@ -584,11 +596,37 @@ pub fn pf_stats() -> bool {
 }
 
 #[cfg(test)]
+mod threads_test {
+    #[test]
+    fn one_thread_is_the_default() {
+        for (v, n) in [(None, 1), (Some(""), 1), (Some("x"), 1), (Some("0"), 1), (Some("1"), 1), (Some(" 4 "), 4)] {
+            assert_eq!(super::threads_from(v), n, "{v:?}");
+        }
+    }
+}
+
+#[cfg(test)]
 mod pow10_test {
     #[test]
     fn the_table_is_right() {
         for (k, x) in (-super::P10_OFF..=super::P10_OFF).zip(super::tables().p10) {
             assert_eq!(format!("1e{k}").parse::<f64>().unwrap().to_bits(), x.to_bits());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::kernels::check;
+    use super::*;
+
+    #[test]
+    fn sigfig_as_the_fortran() {
+        check("util.sigfig", |i, r| {
+            let x = i.mag(-60, 60);
+            let j = i.pick(1, 9);
+            let k = i.pick(-1, 1);
+            r.put(sigfig(x, j, k));
+        });
     }
 }

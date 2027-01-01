@@ -77,6 +77,7 @@ examples! {
     h2_viewr => "h2-viewr",
     b10_plotr => "b10-plotr",
     h2_acer => "h2-acer",
+    h2_powr => "h2-powr",
     h2_reconr => "h2-reconr",
     h2_matxsr => "h2-matxsr",
     pu241_wimsr => "pu241-wimsr",

@@ -236,18 +236,19 @@ echo "   synthetic cases against the patched Fortran:"
 python3 "$R/tools/compare.py" "$W/njoy-fix/njoy" "$RUST" "$C" "$W/compare-fix" \
   syn_aa7 syn_aa7_t syn_aa5 syn_aa6_t syn_hy syn_hy_t | tail -1
 
-echo "== the parallel prefetch: 1 thread against the default ($(nproc) CPUs), byte for byte"
+echo "== the parallel prefetch: 1 thread against 4 threads, byte for byte"
 # compare.py runs its first program in the role of the reference; here that
 # is the port with NJOY_THREADS=1 (no worker threads at all). The modules
 # before each call still run with the Fortran program (COMPARE_SETUP).
 printf '#!/bin/sh\nNJOY_THREADS=1 exec "%s"\n' "$RUST" > "$W/rust-1thread"
-chmod +x "$W/rust-1thread"
+printf '#!/bin/sh\nNJOY_THREADS=4 exec "%s"\n' "$RUST" > "$W/rust-4threads"
+chmod +x "$W/rust-1thread" "$W/rust-4threads"
 echo "   reconr:"
-COMPARE_SETUP="$W/njoy-ref/njoy" python3 "$R/tools/compare.py" "$W/rust-1thread" "$RUST" "$C" "$W/threads" | tail -1
+COMPARE_SETUP="$W/njoy-ref/njoy" python3 "$R/tools/compare.py" "$W/rust-1thread" "$W/rust-4threads" "$C" "$W/threads" | tail -1
 echo "   broadr:"
-COMPARE_SETUP="$W/njoy-ref/njoy" python3 "$R/tools/compare.py" "$W/rust-1thread" "$RUST" "$CB" "$W/threads-broadr" | tail -1
+COMPARE_SETUP="$W/njoy-ref/njoy" python3 "$R/tools/compare.py" "$W/rust-1thread" "$W/rust-4threads" "$CB" "$W/threads-broadr" | tail -1
 echo "   broadr variants:"
-COMPARE_SETUP="$W/njoy-ref/njoy" python3 "$R/tools/compare.py" "$W/rust-1thread" "$RUST" "$CV" "$W/threads-broadr-var" | tail -1
+COMPARE_SETUP="$W/njoy-ref/njoy" python3 "$R/tools/compare.py" "$W/rust-1thread" "$W/rust-4threads" "$CV" "$W/threads-broadr-var" | tail -1
 # THERMR (calcem), PURR (energy blocks) and LEAPR (trans) also use threads;
 # HEATR, GROUPR, GAMINR and ERRORR are checked too, as they write through the same
 # formatting code.
@@ -255,7 +256,7 @@ for p in "thermr $CT" "thermr-var $CTV" "purr $CP" "purr-var $CPV" "leapr $CL" \
          "leapr-var $CLV" "heatr $CH" "groupr $CGR" "gaminr $CGM" "errorr $CE" "covr $CC"; do
   set -- $p
   echo "   $1:"
-  COMPARE_SETUP="$W/njoy-ref/njoy" python3 "$R/tools/compare.py" "$W/rust-1thread" "$RUST" "$2" "$W/threads-$1" | tail -1
+  COMPARE_SETUP="$W/njoy-ref/njoy" python3 "$R/tools/compare.py" "$W/rust-1thread" "$W/rust-4threads" "$2" "$W/threads-$1" | tail -1
 done
 
 echo "== numeric kernels"

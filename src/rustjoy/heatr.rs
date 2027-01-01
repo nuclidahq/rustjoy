@@ -158,6 +158,20 @@ struct H6cmS {
     epmax: f64,
 }
 
+/// The Legendre values and the stack of the integration in `h6cm`.
+#[derive(Clone)]
+struct H6work {
+    p: [f64; 66],
+    y: [[f64; 66]; 11],
+    yt: [f64; 66],
+}
+
+impl Default for H6work {
+    fn default() -> H6work {
+        H6work { p: [0.0; 66], y: [[0.0; 66]; 11], yt: [0.0; 66] }
+    }
+}
+
 #[derive(Default, Clone)]
 struct H6ddxS {
     efirst: f64,
@@ -348,6 +362,7 @@ pub struct Heatr {
     hy: HgtyldS,
     sb: SixbarS,
     h6: H6cmS,
+    h6work: Option<Box<H6work>>,
     hd: H6ddxS,
     hs: H6disS,
     hp: H6pspS,
@@ -466,6 +481,7 @@ impl Heatr {
             hy: Default::default(),
             sb: Default::default(),
             h6: Default::default(),
+            h6work: None,
             hd: Default::default(),
             hs: Default::default(),
             hp: Default::default(),
@@ -1950,6 +1966,8 @@ impl Heatr {
                         let eb = e.to_bits();
                         match sf_e.get(k) {
                             Some(Some((b, v))) if *b == eb => e = *v,
+                            // (a large grid would need some MB)
+                            _ if k >= 8192 => e = sigfig(e, 9, 0),
                             _ => {
                                 e = sigfig(e, 9, 0);
                                 if sf_e.len() <= k {
@@ -4646,7 +4664,6 @@ impl Heatr {
         let small = 1.0e-10f64;
         let zero = 0.0f64;
         let nlu = nl as usize;
-        let mut p = [0.0f64; 66];
         let mut epn = 0.0f64;
         let mut epm = 0.0f64;
         let mut w;
@@ -4742,6 +4759,7 @@ impl Heatr {
                     let wlo = -1.0;
                     let whi = 1.0;
                     if w >= wlo && w <= whi {
+                        let mut p = [0.0f64; 66];
                         legndr(u, &mut p[1..], na);
                         let mut f = self.h6dis(c, i, &mut epn, &mut epm, w, cnow, lang);
                         f /= 2.0 * sqrt(xc * e * epp);
@@ -4808,8 +4826,12 @@ impl Heatr {
         let umax = 1.0f64;
         let mut un = umax;
         let mut x = [0.0f64; IMAX + 1];
-        let mut y = [[0.0f64; 66]; IMAX + 1];
-        let mut yt = [0.0f64; 66];
+        // (not cleared for each call: a value is set before it is read)
+        let mut work = self.h6work.take().unwrap_or_default();
+        let H6work { p, y, yt } = &mut *work;
+        crate::farr::unset(p);
+        crate::farr::unset(y.as_flattened_mut());
+        crate::farr::unset(yt);
         x[2] = un;
         // 220
         while !(x[2] <= umin) {
@@ -4912,6 +4934,7 @@ impl Heatr {
                 y[2][l] = y[1][l];
             }
         }
+        self.h6work = Some(work);
         // 310
         epnxt = e * powi(sqrt(epnn / e) - sqrt(xc), 2);
         if epnxt <= ep * (1.0 + small) {
@@ -4938,7 +4961,6 @@ impl Heatr {
         let emax = 1.0e10f64;
         let small = 1.0e-10f64;
         let zero = 0.0f64;
-        let mut p = [0.0f64; 66];
 
         //--initialize
         if ep == zero {
@@ -5015,6 +5037,7 @@ impl Heatr {
         } else if lang == 1 {
             //--legendre coefficients
             let (nl, na, ncnow, lnow, inow, mnow) = (s.nl, s.na, s.ncnow, s.lnow, s.inow, s.mnow);
+            let mut p = [0.0f64; 66];
             legndr(w, &mut p[1..], na);
             t = 0.0;
             for l in 1..=nl {
@@ -5129,7 +5152,6 @@ impl Heatr {
     /// cosine w from a File 6 subsection (i=0 to initialize).
     fn h6dis(&mut self, c: &mut Ctx, i: i32, epnext: &mut f64, epmax: &mut f64, w: f64, cnow: &mut F, lang: i32) -> f64 {
         let zero = 0.0f64;
-        let mut p = [0.0f64; 66];
 
         //--initialize
         if i == 0 {
@@ -5157,6 +5179,7 @@ impl Heatr {
 
         if lang == 1 {
             //--legendre coefficients
+            let mut p = [0.0f64; 66];
             legndr(w, &mut p[1..], na);
             t = 0.0;
             for l in 1..=nl {
@@ -7436,4 +7459,37 @@ fn minmax_lines(label: &str, vals: &[f64]) -> String {
         s.push_str(label);
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::kernels::{PARTICLES, TARGETS};
+    use crate::kernels::check;
+    use super::*;
+
+    #[test]
+    fn damage_and_emission_as_the_fortran() {
+        let mut h = Heatr::new();
+        h.brk = 25.0;
+        check("heatr.df", |i, r| {
+            let z = i.pick(1, 95) as f64;
+            let a = z * i.flat(2.0, 2.6);
+            let e = i.mag(0, 24);
+            r.put(h.df(0.0, z, a, z, a));
+            r.put(h.df(e, z, a, z, a));
+        });
+        check("heatr.sed", |i, r| {
+            let e = i.mag(10, 24);
+            let ep = i.flat(0.0, 1.0) * e;
+            let theta = i.mag(12, 20);
+            r.put(sed(e, ep, theta, i.flat(0.0, 1.0) * e));
+        });
+        let mut c = Ctx::new(crate::fio::Io::detached());
+        let mut known = BachaCache::new();
+        check("heatr.bacha", |i, r| {
+            let (j, k, l) = (i.one_of(PARTICLES), i.one_of(PARTICLES), i.one_of(TARGETS));
+            let e = i.mag(16, 23);
+            r.put(bacha(&mut c, &mut known, j, k, l, e, i.mag(12, 22)));
+        });
+    }
 }

@@ -385,7 +385,7 @@ impl Matxsr {
                 c.io.write_line_bytes(nmatx, &[b" 5d ", &name[..], awr.as_bytes()].concat());
                 for i in 1..=nsubj {
                     let ll = imatc + MULT + 1 + 6 * (i - 1);
-                    let mut line = ffmt::e1p(f64::from(m.a(ll)), 12, 5);
+                    let mut line = String::from(ffmt::e1p(f64::from(m.a(ll)), 12, 5));
                     line.push_str(&ffmt::e1p(f64::from(m.a(ll + 1)), 12, 5));
                     for k in 2..=5 {
                         line.push_str(&ffmt::i(m.ia(ll + k), 6));

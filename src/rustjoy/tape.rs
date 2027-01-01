@@ -10,18 +10,44 @@
 //! and the units get their records from the store and give them back when
 //! they are closed. The `rustjoy` command gives the store a *source* that
 //! reads a file from disk the first time a name is asked for, and at the end
-//! it writes the tapes that changed to disk (see `main.rs`).
+//! it writes the tapes that changed to disk (see `cli.rs`). When the tapes
+//! are large, it writes them after each module and does not hold them.
 //!
 //! The store behaves exactly as files on disk would: a unit that opens a
 //! name gets the records that a file written at the last close would give
 //! when read back, in the mode of the unit.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
 pub use crate::records::RecordBuf;
-use crate::records::{Block, FileRest};
+use crate::disk::{is_line, FileTape};
+use crate::records::{self, Block, FileRest};
+
+/// The limit of [`set_max_memory`] at the start of a process: 512 MB.
+pub const DEFAULT_MAX_MEMORY: usize = 512_000_000;
+
+/// The most memory for the tapes of the process, in bytes. The default is
+/// [`DEFAULT_MAX_MEMORY`]. None: no limit, and rustjoy writes no files that the
+/// caller did not ask for.
+///
+/// A tape that goes over the limit moves to a hidden file in the directory for temporary files (`TMPDIR` on Linux and macOS). The system
+/// frees the file when nothing uses the tape any more, also after a crash. The
+/// results are the same.
+///
+/// The limit is for the tapes only: the arrays of a module, and the PREPRO
+/// functions while they run, need memory in addition. [`RecordBuf::get`]
+/// and [`RecordBuf::iter`] read all of a tape in a hidden file to memory.
+/// A tape that is in memory already stays there.
+pub fn set_max_memory(bytes: Option<usize>) {
+    records::set_limit(bytes);
+}
+
+/// The limit of [`set_max_memory`].
+pub fn max_memory() -> Option<usize> {
+    records::limit()
+}
 
 /// Text (formatted, a positive unit number in NJOY) or binary (unformatted,
 /// a negative unit number).
@@ -53,6 +79,56 @@ pub struct Tape {
 }
 
 impl Tape {
+    /// The records one at a time, also if they are in a hidden file (see
+    /// [`set_max_memory`]).
+    pub(crate) fn cursor(&self) -> records::Cursor<'_> {
+        self.records.cursor()
+    }
+
+    /// Give each record to `f`. This does not read a tape that is in a hidden
+    /// file to memory (see [`set_max_memory`]).
+    pub fn for_each_record(&self, mut f: impl FnMut(&[u8])) {
+        let mut records = self.cursor();
+        while let Some(r) = records.next() {
+            f(r);
+        }
+    }
+
+    /// True if a record after the tape label has a material number.
+    pub(crate) fn has_material(&self) -> bool {
+        let mut records = self.cursor();
+        records.next();
+        while let Some(r) = records.next() {
+            let mat = r.get(66..70).and_then(|f| std::str::from_utf8(f).ok()?.trim().parse::<i32>().ok());
+            if mat.is_some_and(|m| m > 0) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// This tape with another first record. A tape in a hidden file gives one
+    /// in a hidden file, if there can be one.
+    pub(crate) fn with_first(&self, first: &[u8]) -> Tape {
+        let in_file = || -> std::io::Result<RecordBuf> {
+            let mut t = FileTape::hidden(self.mode)?;
+            t.add_record(first)?;
+            let mut records = self.cursor();
+            records.next();
+            while let Some(r) = records.next() {
+                t.add_record(r)?;
+            }
+            t.share()
+        };
+        if self.records.is_in_file() {
+            if let Ok(r) = in_file() {
+                return Tape::from_records(self.mode, r);
+            }
+        }
+        let records: RecordBuf = std::iter::once(first).chain(self.records.iter().skip(1)).collect();
+        Tape::from_records(self.mode, records)
+    }
+
     /// An empty tape.
     pub fn new(mode: Mode) -> Tape {
         Tape { mode, records: Arc::new(RecordBuf::for_mode(mode)) }
@@ -71,7 +147,14 @@ impl Tape {
     /// [`Tape::from_bytes`] of bytes that the caller does not need any more:
     /// the records stay in the same memory.
     pub fn from_vec(mode: Mode, bytes: Vec<u8>) -> Tape {
-        Tape::from_records(mode, RecordBuf::from_file_bytes(mode, Block::from(bytes)))
+        let t = Tape::from_records(mode, RecordBuf::from_file_bytes(mode, Block::from(bytes)));
+        if records::over_limit(0) {
+            // (after an error the tape stays in memory)
+            if let Ok(Some(r)) = t.records.moved_to_file(mode).and_then(|f| f.map(|mut f| f.share()).transpose()) {
+                return Tape::from_records(mode, r);
+            }
+        }
+        t
     }
 
     /// The bytes of the file that gfortran would write for this tape.
@@ -82,7 +165,15 @@ impl Tape {
     }
 
     pub fn from_file(path: impl AsRef<Path>, mode: Mode) -> std::io::Result<Tape> {
-        let (mut records, mut rest) = FileRest::open(path.as_ref(), mode, false)?;
+        let size = path.as_ref().metadata().map_or(0, |m| usize::try_from(m.len()).unwrap_or(usize::MAX));
+        if size >= records::LEAST_IN_FILE && records::over_limit(size) {
+            // (a copy: the file can change while the tape is used; after an
+            // error the tape goes to memory)
+            if let Ok(r) = FileTape::open(&path, mode).and_then(|mut f| f.copied()?.share()) {
+                return Ok(Tape::from_records(mode, r));
+            }
+        }
+        let (mut records, mut rest) = FileRest::open(path.as_ref(), mode)?;
         while let Some(f) = &mut rest {
             if !f.read_part(&mut records)? {
                 rest = None;
@@ -103,7 +194,8 @@ impl Tape {
     fn reads_back_same(&self) -> bool {
         match self.mode {
             Mode::Binary => true,
-            Mode::Text => !self.records.iter().any(|r| r.last() == Some(&b'\r') || r.contains(&b'\n')),
+            Mode::Text if self.records.is_in_file() => true,
+            Mode::Text => self.records.iter().all(is_line),
         }
     }
 
@@ -112,6 +204,8 @@ impl Tape {
     fn read_as(&self, mode: Mode, same: bool) -> Records {
         if mode == self.mode && same {
             Arc::clone(&self.records)
+        } else if let Some(r) = self.records.file_tape(mode).and_then(|mut f| f.share().ok()) {
+            Arc::new(r)
         } else {
             Tape::from_vec(mode, self.to_bytes()).records
         }
@@ -133,27 +227,20 @@ enum Entry {
     },
     /// deleted in this run (an output tape is deleted before it is opened)
     Removed,
+    /// given up in this run, to save memory: no later card of the deck names
+    /// it, and the caller did not ask for it
+    Freed,
+}
+
+/// The number at the end of a tape's name (21 for `tape21`).
+fn unit_number(name: &str) -> Option<u32> {
+    name[name.trim_end_matches(|c: char| c.is_ascii_digit()).len()..].parse().ok()
 }
 
 /// A function that gives the bytes of a file by name, or None if there is no
 /// such file.
 pub type Source = Box<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>;
 
-/// The device and the number of the file at this path, through links.
-fn file_id(path: &Path) -> Option<(u64, u64)> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        std::fs::metadata(path).ok().map(|m| (m.dev(), m.ino()))
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = path;
-        None
-    }
-}
-
-/// The tapes of one run, by file name.
 #[derive(Default)]
 pub struct TapeStore {
     entries: BTreeMap<String, Entry>,
@@ -168,11 +255,10 @@ impl TapeStore {
         TapeStore::default()
     }
 
-    /// A store that reads a name that it does not hold from the file of that
-    /// name in the current directory. Do not change such a file during the
-    /// run: on Linux a binary tape is mapped, not copied.
-    /// ([`TapeStore::write_changes_to`] takes care of the files that it
-    /// writes.)
+    /// A store for the tapes in the current directory: the units read and
+    /// write them in their files, as in NJOY2016 (see `disk.rs`). The store
+    /// holds only a tape whose file cannot be made, and one that is not a
+    /// plain file.
     pub fn with_files() -> TapeStore {
         TapeStore { from_files: true, ..TapeStore::default() }
     }
@@ -193,7 +279,7 @@ impl TapeStore {
     pub fn read(&self, name: &str, mode: Mode) -> Option<Records> {
         match self.entries.get(name) {
             Some(Entry::Tape { tape, same, .. }) => Some(tape.read_as(mode, *same)),
-            Some(Entry::Removed) => None,
+            Some(Entry::Removed | Entry::Freed) => None,
             None if self.from_files => Tape::from_file(name, mode).ok().map(|t| t.records),
             None => {
                 let src = self.source.as_ref()?;
@@ -202,13 +288,21 @@ impl TapeStore {
         }
     }
 
-    /// [`TapeStore::read`] for a unit that reads its tape from the start: the
-    /// first records, and the rest of the file if there is more to read.
-    pub(crate) fn open(&self, name: &str, mode: Mode) -> Option<(Records, Option<FileRest>)> {
-        if self.from_files && !self.entries.contains_key(name) {
-            return FileRest::open(Path::new(name), mode, true).ok().map(|(r, rest)| (Arc::new(r), rest));
-        }
-        self.read(name, mode).map(|r| (r, None))
+    /// True if the units read and write this tape in its file, and not in
+    /// memory: the store has nothing for the name.
+    pub(crate) fn is_file(&self, name: &str) -> bool {
+        self.from_files && !matches!(self.entries.get(name), Some(Entry::Tape { .. } | Entry::Removed))
+    }
+
+    /// True for a store of the tapes in the current directory
+    /// ([`TapeStore::with_files`]).
+    pub(crate) fn has_files(&self) -> bool {
+        self.from_files
+    }
+
+    /// A unit made the file of this name: it is the tape now.
+    pub(crate) fn made_file(&mut self, name: &str) {
+        self.entries.remove(name);
     }
 
     /// Store the records of a unit (the unit is closed or the run ends).
@@ -222,7 +316,7 @@ impl TapeStore {
         let replaced = match self.entries.get(name) {
             Some(Entry::Removed) => true,
             Some(Entry::Tape { replaced, .. }) => *replaced,
-            None => false,
+            Some(Entry::Freed) | None => false,
         };
         self.entries.insert(name.to_string(), Entry::Tape { tape, written: true, replaced, same });
     }
@@ -230,6 +324,22 @@ impl TapeStore {
     /// Delete a tape (as a file is deleted). No effect if there is none.
     pub fn remove(&mut self, name: &str) {
         self.entries.insert(name.to_string(), Entry::Removed);
+    }
+
+    /// Free the tapes that are not in `keep` and whose unit number is not in
+    /// `named`.
+    pub(crate) fn free(&mut self, keep: &[&str], named: &BTreeSet<u32>) {
+        for (name, e) in self.entries.iter_mut() {
+            let used = keep.contains(&name.as_str()) || unit_number(name).is_some_and(|n| named.contains(&n));
+            if !used && matches!(e, Entry::Tape { .. }) {
+                *e = Entry::Freed;
+            }
+        }
+    }
+
+    /// True if [`TapeStore::free`] freed this tape.
+    pub(crate) fn is_freed(&self, name: &str) -> bool {
+        matches!(self.entries.get(name), Some(Entry::Freed))
     }
 
     /// The tape of this name, if the store holds it.
@@ -251,7 +361,7 @@ impl TapeStore {
     fn changes_full(&self) -> impl Iterator<Item = (&str, Option<&Tape>, bool)> {
         self.entries.iter().filter_map(|(k, e)| match e {
             Entry::Tape { tape, written: true, replaced, .. } => Some((k.as_str(), Some(tape), *replaced)),
-            Entry::Tape { written: false, .. } => None,
+            Entry::Tape { written: false, .. } | Entry::Freed => None,
             Entry::Removed => Some((k.as_str(), None, true)),
         })
     }
@@ -259,20 +369,12 @@ impl TapeStore {
     /// Write the changes to files in `dir`: write the tapes that were
     /// written, and delete the files of the tapes that were deleted.
     pub fn write_changes_to(&self, dir: &Path) {
-        // the records of a file that is written now must not come from it
-        let ids: Vec<_> = self.changes_full().filter_map(|(name, _, _)| file_id(&dir.join(name))).collect();
-        let copies: BTreeMap<&str, Tape> = self
-            .changes_full()
-            .filter_map(|(name, t, _)| t.map(|t| (name, t)))
-            .filter(|(_, t)| t.records.mapped_files().any(|f| ids.contains(&f)))
-            .map(|(name, t)| (name, Tape::from_records(t.mode, t.records.copied())))
-            .collect();
         for (name, t, replaced) in self.changes_full() {
             let p = dir.join(name);
             if replaced {
                 let _ = std::fs::remove_file(&p);
             }
-            match copies.get(name).or(t) {
+            match t {
                 Some(t) => {
                     if let Err(e) = t.to_file(&p) {
                         eprintln!("cannot write {}: {}", p.display(), e);
@@ -355,30 +457,19 @@ mod tests {
         assert_eq!(s.changes().collect::<Vec<_>>(), vec![("tape20", None)]);
     }
 
-    /// The files of a run can be the ones that its input tapes come from.
     #[test]
-    #[cfg(unix)]
-    fn a_tape_is_written_over_an_input_file() {
-        let dir = std::env::temp_dir().join(format!("rustjoy-tapes-{}", std::process::id()));
-        std::fs::create_dir(&dir).unwrap();
-        let a = Tape::from_records(Mode::Binary, (0..3000).map(|i| vec![i as u8; 1000]).collect::<Vec<_>>());
-        let small = Tape::from_records(Mode::Binary, vec![vec![1u8; 9]]);
-        let path = |n: &str| dir.join(n).to_str().unwrap().to_string();
-        a.to_file(path("a")).unwrap();
-        std::os::unix::fs::symlink("a", path("link")).unwrap();
-        let mut store = TapeStore::with_files();
-        let (mut records, mut rest) = store.open(&path("a"), Mode::Binary).unwrap();
-        while rest.as_mut().is_some_and(|f| f.read_part(Arc::make_mut(&mut records)).unwrap()) {}
-        assert!(records == a.records);
-        // "link" shortens the file "a" while two other tapes use its records
-        store.write(&path("b"), Mode::Binary, Arc::clone(&records));
-        store.write(&path("link"), Mode::Binary, Arc::clone(&small.records));
-        store.write(&path("z"), Mode::Binary, records);
-        store.write_changes_to(Path::new(""));
-        assert!(Tape::from_file(path("a"), Mode::Binary).unwrap().records == small.records);
-        for n in ["b", "z"] {
-            assert!(Tape::from_file(path(n), Mode::Binary).unwrap().records == a.records);
+    fn a_freed_tape_is_not_a_change() {
+        let mut s = TapeStore::new();
+        let t = Tape::from_records(Mode::Text, vec![b"x".to_vec()]);
+        for n in ["tape2", "tape21", "tape22", "tape23"] {
+            s.write(n, Mode::Text, t.records.clone());
         }
-        std::fs::remove_dir_all(&dir).unwrap();
+        s.free(&["tape23"], &BTreeSet::from([22]));
+        assert_eq!(s.changes().map(|(n, _)| n).collect::<Vec<_>>(), ["tape22", "tape23"]);
+        assert!(s.is_freed("tape2") && s.is_freed("tape21") && s.read("tape21", Mode::Text).is_none());
+        // a later module can write it again
+        s.remove("tape21");
+        s.write("tape21", Mode::Text, t.records.clone());
+        assert!(s.read("tape21", Mode::Text).is_some());
     }
 }

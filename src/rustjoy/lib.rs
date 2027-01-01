@@ -14,6 +14,7 @@ pub mod api;
 pub mod broadr;
 #[path = "../common/cancel.rs"]
 pub mod cancel;
+pub mod cli;
 pub mod covr;
 pub mod deck;
 pub mod dtfr;
@@ -50,6 +51,10 @@ pub mod thermr;
 pub mod unresr;
 pub mod reconr;
 mod records;
+mod disk;
+mod trim;
+#[cfg(test)]
+mod kernels;
 pub mod resxsr;
 pub mod samm;
 pub mod tape;

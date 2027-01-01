@@ -18,7 +18,7 @@ pub(super) fn w(c: &mut Ctx, nout: i32, s: &str) {
 
 /// `(1p,2e14.6,'/')`
 pub(super) fn p2(a: f64, b: f64) -> String {
-    format!("{}{}/", ffmt::e1p(a, 14, 6), ffmt::e1p(b, 14, 6))
+    [ffmt::e1p(a, 14, 6), ffmt::e1p(b, 14, 6), "/".into()].into_iter().collect()
 }
 
 /// `(1p,3e12.3,'/')`

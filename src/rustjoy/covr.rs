@@ -191,6 +191,15 @@ impl Covr {
         }
     }
 
+    /// `pl` of `format_args!`.
+    fn plf(&self, c: &mut Ctx, args: std::fmt::Arguments) {
+        if self.nplot == 0 {
+            c.io.so_args(args);
+        } else {
+            c.io.write_line_args(self.nplot, args);
+        }
+    }
+
     /// Plot covariance data from errorr or make a condensed library.
     pub fn covr(&mut self, c: &mut Ctx) {
         let rdn = 0.999998f64;
@@ -1453,19 +1462,19 @@ impl Covr {
         let mut xpos = ysize - dy1;
         let mut ypos = xsize - dx1;
         let mut wa = 0.0f64;
-        self.pl(c, &format!("1 0 1. 1.{}/", f5(&[xpos, ypos, xsize, ysize, wa])));
+        self.plf(c, format_args!("1 0 1. 1.{}/", f5(&[xpos, ypos, xsize, ysize, wa])));
         let strng = self.smilab(c.iverf, self.iza, self.mat, self.mt, izap, mtflg);
-        self.pl(c, &format!("{}{}{}/", qu, strng, qu));
+        self.plf(c, format_args!("{}{}{}/", qu, strng, qu));
         self.pl(c, "/");
         if yrange > yrtest {
             self.pl(c, "4/");
         } else {
             self.pl(c, "3/");
         }
-        self.pl(c, &format!("{}{}/", ffmt::e1p(xmin, 12, 4), ffmt::e1p(xmax, 12, 4)));
-        self.pl(c, &format!("{}.{}/", qu, qu));
+        self.plf(c, format_args!("{}{}/", ffmt::e1p(xmin, 12, 4), ffmt::e1p(xmax, 12, 4)));
+        self.plf(c, format_args!("{}.{}/", qu, qu));
         self.pl(c, "/");
-        self.pl(c, &format!("{}.{}/", qu, qu));
+        self.plf(c, format_args!("{}.{}/", qu, qu));
         self.pl(c, "/");
         self.pl(c, "0 0 0 3 2/");
         self.pl(c, "0");
@@ -1507,7 +1516,7 @@ impl Covr {
                     }
                 }
             }
-            self.pl(c, &format!("{}{}/", ffmt::e1p(xig[i], 13, 4), ffmt::e1p(yyy, 13, 4)));
+            self.plf(c, format_args!("{}{}/", ffmt::e1p(xig[i], 13, 4), ffmt::e1p(yyy, 13, 4)));
         }
         self.pl(c, "/");
 
@@ -1565,19 +1574,19 @@ impl Covr {
         xpos = ysize + dy2;
         ypos = dx2;
         wa = 90.0;
-        self.pl(c, &format!("-1 0 1. 1.{}/", f5(&[xpos, ypos, xsize, ysize, wa])));
+        self.plf(c, format_args!("-1 0 1. 1.{}/", f5(&[xpos, ypos, xsize, ysize, wa])));
         let strng = self.smilab(c.iverf, self.iza1, self.mat1, self.mt1, izap, 0);
-        self.pl(c, &format!("{}{}{}/", qu, strng, qu));
+        self.plf(c, format_args!("{}{}{}/", qu, strng, qu));
         self.pl(c, "/");
         if yrange > yrtest {
             self.pl(c, "4/");
         } else {
             self.pl(c, "3/");
         }
-        self.pl(c, &format!("{}{}/", ffmt::e1p(ymin, 12, 4), ffmt::e1p(ymax, 12, 4)));
-        self.pl(c, &format!("{}.{}/", qu, qu));
+        self.plf(c, format_args!("{}{}/", ffmt::e1p(ymin, 12, 4), ffmt::e1p(ymax, 12, 4)));
+        self.plf(c, format_args!("{}.{}/", qu, qu));
         self.pl(c, "/");
-        self.pl(c, &format!("{}.{}/", qu, qu));
+        self.plf(c, format_args!("{}.{}/", qu, qu));
         self.pl(c, "/");
         self.pl(c, "0 0 0 3 2/");
         self.pl(c, "0");
@@ -1600,7 +1609,7 @@ impl Covr {
                 iwarn = 1;
                 yyy = yyym;
             }
-            self.pl(c, &format!("{}{}/", ffmt::e1p(xig[i], 13, 4), ffmt::e1p(yyy, 13, 4)));
+            self.plf(c, format_args!("{}{}/", ffmt::e1p(xig[i], 13, 4), ffmt::e1p(yyy, 13, 4)));
         }
         self.pl(c, "/");
 
@@ -1608,7 +1617,7 @@ impl Covr {
         xpos = dy3;
         ypos = xsize + dx3;
         wa = 90.0;
-        self.pl(c, &format!("-1 0 1. 1.{}/", f5(&[xpos, ypos, ysize, 1.0, wa])));
+        self.plf(c, format_args!("-1 0 1. 1.{}/", f5(&[xpos, ypos, ysize, 1.0, wa])));
         let (l1, l2) = if mtflg == 0 {
             ("#H.75<o>rdinate scale is %", "#H.75<>relative standard deviation.")
         } else if self.mt == 251 {
@@ -1620,19 +1629,19 @@ impl Covr {
         } else {
             ("#H.75<o>rdinate scales are % relative", "#H.75<>standard deviation and barns.")
         };
-        self.pl(c, &format!("{}{}{}/", qu, l1, qu));
-        self.pl(c, &format!("{}{}{}/", qu, l2, qu));
+        self.plf(c, format_args!("{}{}{}/", qu, l1, qu));
+        self.plf(c, format_args!("{}{}{}/", qu, l2, qu));
         self.pl(c, "0/");
         xpos = xpos + dy4;
-        self.pl(c, &format!("-1 0 1. 1.{}/", f5(&[xpos, ypos, ysize, 1.0, wa])));
-        self.pl(c, &format!("{}#H.75<a>bscissa scales are energy (e<v>).{}/", qu, qu));
+        self.plf(c, format_args!("-1 0 1. 1.{}/", f5(&[xpos, ypos, ysize, 1.0, wa])));
+        self.plf(c, format_args!("{}#H.75<a>bscissa scales are energy (e<v>).{}/", qu, qu));
         self.pl(c, "/");
         if iwarn != 0 {
             xpos = xpos + 0.45;
             self.pl(c, "0/");
-            self.pl(c, &format!("-1 0 1. 1.{}/", f5(&[xpos, ypos, ysize, 1.0, wa])));
-            self.pl(c, &format!("{}#H.75<w>arning:  some uncertainty{}/", qu, qu));
-            self.pl(c, &format!("{}#H.75<>data were suppressed.{}/", qu, qu));
+            self.plf(c, format_args!("-1 0 1. 1.{}/", f5(&[xpos, ypos, ysize, 1.0, wa])));
+            self.plf(c, format_args!("{}#H.75<w>arning:  some uncertainty{}/", qu, qu));
+            self.plf(c, format_args!("{}#H.75<>data were suppressed.{}/", qu, qu));
         }
         self.pl(c, "0/");
 
@@ -1894,13 +1903,13 @@ impl Covr {
                 let xpos = ysize + dy1;
                 let ypos = dx1;
                 let wa = 0.0;
-                self.pl(c, &format!("-1 0 1. 1.{}/", f5(&[xpos, ypos, xsize, xsize, wa])));
+                self.plf(c, format_args!("-1 0 1. 1.{}/", f5(&[xpos, ypos, xsize, xsize, wa])));
                 self.pl(c, "/");
                 self.pl(c, "/");
                 self.pl(c, "4 0 0/");
-                self.pl(c, &format!("{}{}/", ffmt::e1p(xmin, 12, 4), ffmt::e1p(xmax, 12, 4)));
+                self.plf(c, format_args!("{}{}/", ffmt::e1p(xmin, 12, 4), ffmt::e1p(xmax, 12, 4)));
                 self.pl(c, "/");
-                self.pl(c, &format!("{}{}/", ffmt::e1p(ymin, 12, 4), ffmt::e1p(ymax, 12, 4)));
+                self.plf(c, format_args!("{}{}/", ffmt::e1p(ymin, 12, 4), ffmt::e1p(ymax, 12, 4)));
                 self.pl(c, "/");
             } else {
                 self.pl(c, "2/");
@@ -1910,10 +1919,10 @@ impl Covr {
             if jpat != 0 {
                 self.ishade += 1;
             }
-            self.pl(c, &format!("0 0 0 0 0{}/", ffmt::i(jpat, 3)));
+            self.plf(c, format_args!("0 0 0 0 0{}/", ffmt::i(jpat, 3)));
             self.pl(c, "0");
             for i in 1..=iloc {
-                self.pl(c, &format!("{}{}/", ffmt::e1p(xig[i], 13, 4), ffmt::e1p(yig[i], 13, 4)));
+                self.plf(c, format_args!("{}{}/", ffmt::e1p(xig[i], 13, 4), ffmt::e1p(yig[i], 13, 4)));
             }
             self.pl(c, "/");
         }
@@ -1923,20 +1932,20 @@ impl Covr {
         let mut xpos = ysize - dx2 + xsize + dy2;
         let mut ypos = dx2;
         let wa = 90.0f64;
-        self.pl(c, &format!("-1 0 1. 1.{}/", f5(&[xpos, ypos, xpos, 1.0, wa])));
-        self.pl(c, &format!("{}<c>orrelation <m>atrix{}/", qu, qu));
+        self.plf(c, format_args!("-1 0 1. 1.{}/", f5(&[xpos, ypos, xpos, 1.0, wa])));
+        self.plf(c, format_args!("{}<c>orrelation <m>atrix{}/", qu, qu));
         self.pl(c, "/");
         self.pl(c, "0/");
         xpos = xpos + dy3;
         ypos = dx3;
-        self.pl(c, &format!("-1 0 1. 1.{}/", f5(&[xpos, ypos, 1.75, 2.50, wa])));
+        self.plf(c, format_args!("-1 0 1. 1.{}/", f5(&[xpos, ypos, 1.75, 2.50, wa])));
         self.pl(c, "/");
         self.pl(c, "/");
         self.pl(c, "1 0 0/");
         self.pl(c, &e3(0.0, 1.0, 1.0));
         self.pl(c, "/");
         self.pl(c, &e3(0.0, 1.0, 0.2f32 as f64));
-        self.pl(c, &format!("{}.{}/", qu, qu));
+        self.plf(c, format_args!("{}.{}/", qu, qu));
         self.pl(c, "/");
         // positive part
         let mut tlow = 0.0f64;
@@ -1946,7 +1955,7 @@ impl Covr {
             if self.icolor == 0 && jpat != 0 {
                 jpat = jpat + 10;
             }
-            self.pl(c, &format!("0 0 0 0 0{}/", ffmt::i(jpat, 3)));
+            self.plf(c, format_args!("0 0 0 0 0{}/", ffmt::i(jpat, 3)));
             self.pl(c, "0");
             let thi = self.xlev[ilevel];
             self.legend_box(c, tlow, thi);
@@ -1957,21 +1966,21 @@ impl Covr {
             tlow = thi;
         }
         ypos = ypos + dy4;
-        self.pl(c, &format!("-1 0 1. 1.{}/", f5(&[xpos, ypos, 1.75, 2.50, wa])));
+        self.plf(c, format_args!("-1 0 1. 1.{}/", f5(&[xpos, ypos, 1.75, 2.50, wa])));
         self.pl(c, "/");
         self.pl(c, "/");
         self.pl(c, "1 0 0/");
         self.pl(c, &e3(0.0, 1.0, 1.0));
         self.pl(c, "/");
         self.pl(c, &e3(0.0, -1.0, -0.2f32 as f64));
-        self.pl(c, &format!("{}.{}/", qu, qu));
+        self.plf(c, format_args!("{}.{}/", qu, qu));
         self.pl(c, "/");
         // negative part
         tlow = 0.0;
         for iloop in 1..=self.nlev {
             let ilevel = -iloop;
             let jpat = self.patlev(ilevel);
-            self.pl(c, &format!("0 0 0 0 0{}/", ffmt::i(jpat, 3)));
+            self.plf(c, format_args!("0 0 0 0 0{}/", ffmt::i(jpat, 3)));
             self.pl(c, "0");
             let thi = -self.xlev[iloop];
             self.legend_box(c, tlow, thi);
@@ -1985,11 +1994,11 @@ impl Covr {
 
     /// One box of the legend (five corner points and the end of the curve).
     fn legend_box(&self, c: &mut Ctx, tlow: f64, thi: f64) {
-        self.pl(c, &format!("0. {}/", ffmt::f(tlow, 6, 3)));
-        self.pl(c, &format!("1. {}/", ffmt::f(tlow, 6, 3)));
-        self.pl(c, &format!("1. {}/", ffmt::f(thi, 6, 3)));
-        self.pl(c, &format!("0. {}/", ffmt::f(thi, 6, 3)));
-        self.pl(c, &format!("0. {}/", ffmt::f(tlow, 6, 3)));
+        self.plf(c, format_args!("0. {}/", ffmt::f(tlow, 6, 3)));
+        self.plf(c, format_args!("1. {}/", ffmt::f(tlow, 6, 3)));
+        self.plf(c, format_args!("1. {}/", ffmt::f(thi, 6, 3)));
+        self.plf(c, format_args!("0. {}/", ffmt::f(thi, 6, 3)));
+        self.plf(c, format_args!("0. {}/", ffmt::f(tlow, 6, 3)));
         self.pl(c, "/");
     }
 
@@ -2557,10 +2566,7 @@ fn copyst(c: &mut Ctx, nin: i32) {
     let nun = nin.abs();
     while !c.io.line_eof(nun) {
         let line = c.io.read_line(nun);
-        let mut b = line.clone();
-        b.resize(80, b' ');
-        b.truncate(80);
-        c.io.so(&ffmt::text(&b));
+        c.io.so(&ffmt::text(&ffmt::fieldx(&line, 0, 80)));
     }
 }
 

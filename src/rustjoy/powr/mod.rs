@@ -60,7 +60,7 @@ pub(crate) fn a4s(s: &str, n: usize) -> Vec<String> {
 
 /// `1p,ew.d`.
 #[inline]
-pub(crate) fn pe(x: f64, w: usize, d: usize) -> String {
+pub(crate) fn pe(x: f64, w: usize, d: usize) -> ffmt::Text {
     ffmt::ep(x, w, d, 1)
 }
 
@@ -68,7 +68,7 @@ pub(crate) fn pe(x: f64, w: usize, d: usize) -> String {
 /// with no inner parentheses (with `1p` in front, which is re-applied on
 /// reversion): `per` values a record, and one empty record when there
 /// are no values.
-pub(crate) fn rows(v: &[f64], per: usize, f: impl Fn(f64) -> String) -> Vec<String> {
+pub(crate) fn rows(v: &[f64], per: usize, f: impl Fn(f64) -> ffmt::Text) -> Vec<String> {
     let mut out = Vec::new();
     if v.is_empty() {
         out.push(String::new());
@@ -85,7 +85,7 @@ pub(crate) fn rows(v: &[f64], per: usize, f: impl Fn(f64) -> String) -> Vec<Stri
 }
 
 /// Same as `rows`, joined for the listing.
-pub(crate) fn rowsj(v: &[f64], per: usize, f: impl Fn(f64) -> String) -> String {
+pub(crate) fn rowsj(v: &[f64], per: usize, f: impl Fn(f64) -> ffmt::Text) -> String {
     rows(v, per, f).join("\n")
 }
 

@@ -1159,7 +1159,7 @@ impl Dtfr {
                                     dat[ii] = 0.0;
                                 }
                             }
-                            let mut s = String::new();
+                            let mut s = String::with_capacity(88);
                             for i in 1..=6 {
                                 s.push_str(&ffmt::e1p(dat[i], 12, 5));
                             }
@@ -1213,7 +1213,7 @@ impl Dtfr {
                                         dat[i] = 0.0;
                                     }
                                 }
-                                let mut s = String::new();
+                                let mut s = String::with_capacity(88);
                                 for i in 1..=6 {
                                     s.push_str(&ffmt::e1p(dat[i], 12, 5));
                                 }
@@ -1274,7 +1274,7 @@ impl Dtfr {
                                     dat[i] = 0.0;
                                 }
                             }
-                            let mut s = String::new();
+                            let mut s = String::with_capacity(88);
                             for i in 1..=6 {
                                 s.push_str(&ffmt::e1p(dat[i], 12, 5));
                             }
