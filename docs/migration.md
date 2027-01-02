@@ -120,7 +120,7 @@ from rustjoy import njoy as rustjoy
 | `heatr(endf, pendf, mat=..., partial_kermas=[302, 444])` | `Heating(kerma=["elastic", "damage"])` |
 | `gaspr(endf, pendf)` | `GasProduction()` |
 | `thermr(None, pendf, mat=..., iinc=1, mtref=221, ...)` | `Thermal()` |
-| `thermr(law, pendf, mat_thermal=58, iinc=2, mtref=227, ...)` | `Thermal(law=law, reaction=227)` |
+| `thermr(law, pendf, mat_thermal=58, iinc=2, mtref=227, ...)` | `Thermal(law=law, reaction=227, atoms=1)` |
 | `purr(endf, pendf, mat=..., nbin=20, nladr=64, ...)` | `ProbabilityTables()` |
 | `groupr(endf, pendf, mat=..., ign=3, iwt=3, lord=3, ...)` | `GroupAverage(groups="lanl-30")` |
 | `gaminr(endf, pendf, materials=..., igg=3, ...)` | `PhotonGroupAverage(groups="lanl-12")` |

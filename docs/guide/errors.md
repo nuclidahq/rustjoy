@@ -1,16 +1,16 @@
 # Errors
 
-All the errors of rustjoy are subclasses of {class}`~rustjoy.FlowError`.
+All the errors of rustjoy are subclasses of {class}`~rustjoy.errors.FlowError`.
 
 | Error | When | Also a |
 | --- | --- | --- |
-| {class}`~rustjoy.SettingError` | A bad setting (when you make an operation, or call a function) | `ValueError` |
-| {class}`~rustjoy.PipelineError` | An operation in the wrong place | |
-| {class}`~rustjoy.FormatError` | An unknown format, or a format that cannot hold the data | `ValueError` |
-| {class}`~rustjoy.DataError` | The data is not correct for the operation (for example no form factors) | `ValueError` |
-| {class}`~rustjoy.NjoyError` | An NJOY module stopped with an error | |
-| {class}`~rustjoy.Cancelled` | The run was stopped with its `CancelToken` | |
-| {class}`~rustjoy.HookError` | A hook failed (an exception from a Python hook keeps its type and gets `position`, `operation` and a note) | |
+| {class}`~rustjoy.errors.SettingError` | A bad setting (when you make an operation, or call a function) | `ValueError` |
+| {class}`~rustjoy.errors.PipelineError` | An operation in the wrong place | |
+| {class}`~rustjoy.errors.FormatError` | An unknown format, or a format that cannot hold the data | `ValueError` |
+| {class}`~rustjoy.errors.DataError` | The data is not correct for the operation (for example no form factors) | `ValueError` |
+| {class}`~rustjoy.errors.NjoyError` | An NJOY module stopped with an error | |
+| {class}`~rustjoy.errors.Cancelled` | The run was stopped with its `CancelToken` | |
+| {class}`~rustjoy.errors.HookError` | A hook failed (an exception from a Python hook keeps its type and gets `position`, `operation` and a note) | |
 
 A wrong type of setting (for example a string for a number) raises
 `TypeError`, and a missing file raises `OSError`.
@@ -26,7 +26,7 @@ keeps its type and its message. It gets `position` and `operation`, and a note s
 as `in operation 2 (Tap(check)) of the pipeline`. An attribute that the exception
 already has does not change.
 
-{class}`~rustjoy.NjoyError` also has `module`, `message`, `exit_code`,
+{class}`~rustjoy.errors.NjoyError` also has `module`, `message`, `exit_code`,
 `listing` and `terminal`: the same as NJOY gives.
 
 ```python

@@ -3,7 +3,7 @@
 ## Two ways to run
 
 `data | operation` runs at once. `operation | operation` makes a
-{class}`~rustjoy.Pipeline`, which runs when you give it data:
+{class}`~rustjoy.operations.Pipeline`, which runs when you give it data:
 
 ```python
 pendf = h2 | Reconstruct() | Broaden(temperatures=[296.0])   # runs now
@@ -38,14 +38,14 @@ rustjoy checks a pipeline in three stages.
 
 1. **The data kinds.** Each operation takes one kind of data and gives one
    kind. `Reconstruct() | DtfTables(...)` is a type error in mypy and
-   raises {class}`~rustjoy.PipelineError` when you join the operations. In Rust,
+   raises {class}`~rustjoy.errors.PipelineError` when you join the operations. In Rust,
    it does not compile.
 2. **The settings.** An operation checks its settings when you make it (for
    example: temperatures that increase, a known group structure). The
-   error is a {class}`~rustjoy.SettingError`.
+   error is a {class}`~rustjoy.errors.SettingError`.
 3. **The order, against the data.** Before the first module runs, rustjoy
    follows the operations on a description of the data (no module runs). An
-   error is a {class}`~rustjoy.PipelineError` with the position of the
+   error is a {class}`~rustjoy.errors.PipelineError` with the position of the
    operation. Nothing runs, so you do not lose time.
 
 The order rules:

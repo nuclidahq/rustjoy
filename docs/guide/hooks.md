@@ -45,7 +45,7 @@ writes no file.
 
 ## Taps
 
-A {class}`~rustjoy.Tap` is an operation that calls a function with the data and
+A {class}`~rustjoy.operations.Tap` is an operation that calls a function with the data and
 gives the same data to the next operation. It does not copy or change the data.
 
 ```python

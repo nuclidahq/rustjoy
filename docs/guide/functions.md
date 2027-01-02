@@ -1,6 +1,7 @@
 # Functions with more than one input
 
-Three NJOY modules do not take one material: they are functions.
+Three NJOY modules do not take one material: they are functions. Their physics is in
+{doc}`../modules/mixr`, {doc}`../modules/resxsr` and {doc}`../modules/leapr`.
 
 ## mix (MIXR)
 

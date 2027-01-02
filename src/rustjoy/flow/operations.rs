@@ -804,7 +804,8 @@ pub struct Thermal {
     pub tolerance: f64,
     /// The highest thermal energy, in eV (NJOY `emax`).
     pub max_energy: f64,
-    /// The number of principal atoms (NJOY `natom`; `None`: 1).
+    /// The number of principal atoms (NJOY `natom`). Always give it with a
+    /// law: with `None`, THERMR uses 0 and the result is not correct.
     pub atoms: Option<i32>,
     /// The order of the energy-angle data (`None`: the NJOY default).
     pub layout: Option<ThermalLayout>,

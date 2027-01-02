@@ -31,7 +31,7 @@ pendf.to_file("h2.pendf")      # ENDF text
 
 ## Make a pipeline
 
-`operation | operation` makes a {class}`~rustjoy.Pipeline`. A pipeline does not run
+`operation | operation` makes a {class}`~rustjoy.operations.Pipeline`. A pipeline does not run
 until you give it data. You can keep it and use it again:
 
 ```python

@@ -57,6 +57,6 @@ that they stay the same as NJOY2016. The operations correct them:
 * **GAMINR binary output.** A binary GAMINR tape has no title word in
   MF1/MT451 (NTW is 0). MODER then reads the group bounds one word off,
   and writes 1.0E+12 in place of the first bound when it writes text. The
-  {class}`rustjoy.PhotonGroupAverage` operation writes a tape that has the title
+  {class}`rustjoy.operations.PhotonGroupAverage` operation writes a tape that has the title
   word, so its text is correct. NJOY writes memory that it did not set in
   that title word; the operation writes zero.

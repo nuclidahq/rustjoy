@@ -28,6 +28,7 @@ Where to start:
 
 * {doc}`install`, then {doc}`quickstart`: the first pipeline in five minutes.
 * {doc}`guide/operations`: the operations and their settings.
+* {doc}`modules/index`: the physics, the method, the input and the limits of each module.
 * {doc}`guide/pipelines`: how rustjoy checks a pipeline before it runs.
 * {doc}`guide/recipes`: NJOY and PREPRO operations together, with branches and joins.
 * {doc}`guide/decks`: five NJOY decks next to the same work in Python.
@@ -57,6 +58,14 @@ guide/hooks
 guide/functions
 guide/errors
 guide/memory
+```
+
+```{toctree}
+:hidden:
+:maxdepth: 2
+:caption: Physics
+
+modules/index
 ```
 
 ```{toctree}

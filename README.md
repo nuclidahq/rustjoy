@@ -649,6 +649,9 @@ purpose:
 
 ## Known limits
 
+The [module pages](docs/modules/index.md) explain the physics and the method of each
+module, and give its most important limits. This is the full list.
+
 * Behaviour that is undefined in the Fortran (reads of uninitialised
   variables or past array ends) cannot be copied. Where the Rust port must
   pick a value, it uses 0. Known places: `sigp(5)` after `csaa`/`cshybr`

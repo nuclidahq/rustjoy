@@ -17,3 +17,8 @@
         grid-template-columns: minmax(0, 1fr);
     }
 }
+/* Long text in a table goes to the next line (the theme does not do this). */
+.wy-table-responsive table.docutils td,
+.wy-table-responsive table.docutils th {
+    white-space: normal;
+}

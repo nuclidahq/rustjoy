@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Documentation
+
+* A page for each of the 23 NJOY modules, with the physics, the equations, the
+  numerical method, the input, the output and the limits, and a page for the
+  PREPRO codes. See "Modules and physics" in the docs.
+* The examples of `Thermal` with a scattering law give `atoms`. Without it, the
+  result is not correct.
+* The links from the guide pages to the classes in the Python reference work
+  again.
+
 ## 0.8.0
 
 The output of all the modules is the same as before, but for the two cases under

@@ -261,7 +261,8 @@ class Thermal(Operation[Pointwise, Pointwise]):
     max_energy: float = 4.0
     """The highest energy of the thermal treatment, in eV."""
     atoms: Optional[int] = None
-    """The number of principal atoms (None: from the law)."""
+    """The number of principal atoms in the molecule. Always give it with a
+    ``law``: with None, THERMR uses 0 and the result is not correct."""
     layout: Optional[Literal["energy-angle-energy", "energy-energy-angle"]] = None
     detailed_listing: bool = False
 
