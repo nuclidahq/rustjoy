@@ -3537,7 +3537,57 @@ fn pf_panel(
 // resonance cross section formulas
 // ======================================================================
 
-fn cwaven() -> f64 {
+/// One resonance of a multilevel Breit-Wigner range (LRF=2).
+#[derive(Clone, Copy, Debug)]
+pub struct MlbwResonance {
+    /// Energy (eV).
+    pub er: f64,
+    /// Neutron, capture, fission and competitive widths at `er` (eV).
+    pub gn: f64,
+    pub gg: f64,
+    pub gf: f64,
+    pub gc: f64,
+    /// Shift factor and one over the penetrability at `er` (`facts`).
+    pub ser: f64,
+    pub rper: f64,
+    /// Penetrability of the competitive channel at `er`; not used if `gc` is 0.
+    pub pex: f64,
+}
+
+/// What one resonance adds to the sums of `csmlbw`, without the factors that
+/// all the resonances of an l value have in common.
+#[derive(Clone, Copy, Debug)]
+pub struct MlbwTerms {
+    /// `a` = 2 (gn / g) / (1 + x^2) and `a` x, with x = 2 (e - er') / g.
+    pub a: f64,
+    pub ax: f64,
+    /// `a` gj / g times the fission, capture and competitive widths.
+    pub fission: f64,
+    pub capture: f64,
+    pub competitive: f64,
+}
+
+/// The terms of resonance `r` at `e` (eV), as `csmlbw` adds them. `gj` is the
+/// spin factor, `se` and `pe` the shift factor and the penetrability at `e`,
+/// and `pec` the penetrability of the competitive channel there.
+#[inline]
+pub fn mlbw_terms(r: &MlbwResonance, gj: f64, e: f64, se: f64, pe: f64, pec: f64) -> MlbwTerms {
+    let erp = r.er + r.gn * (r.ser - se) * r.rper / 2.0;
+    let gne = r.gn * pe * r.rper;
+    let mut gtt = gne + (r.gg + r.gf);
+    if r.gc != 0.0 {
+        gtt = gtt + r.gc * pec / r.pex;
+    }
+    let x = 2.0 * (e - erp) / gtt;
+    let a = 2.0 * gne / gtt / (1.0 + x * x);
+    let c = a * gj / gtt;
+    let competitive = if r.gc != 0.0 { c * r.gc * pec / r.pex } else { 0.0 };
+    MlbwTerms { a, ax: a * x, fission: c * r.gf, capture: c * r.gg, competitive }
+}
+
+/// The neutron wave number in 1/(1e-12 cm) at 1 eV, for a target of infinite
+/// mass: k = cwaven() * awri / (awri + 1) * sqrt(e).
+pub fn cwaven() -> f64 {
     sqrt(2.0 * AMASSN * AMU * EV) * 1.0e-12 / HBAR
 }
 
@@ -3924,23 +3974,14 @@ impl Reconr {
                 let pex = self.res[in_ + 3];
                 in_ += 6;
                 inow += 6;
-                let erp = er + gn * (ser - se) * rper / 2.0;
-                let edelt = e - erp;
-                let gne = gn * pe * rper;
-                let gx = gg + gf;
-                let mut gtt = gne + gx;
-                if gc != zero {
-                    gtt = gtt + gc * pec / pex;
-                }
-                let x = 2.0 * edelt / gtt;
-                let mut comfac = 2.0 * gne / gtt / (1.0 + x * x);
                 let j = j as usize;
-                sigj[j] = sigj[j] + F2::new(comfac, comfac * x);
-                comfac = comfac * gj[j] / gtt;
-                sigp[3] = sigp[3] + comfac * gf;
-                sigp[4] = sigp[4] + comfac * gg;
+                let r = MlbwResonance { er, gn, gg, gf, gc, ser, rper, pex };
+                let t = mlbw_terms(&r, gj[j], e, se, pe, pec);
+                sigj[j] = sigj[j] + F2::new(t.a, t.ax);
+                sigp[3] = sigp[3] + t.fission;
+                sigp[4] = sigp[4] + t.capture;
                 if self.lrx != 0 && gc != zero {
-                    sigp[5] = sigp[5] + comfac * gc * pec / pex;
+                    sigp[5] = sigp[5] + t.competitive;
                 }
             }
             for j in 1..=nj as usize {
@@ -4846,7 +4887,6 @@ impl Reconr {
                     } else {
                         c.error("csunr1", "illegal naps", " ");
                     }
-                    let cnst = (2.0 * (pi * pi)) / sq(cwaven * rat);
                     let mut spot = self.sv.spot_u1;
                     for _l in 1..=nls {
                         let mut njs = 0;
@@ -4911,25 +4951,12 @@ impl Reconr {
                             if j == 1 {
                                 spot = 4.0 * pi * (2 * ll + 1) as f64 * sq(crate::fmath::sin(ps) / k);
                             }
-                            let gnx = gnox * vl;
-                            let diff = gxx;
-                            let den = *e * dx;
-                            let temp = cnst * gj * gnx / den;
-                            let terg = temp * ggx;
-                            let ters = temp * gnx;
-                            let terf = temp * gfx;
-                            let mut gs = gnrl(gnx, gfx, ggx, mu, nu, lamda, diff, 1);
-                            let mut gcc = gnrl(gnx, gfx, ggx, mu, nu, lamda, diff, 2);
-                            let mut gff = gnrl(gnx, gfx, ggx, mu, nu, lamda, diff, 3);
-                            gcc = gcc * terg;
-                            gff = gff * terf;
-                            gs = gs * ters;
-                            let mut add = cnst * gj * 2.0 * gnx * sq(crate::fmath::sin(ps));
-                            add = add / (*e * dx);
-                            gs = gs - add;
-                            sigp[2] = sigp[2] + gs;
-                            sigp[3] = sigp[3] + gff;
-                            sigp[4] = sigp[4] + gcc;
+                            let widths =
+                                AverageWidths { d: dx, gn: gnox * vl, gg: ggx, gf: gfx, gx: gxx, mu, nu, lamda };
+                            let s = average_sigma(&widths, gj, *e, awri, ps);
+                            sigp[2] = sigp[2] + s.elastic;
+                            sigp[3] = sigp[3] + s.fission;
+                            sigp[4] = sigp[4] + s.capture;
                         }
                         sigp[2] = sigp[2] + spot;
                     }
@@ -5106,7 +5133,6 @@ impl Reconr {
                     } else {
                         c.error("csunr2", "illegal naps", " ");
                     }
-                    let cnst = (2.0 * (pi * pi)) / sq(cwaven * rat);
                     let e2 = sqrt(*e);
                     let k = cwaven * rat * e2;
                     let rho = k * aa;
@@ -5153,28 +5179,12 @@ impl Reconr {
                             if j <= 1 {
                                 spot = 4.0 * pi * (2 * ll + 1) as f64 * sq(crate::fmath::sin(ps) / k);
                             }
-                            let gnx = gnox * vl;
-                            let gamma = ggx;
-                            let galpha = gnx;
-                            let gbeta = gfx;
-                            let diff = gxx;
-                            let den = *e * dx;
-                            let temp = cnst * gj * gnx / den;
-                            let terg = temp * gamma;
-                            let ters = temp * gnx;
-                            let terf = temp * gbeta;
-                            let mut gs = gnrl(galpha, gbeta, gamma, mu, nu, lamda, diff, 1);
-                            let mut gcc = gnrl(galpha, gbeta, gamma, mu, nu, lamda, diff, 2);
-                            let mut gff = gnrl(galpha, gbeta, gamma, mu, nu, lamda, diff, 3);
-                            gcc = gcc * terg;
-                            gff = gff * terf;
-                            gs = gs * ters;
-                            let mut add = cnst * gj * 2.0 * gnx * sq(crate::fmath::sin(ps));
-                            add = add / (*e * dx);
-                            gs = gs - add;
-                            sigp[2] = sigp[2] + gs;
-                            sigp[3] = sigp[3] + gff;
-                            sigp[4] = sigp[4] + gcc;
+                            let widths =
+                                AverageWidths { d: dx, gn: gnox * vl, gg: ggx, gf: gfx, gx: gxx, mu, nu, lamda };
+                            let s = average_sigma(&widths, gj, *e, awri, ps);
+                            sigp[2] = sigp[2] + s.elastic;
+                            sigp[3] = sigp[3] + s.fission;
+                            sigp[4] = sigp[4] + s.capture;
                             inow = jnow;
                         }
                         sigp[2] = sigp[2] + spot;
@@ -5402,6 +5412,56 @@ fn qw(j: i32, m: i32) -> f64 {
 #[inline]
 fn qp(j: i32, m: i32) -> f64 {
     QP[((j - 1) + 10 * (m - 1)) as usize]
+}
+
+/// The average parameters of one (l, J) sequence of an unresolved range at one
+/// energy: the level spacing and the average widths in eV, and the degrees of
+/// freedom of the widths (1 to 4; those of a width that is zero are not used).
+#[derive(Clone, Copy, Debug)]
+pub struct AverageWidths {
+    /// Level spacing.
+    pub d: f64,
+    /// Neutron width at the energy: GN0 * vl * sqrt(e), with vl of `unfac`.
+    pub gn: f64,
+    /// Capture width.
+    pub gg: f64,
+    /// Fission width.
+    pub gf: f64,
+    /// Competitive width.
+    pub gx: f64,
+    /// Degrees of freedom of the neutron width.
+    pub mu: i32,
+    /// Degrees of freedom of the fission width.
+    pub nu: i32,
+    /// Degrees of freedom of the competitive width.
+    pub lamda: i32,
+}
+
+/// The infinitely dilute average cross sections (barns) of one (l, J) sequence.
+#[derive(Clone, Copy, Debug)]
+pub struct AverageSigma {
+    /// Elastic, with the interference term but not the potential scattering of
+    /// the l value.
+    pub elastic: f64,
+    pub fission: f64,
+    pub capture: f64,
+}
+
+/// The average cross sections of one (l, J) sequence at `e` (eV), as `csunr1`
+/// and `csunr2` add them. `gj` is the spin factor, `ps` the phase shift of `unfac`.
+pub fn average_sigma(w: &AverageWidths, gj: f64, e: f64, awri: f64, ps: f64) -> AverageSigma {
+    let pi = crate::util::physics::PI;
+    let rat = awri / (awri + 1.0);
+    let cnst = (2.0 * (pi * pi)) / sq(cwaven() * rat);
+    let integral = |id| gnrl(w.gn, w.gf, w.gg, w.mu, w.nu, w.lamda, w.gx, id);
+    let den = e * w.d;
+    let temp = cnst * gj * w.gn / den;
+    let add = cnst * gj * 2.0 * w.gn * sq(crate::fmath::sin(ps)) / den;
+    AverageSigma {
+        elastic: integral(1) * (temp * w.gn) - add,
+        fission: integral(3) * (temp * w.gf),
+        capture: integral(2) * (temp * w.gg),
+    }
 }
 
 /// Fluctuation integrals for the unresolved range.
@@ -6829,5 +6889,88 @@ mod tests {
             w(a, i.mag(-20, 3), &mut re, &mut im);
             r.puts(&[re, im]);
         });
+    }
+
+    /// The three averages and the interference term add up to the average cross
+    /// section for the formation of the compound nucleus,
+    /// 2 pi^2 / k^2 gj gn / d, whatever the widths and their fluctuations.
+    #[test]
+    fn average_sigma_adds_up_to_compound_formation() {
+        let pi = std::f64::consts::PI;
+        let (e, awri, gj) = (2.0e4, 236.0, 0.75);
+        let k = cwaven() * awri / (awri + 1.0) * sqrt(e);
+        for (gf, ps) in [(0.0, 0.0), (0.0, 0.3), (0.2, 0.3)] {
+            for (mu, nu) in [(1, 1), (2, 3), (1, 4)] {
+                let w = AverageWidths { d: 20.0, gn: 0.05, gg: 0.023, gf, gx: 0.0, mu, nu, lamda: 0 };
+                let formation = 2.0 * pi * pi / (k * k) * gj * w.gn / w.d;
+                let s = average_sigma(&w, gj, e, awri, ps);
+                let sum = s.elastic + s.fission + s.capture;
+                let interference = 2.0 * formation * sq(ps.sin());
+                // (the mean of the tabulated quadrature is 1.0011 for mu = 2)
+                assert!((sum + interference - formation).abs() < 1.2e-3 * formation, "{sum} {formation}");
+            }
+        }
+    }
+
+    /// Each average is the formation cross section times the share of its
+    /// channel, with the integral of `gnrl` for that channel (1 elastic, 2
+    /// capture, 3 fission). All the widths and degrees of freedom are different.
+    #[test]
+    fn average_sigma_gives_each_channel_its_own_width() {
+        let pi = std::f64::consts::PI;
+        let (e, awri, gj, ps) = (2.0e4, 236.0, 0.75, 0.3);
+        let k = cwaven() * awri / (awri + 1.0) * sqrt(e);
+        for gx in [0.0, 0.07] {
+            let w = AverageWidths { d: 20.0, gn: 0.05, gg: 0.023, gf: 0.2, gx, mu: 1, nu: 3, lamda: 2 };
+            let formation = 2.0 * pi * pi / (k * k) * gj * w.gn / w.d;
+            let share = |width: f64, id| formation * width * gnrl(0.05, 0.2, 0.023, 1, 3, 2, gx, id);
+            let s = average_sigma(&w, gj, e, awri, ps);
+            let near = |x: f64, y: f64| assert!((x - y).abs() < 1.0e-12 * formation, "{x} {y}");
+            near(s.elastic, share(w.gn, 1) - 2.0 * formation * sq(ps.sin()));
+            near(s.fission, share(w.gf, 3));
+            near(s.capture, share(w.gg, 2));
+        }
+    }
+
+    /// At the peak x is 0, and at half the total width from it x is 1.
+    #[test]
+    fn mlbw_terms_at_the_peak_and_at_half_width() {
+        let (se, pe, pec) = (-0.4, 0.02, 0.5);
+        let mut r = MlbwResonance { er: 100.0, gn: 0.1, gg: 0.03, gf: 0.02, gc: 0.0, ser: se, rper: 1.0 / pe, pex: 0.0 };
+        for gc in [0.0, 0.05] {
+            (r.gc, r.pex) = (gc, pec);
+            let g = r.gn + r.gg + r.gf + gc;
+            let near = |x: f64, y: f64| assert!((x - y).abs() < 1.0e-9 * y.abs().max(1.0), "{x} {y}");
+            let t = mlbw_terms(&r, 0.5, r.er, se, pe, pec);
+            near(t.a, 2.0 * r.gn / g);
+            near(t.ax, 0.0);
+            near(t.fission, t.a * 0.5 * r.gf / g);
+            near(t.capture, t.a * 0.5 * r.gg / g);
+            near(t.competitive, t.a * 0.5 * gc / g);
+            let half = mlbw_terms(&r, 0.5, r.er + g / 2.0, se, pe, pec);
+            near(half.a, r.gn / g);
+            near(half.ax, r.gn / g);
+        }
+        // The level shift moves the peak by gn (ser - se) / (2 pe).
+        r.ser = se + 0.2;
+        let shifted = r.er + r.gn * 0.2 / (2.0 * pe);
+        assert!(mlbw_terms(&r, 0.5, shifted, se, pe, pec).ax.abs() < 1.0e-9);
+    }
+
+    /// Away from the resonance energy, the neutron and the competitive widths
+    /// change with their penetrabilities.
+    #[test]
+    fn mlbw_terms_scale_the_widths_with_the_penetrability() {
+        let r = MlbwResonance { er: 100.0, gn: 0.1, gg: 0.03, gf: 0.02, gc: 0.05, ser: -0.4, rper: 1.0 / 0.02, pex: 0.25 };
+        // 1.5 and 2 times the penetrabilities at er
+        let (gne, gce) = (0.15, 0.1);
+        let g = gne + r.gg + r.gf + gce;
+        let t = mlbw_terms(&r, 0.5, r.er + g / 2.0, -0.4, 0.03, 0.5);
+        let near = |x: f64, y: f64| assert!((x - y).abs() < 1.0e-9, "{x} {y}");
+        near(t.a, gne / g);
+        near(t.ax, gne / g);
+        near(t.fission, t.a * 0.5 * r.gf / g);
+        near(t.capture, t.a * 0.5 * r.gg / g);
+        near(t.competitive, t.a * 0.5 * gce / g);
     }
 }
