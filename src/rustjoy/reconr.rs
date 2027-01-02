@@ -4953,10 +4953,10 @@ impl Reconr {
                             }
                             let widths =
                                 AverageWidths { d: dx, gn: gnox * vl, gg: ggx, gf: gfx, gx: gxx, mu, nu, lamda };
-                            let [gs, gff, gcc] = average_sigma(&widths, gj, *e, awri, ps);
-                            sigp[2] = sigp[2] + gs;
-                            sigp[3] = sigp[3] + gff;
-                            sigp[4] = sigp[4] + gcc;
+                            let s = average_sigma(&widths, gj, *e, awri, ps);
+                            sigp[2] = sigp[2] + s.elastic;
+                            sigp[3] = sigp[3] + s.fission;
+                            sigp[4] = sigp[4] + s.capture;
                         }
                         sigp[2] = sigp[2] + spot;
                     }
@@ -5181,10 +5181,10 @@ impl Reconr {
                             }
                             let widths =
                                 AverageWidths { d: dx, gn: gnox * vl, gg: ggx, gf: gfx, gx: gxx, mu, nu, lamda };
-                            let [gs, gff, gcc] = average_sigma(&widths, gj, *e, awri, ps);
-                            sigp[2] = sigp[2] + gs;
-                            sigp[3] = sigp[3] + gff;
-                            sigp[4] = sigp[4] + gcc;
+                            let s = average_sigma(&widths, gj, *e, awri, ps);
+                            sigp[2] = sigp[2] + s.elastic;
+                            sigp[3] = sigp[3] + s.fission;
+                            sigp[4] = sigp[4] + s.capture;
                             inow = jnow;
                         }
                         sigp[2] = sigp[2] + spot;
@@ -5437,11 +5437,19 @@ pub struct AverageWidths {
     pub lamda: i32,
 }
 
-/// The infinitely dilute average elastic, fission and capture cross sections
-/// (barns) of one (l, J) sequence at `e` (eV), as `csunr1` and `csunr2` add
-/// them. `gj` is the spin factor, `ps` the phase shift of `unfac`. The elastic
-/// has the interference term, not the potential scattering of the l value.
-pub fn average_sigma(w: &AverageWidths, gj: f64, e: f64, awri: f64, ps: f64) -> [f64; 3] {
+/// The infinitely dilute average cross sections (barns) of one (l, J) sequence.
+#[derive(Clone, Copy, Debug)]
+pub struct AverageSigma {
+    /// Elastic, with the interference term but not the potential scattering of
+    /// the l value.
+    pub elastic: f64,
+    pub fission: f64,
+    pub capture: f64,
+}
+
+/// The average cross sections of one (l, J) sequence at `e` (eV), as `csunr1`
+/// and `csunr2` add them. `gj` is the spin factor, `ps` the phase shift of `unfac`.
+pub fn average_sigma(w: &AverageWidths, gj: f64, e: f64, awri: f64, ps: f64) -> AverageSigma {
     let pi = crate::util::physics::PI;
     let rat = awri / (awri + 1.0);
     let cnst = (2.0 * (pi * pi)) / sq(cwaven() * rat);
@@ -5449,11 +5457,11 @@ pub fn average_sigma(w: &AverageWidths, gj: f64, e: f64, awri: f64, ps: f64) -> 
     let den = e * w.d;
     let temp = cnst * gj * w.gn / den;
     let add = cnst * gj * 2.0 * w.gn * sq(crate::fmath::sin(ps)) / den;
-    [
-        integral(1) * (temp * w.gn) - add,
-        integral(3) * (temp * w.gf),
-        integral(2) * (temp * w.gg),
-    ]
+    AverageSigma {
+        elastic: integral(1) * (temp * w.gn) - add,
+        fission: integral(3) * (temp * w.gf),
+        capture: integral(2) * (temp * w.gg),
+    }
 }
 
 /// Fluctuation integrals for the unresolved range.
@@ -6895,11 +6903,32 @@ mod tests {
             for (mu, nu) in [(1, 1), (2, 3), (1, 4)] {
                 let w = AverageWidths { d: 20.0, gn: 0.05, gg: 0.023, gf, gx: 0.0, mu, nu, lamda: 0 };
                 let formation = 2.0 * pi * pi / (k * k) * gj * w.gn / w.d;
-                let sum: f64 = average_sigma(&w, gj, e, awri, ps).iter().sum();
+                let s = average_sigma(&w, gj, e, awri, ps);
+                let sum = s.elastic + s.fission + s.capture;
                 let interference = 2.0 * formation * sq(ps.sin());
                 // (the mean of the tabulated quadrature is 1.0011 for mu = 2)
                 assert!((sum + interference - formation).abs() < 1.2e-3 * formation, "{sum} {formation}");
             }
+        }
+    }
+
+    /// Each average is the formation cross section times the share of its
+    /// channel, with the integral of `gnrl` for that channel (1 elastic, 2
+    /// capture, 3 fission). All the widths and degrees of freedom are different.
+    #[test]
+    fn average_sigma_gives_each_channel_its_own_width() {
+        let pi = std::f64::consts::PI;
+        let (e, awri, gj, ps) = (2.0e4, 236.0, 0.75, 0.3);
+        let k = cwaven() * awri / (awri + 1.0) * sqrt(e);
+        for gx in [0.0, 0.07] {
+            let w = AverageWidths { d: 20.0, gn: 0.05, gg: 0.023, gf: 0.2, gx, mu: 1, nu: 3, lamda: 2 };
+            let formation = 2.0 * pi * pi / (k * k) * gj * w.gn / w.d;
+            let share = |width: f64, id| formation * width * gnrl(0.05, 0.2, 0.023, 1, 3, 2, gx, id);
+            let s = average_sigma(&w, gj, e, awri, ps);
+            let near = |x: f64, y: f64| assert!((x - y).abs() < 1.0e-12 * formation, "{x} {y}");
+            near(s.elastic, share(w.gn, 1) - 2.0 * formation * sq(ps.sin()));
+            near(s.fission, share(w.gf, 3));
+            near(s.capture, share(w.gg, 2));
         }
     }
 
@@ -6926,5 +6955,22 @@ mod tests {
         r.ser = se + 0.2;
         let shifted = r.er + r.gn * 0.2 / (2.0 * pe);
         assert!(mlbw_terms(&r, 0.5, shifted, se, pe, pec).ax.abs() < 1.0e-9);
+    }
+
+    /// Away from the resonance energy, the neutron and the competitive widths
+    /// change with their penetrabilities.
+    #[test]
+    fn mlbw_terms_scale_the_widths_with_the_penetrability() {
+        let r = MlbwResonance { er: 100.0, gn: 0.1, gg: 0.03, gf: 0.02, gc: 0.05, ser: -0.4, rper: 1.0 / 0.02, pex: 0.25 };
+        // 1.5 and 2 times the penetrabilities at er
+        let (gne, gce) = (0.15, 0.1);
+        let g = gne + r.gg + r.gf + gce;
+        let t = mlbw_terms(&r, 0.5, r.er + g / 2.0, -0.4, 0.03, 0.5);
+        let near = |x: f64, y: f64| assert!((x - y).abs() < 1.0e-9, "{x} {y}");
+        near(t.a, gne / g);
+        near(t.ax, gne / g);
+        near(t.fission, t.a * 0.5 * r.gf / g);
+        near(t.capture, t.a * 0.5 * r.gg / g);
+        near(t.competitive, t.a * 0.5 * gce / g);
     }
 }
